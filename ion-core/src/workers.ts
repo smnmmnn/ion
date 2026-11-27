@@ -3,6 +3,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { log } from "./log.js";
 import { classify } from "./policy.js";
+import { settings, type Autonomy } from "./settings.js";
 import { TaskStore, type Task } from "./store.js";
 
 const WORKER_PROMPT = `You are a background worker for Ion, a voice-first assistant. The user is away from the screen and hears about your work only through short spoken updates.
@@ -16,10 +17,36 @@ export interface Decision {
   question: string;
   options: string[];
   createdAt: number;
+  /** When it was last spoken; cleared when a reminder is queued. */
+  announcedAt?: number;
+  reminders: number;
   resolve: (answer: { choice: string; note?: string }) => void;
 }
 
+export type DecisionInfo = Omit<Decision, "resolve">;
+
+export interface AnswerResult {
+  decision: DecisionInfo;
+  /** The choice that actually took effect (the first answer, for a repeat). */
+  choice: string;
+  /** True when this decision was already answered and this call changed nothing. */
+  alreadyAnswered: boolean;
+}
+
+interface Answered {
+  decision: DecisionInfo;
+  choice: string;
+  note?: string;
+  at: number;
+}
+
 const YES = /^(y|yes|yeah|yep|sure|ok|okay|allow|approve|approved|go|go ahead|do it|confirm|nod)\b/i;
+/** An answer without a decision id this soon after another answer is taken as a repeat of it. */
+const DUPLICATE_WINDOW_MS = 5000;
+/** A spoken decision nobody answered (e.g. drowned out by the user talking) is repeated after this long. */
+const REMINDER_AFTER_MS = 60_000;
+const MAX_REMINDERS = 3;
+const ANSWERED_HISTORY = 50;
 
 function spokenSummary(result: string): string {
   const marker = result.lastIndexOf("SPOKEN SUMMARY:");
@@ -40,8 +67,32 @@ export class Workers {
   private decisions = new Map<string, Decision>();
   private decisionCounter = 0;
   private lastAnnouncedDecision?: string;
+  /** Recently answered decisions, so repeats (a nod plus the voice model echoing it) are no-ops. */
+  private answered = new Map<string, Answered>();
+  private lastAnswered?: Answered;
+  /** Called whenever a decision stops being pending, so the ear can stop watching for nods. */
+  onDecisionClosed?: (decisionId: string) => void;
 
-  constructor(private store: TaskStore, private attention: Attention) {}
+  constructor(
+    private store: TaskStore,
+    private attention: Attention,
+    private now: () => number = Date.now,
+  ) {
+    setInterval(() => this.remind(), 5000).unref();
+  }
+
+  private remind() {
+    const now = this.now();
+    for (const d of this.decisions.values()) {
+      if (d.announcedAt === undefined || now - d.announcedAt < REMINDER_AFTER_MS || d.reminders >= MAX_REMINDERS) continue;
+      if (this.attention.has((n) => n.decisionId === d.id)) continue;
+      d.reminders++;
+      d.announcedAt = undefined;
+      const task = this.store.get(d.taskId);
+      log("decision.reminder", { id: d.id, reminders: d.reminders });
+      this.attention.push(`Still waiting on decision ${d.id} for task ${d.taskId}${task ? `, "${task.title}"` : ""}: it wants to ${d.question}. The task is paused until you answer.`, "now", d.id);
+    }
+  }
 
   dispatch(title: string, instructions: string, cwd: string, project?: string): Task {
     const task = this.store.create({ title, instructions, cwd, project });
@@ -68,25 +119,75 @@ export class Workers {
     return task;
   }
 
-  pendingDecisions(): Omit<Decision, "resolve">[] {
-    return [...this.decisions.values()].map(({ resolve: _r, ...d }) => d);
+  pendingDecisions(): DecisionInfo[] {
+    return [...this.decisions.values()].map(({ resolve: _r, announcedAt: _a, reminders: _n, ...d }) => ({ ...d, reminders: _n }));
   }
 
-  answer(decisionId: string | undefined, choice: string, note?: string): Decision {
-    const id = decisionId ?? this.lastAnnouncedDecision ?? [...this.decisions.keys()].pop();
-    const decision = id ? this.decisions.get(id) : undefined;
-    if (!decision) throw new Error(decisionId ? `no pending decision ${decisionId}` : "no pending decision");
+  /**
+   * Answer a decision exactly once. Answering one that was already answered (e.g. the voice
+   * model echoing a head nod) returns the original answer with `alreadyAnswered: true` and
+   * does nothing else.
+   */
+  answer(decisionId: string | undefined, choice: string, note?: string): AnswerResult {
+    const wanted = decisionId?.toLowerCase().replace(/\s+/g, "");
+    if (wanted) {
+      const pending = this.decisions.get(wanted);
+      if (pending) return this.resolveDecision(pending, choice, note);
+      return this.repeatOf(this.answered.get(wanted), choice) ?? this.fail(`no pending decision ${decisionId}`);
+    }
+
+    // No id: the decision just spoken wins. Otherwise a second answer right after the first
+    // (a double nod, or the model repeating it) is a repeat, not an answer to the next one.
+    const announced = this.lastAnnouncedDecision ? this.decisions.get(this.lastAnnouncedDecision) : undefined;
+    if (announced) return this.resolveDecision(announced, choice, note);
+    const recent = this.lastAnswered && this.now() - this.lastAnswered.at < DUPLICATE_WINDOW_MS ? this.lastAnswered : undefined;
+    if (recent) return this.repeatOf(recent, choice)!;
+    const latest = [...this.decisions.values()].pop();
+    if (latest) return this.resolveDecision(latest, choice, note);
+    return this.fail("no pending decision");
+  }
+
+  private resolveDecision(decision: Decision, choice: string, note?: string): AnswerResult {
+    const { resolve, announcedAt: _a, ...info } = decision;
     this.decisions.delete(decision.id);
+    this.onDecisionClosed?.(decision.id);
     this.attention.drop((n) => n.decisionId === decision.id);
     if (this.lastAnnouncedDecision === decision.id) this.lastAnnouncedDecision = undefined;
+    const record: Answered = { decision: info, choice, note, at: this.now() };
+    this.answered.set(decision.id, record);
+    this.lastAnswered = record;
+    while (this.answered.size > ANSWERED_HISTORY) this.answered.delete(this.answered.keys().next().value!);
     log("decision.answered", { id: decision.id, choice, note });
-    decision.resolve({ choice, note });
-    return decision;
+    resolve({ choice, note });
+    return { decision: info, choice, alreadyAnswered: false };
+  }
+
+  private repeatOf(prev: Answered | undefined, attempted: string): AnswerResult | undefined {
+    if (!prev) return undefined;
+    log("decision.duplicate_ignored", { id: prev.decision.id, choice: prev.choice, attempted });
+    return { decision: prev.decision, choice: prev.choice, alreadyAnswered: true };
+  }
+
+  private fail(message: string): never {
+    throw new Error(message);
   }
 
   /** Called when a decision notice is actually spoken, so a nod answers the right one. */
   markAnnounced(decisionId: string) {
     this.lastAnnouncedDecision = decisionId;
+    const d = this.decisions.get(decisionId);
+    if (d) d.announcedAt = this.now();
+  }
+
+  /** Change how much workers may do without asking, globally or for one task. */
+  setAutonomy(level: Autonomy, taskId?: string): { level: Autonomy; scope: string } {
+    if (taskId) {
+      const task = this.mustGet(taskId);
+      this.store.update(task.id, { autonomy: level });
+      return { level, scope: task.id };
+    }
+    settings.set({ autonomy: level });
+    return { level, scope: "all tasks" };
   }
 
   private mustGet(taskId: string): Task {
@@ -98,12 +199,16 @@ export class Workers {
   private ask(task: Task, question: string, options: string[], signal: AbortSignal) {
     return new Promise<{ choice: string; note?: string }>((resolve) => {
       const id = `d${++this.decisionCounter}`;
-      this.decisions.set(id, { id, taskId: task.id, question, options, createdAt: Date.now(), resolve });
+      this.decisions.set(id, { id, taskId: task.id, question, options, createdAt: this.now(), reminders: 0, resolve });
       this.store.update(task.id, { status: "waiting_decision" });
       const choices = options.length > 2 || options[0] !== "yes" ? ` Options: ${options.join(", ")}.` : " Yes or no?";
       this.attention.push(`Decision ${id} for task ${task.id}, "${task.title}": it wants to ${question}.${choices}`, "now", id);
       signal.addEventListener("abort", () => {
-        if (this.decisions.delete(id)) resolve({ choice: "no", note: "task was cancelled" });
+        if (this.decisions.delete(id)) {
+          this.attention.drop((n) => n.decisionId === id);
+          this.onDecisionClosed?.(id);
+          resolve({ choice: "no", note: "task was cancelled" });
+        }
       });
     }).finally(() => {
       if (this.running.has(task.id)) this.store.update(task.id, { status: "running" });
@@ -121,7 +226,13 @@ export class Workers {
       const verdict = classify(toolName, input, task.cwd);
       if (verdict.kind === "allow") return { behavior: "allow", updatedInput: input };
       if (verdict.kind === "deny") return { behavior: "deny", message: verdict.reason };
-      log("permission.ask", { task: task.id, tool: toolName, question: verdict.question });
+      // How much may run without asking: per task if set by voice, otherwise the global level.
+      const level = this.store.get(task.id)?.autonomy ?? settings.autonomy;
+      if (level === "autonomous" || (level === "balanced" && !verdict.risky)) {
+        log("permission.auto", { task: task.id, tool: toolName, level, risky: verdict.risky, question: verdict.question });
+        return { behavior: "allow", updatedInput: input };
+      }
+      log("permission.ask", { task: task.id, tool: toolName, level, risky: verdict.risky, question: verdict.question });
       const answer = await this.ask(task, verdict.question, ["yes", "no"], signal);
       if (YES.test(answer.choice.trim())) return { behavior: "allow", updatedInput: input };
       return { behavior: "deny", message: `The user declined by voice${answer.note ? `: ${answer.note}` : ""}. Find another way or stop and report.` };

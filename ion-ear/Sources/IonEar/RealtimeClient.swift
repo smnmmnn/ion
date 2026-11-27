@@ -16,13 +16,16 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     var onAudio: ((Data, String) -> Void)?         // pcm16, item id
     var onSpeechStarted: (() -> Void)?
     var onSpeechStopped: (() -> Void)?
-    var onResponseDone: (([FunctionCall]) -> Void)?
-    var onTranscript: ((String, String) -> Void)?  // role, text
+    /// Function calls in the response, and its status (completed, cancelled, incomplete, failed).
+    var onResponseDone: (([FunctionCall], String) -> Void)?
+    var onTranscript: ((String, String, String) -> Void)?  // role, text, status
     var onClosed: (() -> Void)?
 
     private var session: URLSession!
     private var task: URLSessionWebSocketTask?
     private var outbox: [String] = []
+    /// Assistant items whose transcript was already reported, so response.done doesn't repeat them.
+    private var reportedItems = Set<String>()
     private var sessionUpdate = ""
 
     override init() {
@@ -128,18 +131,30 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
             onSpeechStopped?()
         case "response.done":
             let response = event["response"] as? [String: Any]
+            let status = response?["status"] as? String ?? "completed"
             let output = response?["output"] as? [[String: Any]] ?? []
+            // Interrupted replies often never get a transcript.done; take what was said from here.
+            for item in output where item["type"] as? String == "message" {
+                let id = item["id"] as? String ?? ""
+                guard !reportedItems.contains(id) else { continue }
+                let parts = (item["content"] as? [[String: Any]] ?? []).compactMap { $0["transcript"] as? String ?? $0["text"] as? String }
+                let text = parts.joined(separator: " ")
+                if !text.isEmpty { onTranscript?("assistant", text, status) }
+            }
             let calls = output.compactMap { item -> FunctionCall? in
                 guard item["type"] as? String == "function_call",
                       let callId = item["call_id"] as? String,
                       let name = item["name"] as? String else { return nil }
                 return FunctionCall(callId: callId, name: name, arguments: item["arguments"] as? String ?? "{}")
             }
-            onResponseDone?(calls)
+            onResponseDone?(calls, status)
         case "response.output_audio_transcript.done", "response.audio_transcript.done":
-            if let t = event["transcript"] as? String { onTranscript?("assistant", t) }
+            if let t = event["transcript"] as? String {
+                reportedItems.insert(event["item_id"] as? String ?? "")
+                onTranscript?("assistant", t, "completed")
+            }
         case "conversation.item.input_audio_transcription.completed":
-            if let t = event["transcript"] as? String { onTranscript?("user", t) }
+            if let t = event["transcript"] as? String { onTranscript?("user", t, "completed") }
         case "session.created", "session.updated":
             Log.info("realtime: \(type)")
         case "error":
@@ -173,6 +188,7 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         state = .closed
         task = nil
         outbox.removeAll()
+        reportedItems.removeAll()
         onClosed?()
     }
 }

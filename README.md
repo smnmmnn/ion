@@ -16,11 +16,24 @@ AirPods ──► ion-ear (Swift menu-bar app)
 ```
 
 - **ion-ear** handles everything to do with sound. It watches CoreAudio for a Bluetooth device named "AirPods", then makes it the default input and output. It listens for the wake phrase with on-device speech recognition, and keeps the last 2.5 s of audio so the words right after "hey Ion" aren't lost. It runs a conversation window that closes after 10 s of quiet. It streams audio to the realtime model and plays the replies, and you can interrupt mid-sentence. Stem presses and head nods are handled here too.
-- **ion-core** holds the OpenAI key and gives ion-ear a 10-minute token for each realtime session. It runs the voice model's tools (`dispatch_task`, `list_tasks`, `get_task`, `message_task`, `cancel_task`, `answer_decision`, `whats_new`, `list_projects`). It starts a Claude Code session for each task and keeps the task list in `~/.ion/tasks.json`. It decides when to speak to you:
+- **ion-core** holds the OpenAI key and gives ion-ear a 10-minute token for each realtime session. It runs the voice model's tools:
+  - **quick answers:** `lookup` answers a question in the same turn: one read-only Claude call (Haiku by default, `ION_LOOKUP_MODEL`) using your Claude Code connectors, such as Gmail and meeting notes, plus files and the web. In testing it took 8–11 s and cost about $0.005, against 30 s and $0.51 through a task. A soft tick plays while it runs.
+  - **tasks:** `dispatch_task`, `list_tasks`, `get_task`, `message_task`, `cancel_task`, `answer_decision`, `whats_new`, `list_projects`
+  - **settings:** `set_autonomy` and `set_voice`, which switches the voice straight away in a fresh session
+  - **the Mac:** `open_on_mac` (websites and apps), plus `list_shortcuts` and `run_shortcut` (Apple Shortcuts, which can call, message or control the home; Ion asks you first)
+  - `end_conversation`, called when you say goodbye
+
+  Unanswered decisions are repeated after a minute, up to three times. It starts a Claude Code session for each task and keeps the task list in `~/.ion/tasks.json`. It decides when to speak to you:
   - **now:** decisions and failures, as soon as nobody is talking.
   - **soon:** finished tasks, after 4 s of quiet.
   - **digest:** held until you ask "what's new?".
-- **Permission policy** (`ion-core/src/policy.ts`): reading, edits inside the task's project and local build or test commands run without asking. These become a spoken decision first: `git push`, `rm -rf`, publishing, deploying, edits outside the project, and connector actions like send, create or delete. You answer by voice, or by nodding or shaking your head.
+- **Autonomy** (`set_autonomy`, saved in `~/.ion/settings.json`, or per task):
+  - **careful:** asks before anything unfamiliar.
+  - **balanced** (default): asks only before risky steps.
+  - **autonomous:** never asks.
+
+  Say "stop asking me" or "auto mode" to change it.
+- **Permission policy** (`ion-core/src/policy.ts`): reading, edits inside the task's project and local build or test commands run without asking. These become a spoken decision first: `git push`, `rm -rf`, publishing, deploying, edits outside the project, and connector actions like send, create or delete. You answer by voice, or by nodding or shaking your head. Each decision is answered once: a repeat (a double nod, or the voice model echoing a nod) is ignored. Shell commands are split with quotes respected, so `grep 'a|b' file | tail`, loops and subshells made only of read-only commands run without asking. Writing flags such as `find -delete` or `sed -i` still ask. Run `npm test` in `ion-core` to check the policy and decision handling.
 
 ## Run it
 
@@ -72,21 +85,48 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 
 **Stem press:** opens or closes the conversation window, and stops Ion if it is talking.
 
+`"recordAudio": true` also saves each conversation's audio, your side and Ion's, as WAV files next to its session log. It's off by default because it records the people around you too.
+
 **Logs:**
-- `~/.ion/core.log.jsonl`: everything said, every tool call, every decision.
+- `~/.ion/sessions/<id>.jsonl`: one file per conversation. It starts with the model, voice, autonomy level and the exact instructions used (plus a `promptVersion` hash), followed by everything in order. That includes the timing: `ear.turn_latency` (from when you stop speaking to Ion's first sound), `ear.notice_latency`, `ear.tool_roundtrip`, `ear.interrupted`, opening and closing of the conversation window, and how long each update waited before it was spoken.
+- `~/.ion/core.log.jsonl`: everything, across all conversations.
 - `~/.ion/ear.log`: the ear's own log.
 - `GET /tasks` (with the token) returns the task list as JSON.
+
+## Evals
+
+Past conversations become test cases that are replayed against the current instructions:
+
+```bash
+cd ion-core
+npm run eval:extract -- ~/.ion/sessions/<id>.jsonl --name some-name     # or core.log.jsonl with --from/--to
+npm run eval                                                           # replay every case in eval/cases and grade it
+npm run eval -- first-run --no-judge                                   # one case, rules only
+```
+
+`eval/rules.ts` checks for:
+- filler openers ("Let me think…")
+- more than a couple of words after an approval
+- re-answering a decision a nod already answered
+- goodbye without `end_conversation`
+- talking about task status without checking first
+- replies over 45 words
+- two replies to one input
+
+A Claude judge, running on your Claude Code login, also checks for wrong claims about what Ion can do, needless confirmations, the wrong language and unclear approval questions. Results go to `~/.ion/evals/`.
+
+The replay is text only, and tools return what they returned in the recording. It tests what Ion says and which tools it calls, not how it sounds or its timing. On the first live session (`eval/cases/first-run.json`), the problem count dropped from 111 in the recording to 11 in the replay.
 
 ## Status
 
 **Verified:**
-- Both parts build. ion-core typechecks, and ion-ear compiles with no warnings.
-- Driving ion-core with a fake ear client worked: tool calls, project lookup, task dispatch, the headset greeting, the failure notice and the 401 on a bad token.
+- The live voice loop with AirPods Pro: workers, spoken decisions and nods.
+- 21 unit tests in `ion-core` (`npm test`).
+- The eval replay of the first session.
 
-**Not yet verified:**
-- The live voice loop: no OpenAI key was available, and it needs real AirPods.
-- A worker running to completion. In the test, the Claude Code login failed with "OAuth session expired". That may be specific to the sandbox the test ran in.
-- Stem-press and nod detection on real hardware. The nod/shake axes and thresholds in `HeadGestures` need tuning.
+**Not yet verified on hardware:**
+- The new ear behaviour: ending the conversation, switching voices, recording, the timing events, and ignoring the stem event when the AirPods connect.
+- Nod and shake thresholds, which still need tuning.
 
 **Known limits:**
 - Bluetooth range, and the laptop must stay awake.

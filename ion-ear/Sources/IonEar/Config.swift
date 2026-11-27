@@ -35,6 +35,10 @@ enum Config {
     /// Make the AirPods the system's default input and output when they connect.
     static let takeOverDefaults = (value("takeOverDefaults", env: "ION_TAKE_OVER_DEFAULTS") ?? "true") != "false"
 
+    /// Save each conversation's audio (your side and Ion's) next to its session log. Off by default:
+    /// it records whoever is near you too.
+    static let recordAudio = (value("recordAudio", env: "ION_RECORD_AUDIO") ?? "false") == "true"
+
     static var token: String {
         (try? String(contentsOfFile: ionHome + "/token", encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

@@ -31,7 +31,22 @@ final class AppController: NSObject, NSApplicationDelegate {
     // Tool calls in flight for the current response
     private var pendingCalls = Set<String>()
     private var finishedCalls: [(callId: String, output: String)] = []
+    private var callStarted: [String: (name: String, at: Date)] = [:]
     private var lastVoiceState = ""
+    private var workingTimer: Timer?
+
+    // Requested by ion-core: act once the reply that follows has finished playing.
+    private enum AfterReply { case none, endConversation, resetSession }
+    private var afterReply = AfterReply.none
+    private var afterReplyArmed = false // set once that reply's response.done has arrived
+
+    // Timing for the session log
+    private var speechStoppedAt: Date?
+    private var announcedAt: Date?
+
+    // Optional audio recording
+    private var userTrack: WavWriter?
+    private var ionTrack: WavWriter?
 
     // MARK: Lifecycle
 
@@ -43,7 +58,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         headsetMonitor.onChange = { [weak self] in self?.headsetChanged($0) }
         headsetMonitor.start()
         refreshMenu()
-        Log.info("ion-ear started (mode: \(Config.listenMode.rawValue), core: \(Config.coreURL.absoluteString))")
+        Log.info("ion-ear started (mode: \(Config.listenMode.rawValue), core: \(Config.coreURL.absoluteString), recordAudio: \(Config.recordAudio))")
     }
 
     private func requestPermissions() {
@@ -66,7 +81,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             // from the audio thread is a benign race; worst case one buffer goes to both.
             if self?.gateOpen == false { self?.wake.append(buffer) }
         }
-        wake.onWake = { [weak self] in self?.openGate(reason: .wake) }
+        wake.onWake = { [weak self] in self?.openGate(reason: "wake") }
         stem.onPress = { [weak self] in self?.stemPressed() }
         gestures.onGesture = { [weak self] gesture in
             Earcon.attention.play()
@@ -74,6 +89,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         player.onIdle = { [weak self] in
             self?.reportVoiceState()
+            self?.runAfterReplyIfDone()
             self?.scheduleClose()
         }
 
@@ -82,49 +98,67 @@ final class AppController: NSObject, NSApplicationDelegate {
             if itemId != self.currentItemId {
                 self.currentItemId = itemId
                 self.player.beginItem()
+                self.recordFirstAudio()
             }
             self.player.enqueue(pcm)
+            self.ionTrack?.write(pcm)
             self.closeTimer?.invalidate()
             self.reportVoiceState()
         }
         realtime.onSpeechStarted = { [weak self] in
             guard let self else { return }
             self.userSpeaking = true
+            self.speechStoppedAt = nil
             if self.player.isPlaying {
                 // Barge-in: the server cancels its response; we stop the audio we already have.
+                let played = self.player.playedMsOfItem()
                 if !self.currentItemId.isEmpty {
-                    self.realtime.truncate(itemId: self.currentItemId, audioEndMs: self.player.playedMsOfItem())
+                    self.realtime.truncate(itemId: self.currentItemId, audioEndMs: played)
                 }
                 self.player.flush()
+                self.core.event("interrupted", ["playedMs": played])
             }
             self.closeTimer?.invalidate()
             self.reportVoiceState()
         }
         realtime.onSpeechStopped = { [weak self] in
             self?.userSpeaking = false
+            self?.speechStoppedAt = Date()
             self?.reportVoiceState()
         }
-        realtime.onResponseDone = { [weak self] calls in
+        realtime.onResponseDone = { [weak self] calls, status in
             guard let self else { return }
+            if status != "completed" { self.core.event("response_status", ["status": status]) }
             for call in calls {
                 self.pendingCalls.insert(call.callId)
+                self.callStarted[call.callId] = (call.name, Date())
                 self.core.send(["type": "tool_call", "callId": call.callId, "name": call.name, "arguments": call.arguments])
             }
-            if calls.isEmpty { self.scheduleClose() }
+            if !calls.isEmpty { self.startWorkingSound() }
+            if calls.isEmpty {
+                if self.afterReply != .none { self.afterReplyArmed = true }
+                self.runAfterReplyIfDone()
+                self.scheduleClose()
+            }
             self.reportVoiceState()
         }
-        realtime.onTranscript = { [weak self] role, text in
-            self?.core.send(["type": "transcript", "role": role, "text": text])
+        realtime.onTranscript = { [weak self] role, text, status in
+            self?.core.send(["type": "transcript", "role": role, "text": text, "status": status])
         }
         realtime.onClosed = { [weak self] in
-            self?.pendingCalls.removeAll()
-            self?.finishedCalls.removeAll()
+            guard let self else { return }
+            self.pendingCalls.removeAll()
+            self.finishedCalls.removeAll()
+            self.callStarted.removeAll()
+            self.stopWorkingSound()
+            self.stopRecording()
+            self.core.event("realtime_closed")
         }
 
         core.onConnectionChange = { [weak self] connected in
             guard let self else { return }
             if connected {
-                self.core.send(["type": "hello", "version": "0.1.0", "listenMode": Config.listenMode.rawValue])
+                self.core.send(["type": "hello", "version": "0.2.0", "listenMode": Config.listenMode.rawValue])
                 self.core.send(["type": "headset", "connected": self.headset != nil && !self.paused, "name": self.headset?.name ?? ""])
                 self.lastVoiceState = ""
                 self.reportVoiceState()
@@ -132,6 +166,17 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.refreshMenu()
         }
         core.onMessage = { [weak self] in self?.coreMessage($0) }
+    }
+
+    /// First audio of a new reply: how long the user waited.
+    private func recordFirstAudio() {
+        if let stopped = speechStoppedAt {
+            core.event("turn_latency", ["ms": Int(Date().timeIntervalSince(stopped) * 1000)])
+            speechStoppedAt = nil
+        } else if let announced = announcedAt {
+            core.event("notice_latency", ["ms": Int(Date().timeIntervalSince(announced) * 1000)])
+        }
+        announcedAt = nil
     }
 
     // MARK: Headset
@@ -148,7 +193,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             core.send(["type": "headset", "connected": true, "name": headset.name])
         } else {
             Log.info("headset: disconnected")
-            stopListening()
+            stopListening(reason: "headset")
             core.send(["type": "headset", "connected": false])
         }
     }
@@ -161,8 +206,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func stopListening() {
-        closeGate(silent: true)
+    private func stopListening(reason: String) {
+        closeGate(reason: reason, silent: true)
         wake.stop()
         mic.stop()
         stem.deactivate()
@@ -173,34 +218,37 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: Conversation window
 
-    private enum OpenReason { case wake, press, announce, menu }
-
-    private func openGate(reason: OpenReason) {
-        guard !paused, headset != nil || reason == .menu else { return }
+    private func openGate(reason: String) {
+        guard !paused, headset != nil || reason == "menu" else { return }
         if !gateOpen {
             gateOpen = true
             wake.stop()
             if !mic.running { mic.start() }
             ensureRealtime()
-            if reason == .wake {
+            if reason == "wake" {
                 // Send the words spoken right after the wake phrase.
-                realtime.appendAudio(preRoll.drain())
+                let pre = preRoll.drain()
+                realtime.appendAudio(pre)
+                userTrack?.write(pre)
             } else {
                 _ = preRoll.drain()
             }
-            if reason != .announce { Earcon.open.play() }
+            if reason != "announce" { Earcon.open.play() }
             Log.info("window: open (\(reason))")
+            core.event("window_opened", ["reason": reason])
         }
         scheduleClose()
         reportVoiceState()
         refreshMenu()
     }
 
-    private func closeGate(silent: Bool = false) {
+    private func closeGate(reason: String, silent: Bool = false) {
         closeTimer?.invalidate()
         guard gateOpen else { return }
         gateOpen = false
         userSpeaking = false
+        afterReply = .none
+        afterReplyArmed = false
         realtime.clearInputBuffer()
         if Config.listenMode == .press {
             mic.stop()
@@ -208,7 +256,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             wake.start()
         }
         if !silent { Earcon.close.play() }
-        Log.info("window: closed")
+        Log.info("window: closed (\(reason))")
+        core.event("window_closed", ["reason": reason])
         reportVoiceState()
         refreshMenu()
     }
@@ -222,14 +271,33 @@ final class AppController: NSObject, NSApplicationDelegate {
             if self.userSpeaking || self.player.isPlaying || !self.pendingCalls.isEmpty {
                 self.scheduleClose()
             } else {
-                self.closeGate()
+                self.closeGate(reason: "quiet")
             }
+        }
+    }
+
+    /// end_conversation / reset_session take effect once the goodbye (or confirmation) has played.
+    private func runAfterReplyIfDone() {
+        guard afterReply != .none, afterReplyArmed, !player.isPlaying, pendingCalls.isEmpty else { return }
+        let action = afterReply
+        afterReply = .none
+        afterReplyArmed = false
+        switch action {
+        case .endConversation:
+            closeGate(reason: "end_conversation")
+        case .resetSession:
+            Log.info("realtime: starting a fresh session")
+            realtime.close()
+            if gateOpen { ensureRealtime() }
+        case .none:
+            break
         }
     }
 
     private func micAudio(_ pcm: Data) {
         if gateOpen {
             realtime.appendAudio(pcm)
+            userTrack?.write(pcm)
         } else if Config.listenMode == .wake {
             preRoll.append(pcm)
         }
@@ -243,13 +311,48 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.fetchingSession = false
             switch result {
             case .success(let s):
+                self.startRecording(sessionId: s.sessionId)
                 self.realtime.connect(url: s.url, token: s.token, sessionUpdate: s.sessionUpdate)
             case .failure(let error):
                 Log.info("realtime: could not get a session: \(error.localizedDescription)")
                 Earcon.error.play()
-                self.closeGate(silent: true)
+                self.closeGate(reason: "session_error", silent: true)
             }
         }
+    }
+
+    /// Quick tool calls stay silent; one that runs past 1.2 s gets a soft tick every 3 s.
+    private func startWorkingSound() {
+        workingTimer?.invalidate()
+        workingTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
+            guard let self, !self.pendingCalls.isEmpty else { return }
+            Earcon.working.play()
+            self.workingTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
+                guard let self, !self.pendingCalls.isEmpty else { return timer.invalidate() }
+                Earcon.working.play()
+            }
+        }
+    }
+
+    private func stopWorkingSound() {
+        workingTimer?.invalidate()
+        workingTimer = nil
+    }
+
+    private func startRecording(sessionId: String) {
+        stopRecording()
+        guard Config.recordAudio else { return }
+        let base = Config.ionHome + "/sessions/" + sessionId
+        userTrack = WavWriter(path: base + ".user.wav")
+        ionTrack = WavWriter(path: base + ".ion.wav")
+        core.event("recording", ["files": [base + ".user.wav", base + ".ion.wav"]])
+    }
+
+    private func stopRecording() {
+        userTrack?.close()
+        ionTrack?.close()
+        userTrack = nil
+        ionTrack = nil
     }
 
     private func stemPressed() {
@@ -258,12 +361,13 @@ final class AppController: NSObject, NSApplicationDelegate {
             // Press while Ion talks = stop talking.
             realtime.cancelResponse()
             player.flush()
+            core.event("stopped_by_press")
             reportVoiceState()
             scheduleClose()
         } else if gateOpen {
-            closeGate()
+            closeGate(reason: "press")
         } else {
-            openGate(reason: .press)
+            openGate(reason: "press")
         }
     }
 
@@ -274,8 +378,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         case "tool_result":
             guard let callId = msg["callId"] as? String, pendingCalls.contains(callId) else { return }
             pendingCalls.remove(callId)
+            if let started = callStarted.removeValue(forKey: callId) {
+                core.event("tool_roundtrip", ["name": started.name, "ms": Int(Date().timeIntervalSince(started.at) * 1000)])
+            }
             finishedCalls.append((callId, msg["output"] as? String ?? "{}"))
             if pendingCalls.isEmpty {
+                stopWorkingSound()
                 realtime.sendToolOutputs(finishedCalls)
                 finishedCalls.removeAll()
             }
@@ -283,9 +391,20 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let text = msg["text"] as? String else { return }
             Log.info("announce: \(text)")
             Earcon.attention.play()
-            openGate(reason: .announce)
+            openGate(reason: "announce")
+            announcedAt = Date()
+            speechStoppedAt = nil
             realtime.inject(text)
             if msg["decisionId"] is String { gestures.arm(seconds: 30) }
+        case "decision_closed":
+            // Answered some other way; a head movement now would only be a false positive.
+            gestures.disarm()
+        case "end_conversation":
+            afterReply = .endConversation
+            afterReplyArmed = false
+        case "reset_session":
+            afterReply = .resetSession
+            afterReplyArmed = false
         case "earcon":
             switch msg["sound"] as? String {
             case "done": Earcon.done.play()
@@ -318,6 +437,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Headset: \(headset?.name ?? "not connected")", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "Core: \(core.connected ? "connected" : "not running")", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "Listening: \(Config.listenMode == .wake ? "wake phrase" : "stem press")", action: nil, keyEquivalent: "")
+        if Config.recordAudio { menu.addItem(withTitle: "Recording audio", action: nil, keyEquivalent: "") }
         menu.addItem(.separator())
         menu.addItem(item(gateOpen ? "End conversation" : "Talk now", #selector(toggleTalk)))
         menu.addItem(item(paused ? "Resume Ion" : "Pause Ion", #selector(togglePause)))
@@ -334,13 +454,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleTalk() {
-        gateOpen ? closeGate() : openGate(reason: .menu)
+        gateOpen ? closeGate(reason: "menu") : openGate(reason: "menu")
     }
 
     @objc private func togglePause() {
         paused.toggle()
         if paused {
-            stopListening()
+            stopListening(reason: "paused")
             core.send(["type": "headset", "connected": false])
         } else if let headset {
             startListening()
@@ -354,7 +474,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func quit() {
-        stopListening()
+        stopListening(reason: "quit")
         NSApp.terminate(nil)
     }
 }

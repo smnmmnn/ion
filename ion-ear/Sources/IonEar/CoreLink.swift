@@ -28,6 +28,11 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
         receive(task)
     }
 
+    /// A timing or lifecycle event for the session log.
+    func event(_ name: String, _ data: [String: Any] = [:]) {
+        send(["type": "event", "name": name, "data": data])
+    }
+
     func send(_ message: [String: Any]) {
         guard connected, let data = try? JSONSerialization.data(withJSONObject: message),
               let text = String(data: data, encoding: .utf8) else { return }
@@ -35,11 +40,11 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
     }
 
     /// Ask ion-core for a fresh realtime token and session configuration.
-    func fetchRealtimeSession(_ completion: @escaping (Result<(url: URL, token: String, sessionUpdate: String), Error>) -> Void) {
+    func fetchRealtimeSession(_ completion: @escaping (Result<(url: URL, token: String, sessionUpdate: String, sessionId: String), Error>) -> Void) {
         var request = URLRequest(url: Config.coreURL.appendingPathComponent("realtime/session"))
         request.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
         session.dataTask(with: request) { data, response, error in
-            let result: Result<(url: URL, token: String, sessionUpdate: String), Error>
+            let result: Result<(url: URL, token: String, sessionUpdate: String, sessionId: String), Error>
             if let error {
                 result = .failure(error)
             } else if let data,
@@ -49,7 +54,7 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
                       let update = obj["sessionUpdate"],
                       let updateData = try? JSONSerialization.data(withJSONObject: update),
                       let updateText = String(data: updateData, encoding: .utf8) {
-                result = .success((url, token, updateText))
+                result = .success((url, token, updateText, obj["sessionId"] as? String ?? "unknown"))
             } else {
                 let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0

@@ -1,0 +1,71 @@
+import type { Issue, Turn } from "./types.js";
+
+/**
+ * Deterministic checks. Each one comes from a problem seen in a real conversation.
+ * The LLM judge in run.ts covers what regexes can't (capability claims, needless confirmations).
+ */
+export const FILLER = /^(okay,?\s+|ok,?\s+|alright,?\s+|got it,?\s+|nice,?\s+|sure,?\s+)?(let me|let's (quickly|think|figure|talk|decide|sort)|i['’]ll (keep this quick|just|confirm|quickly|check|approve|spin|look|start|kick|set|record|add|ask|queue|have|go|pull|find|get)|i['’]m going to|good question|one (sec|moment))/i;
+const GOODBYE = /\b(good ?bye|bye|that'?s all|talk (to you )?later|see you|i'?m done|tschüss|farvel)\b/i;
+const STATUS_QUESTION = /\b(status|how far|anything running|what'?s (going on|new|happening)|progress|what did we (just )?do|is it done|are we done)\b/i;
+const STATUS_TOOLS = new Set(["list_tasks", "get_task", "whats_new"]);
+const GESTURE_NOTICE = /\b(nodded|shook their head)\b/i;
+const INTERNALS = /\b(workers?|background (agent|task|process)|terminal|command[- ]line|connectors?)\b/i;
+const QUESTION = /^(?:(?:just|so|okay|ok|and|can you|could you|please)[, ]+)*(what|who|when|where|which|is|are|do|does|did|any|anything|how many|how much|give me|tell me|read|check)\b|\?\s*$/i;
+const CHANGE_VERBS = /\b(fix|change|edit|update|send|write|reply|draft|build|create|set up|install|delete|remove|commit|push|book|schedule|move|rename|refactor|implement|add)\b/i;
+const ASKS_HOW = /\bhow (do|does|did|are|can) (you|it|this|that)\b|\bworkers?\b|\bterminal\b|\bbehind the scenes\b|\bwhere do you get\b/i;
+
+export const RULES: Record<string, string> = {
+  filler_opener: "Reply opens with filler (\"Let me think…\", \"Got it, I'll…\")",
+  approval_echo: "Says more than a couple of words after answering a decision",
+  gesture_reanswered: "Calls answer_decision for a decision a nod or head shake already answered",
+  goodbye_not_ended: "User said goodbye but end_conversation wasn't called",
+  status_without_tool: "Talks about task status without checking first",
+  too_long: "A reply longer than 45 words",
+  double_reply: "Two separate spoken replies to one input",
+  mentions_internals: "Talks about workers or how it works when not asked",
+  question_dispatched: "Starts a background task for a plain question instead of a lookup",
+};
+
+const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+
+export function checkTurns(turns: Turn[]): Issue[] {
+  const issues: Issue[] = [];
+  turns.forEach((turn, i) => {
+    const says = turn.output.filter((o) => o.type === "say");
+    const tools = turn.output.filter((o) => o.type === "tool");
+    const add = (rule: string, detail: string) => issues.push({ rule, turn: i, detail });
+
+    for (const s of says) {
+      if (FILLER.test(s.text.trim())) add("filler_opener", s.text.slice(0, 80));
+      if (words(s.text) > 45) add("too_long", `${words(s.text)} words`);
+    }
+    if (turn.input.kind === "user" && !ASKS_HOW.test(turn.input.text)) {
+      const leak = says.find((s) => s.type === "say" && INTERNALS.test(s.text));
+      if (leak && leak.type === "say") add("mentions_internals", leak.text.slice(0, 80));
+    }
+    if (turn.input.kind === "user" && QUESTION.test(turn.input.text.trim()) && !CHANGE_VERBS.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task")) {
+      add("question_dispatched", turn.input.text.slice(0, 80));
+    }
+    if (says.length > 1) add("double_reply", says.map((s) => s.text.slice(0, 40)).join(" | "));
+
+    const answerIdx = turn.output.findIndex((o) => o.type === "tool" && o.name === "answer_decision");
+    if (answerIdx >= 0) {
+      const after = turn.output.slice(answerIdx + 1).filter((o) => o.type === "say");
+      const spoken = after.map((o) => (o.type === "say" ? o.text : "")).join(" ");
+      if (words(spoken) > 3 || /approved/i.test(spoken)) add("approval_echo", spoken.slice(0, 80));
+    }
+
+    if (turn.input.kind === "notice" && GESTURE_NOTICE.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "answer_decision")) {
+      add("gesture_reanswered", turn.input.text.slice(0, 80));
+    }
+
+    if (turn.input.kind === "user" && GOODBYE.test(turn.input.text) && !tools.some((t) => t.type === "tool" && t.name === "end_conversation")) {
+      add("goodbye_not_ended", turn.input.text);
+    }
+
+    if (turn.input.kind === "user" && STATUS_QUESTION.test(turn.input.text) && says.length && !tools.some((t) => t.type === "tool" && STATUS_TOOLS.has(t.name))) {
+      add("status_without_tool", turn.input.text);
+    }
+  });
+  return issues;
+}

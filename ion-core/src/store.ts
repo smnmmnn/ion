@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "./config.js";
+import type { Autonomy } from "./settings.js";
 
 export type TaskStatus = "running" | "waiting_decision" | "done" | "failed" | "cancelled";
 
@@ -20,6 +21,8 @@ export interface Task {
   error?: string;
   costUsd?: number;
   followUps: string[];
+  /** Overrides the global autonomy level for this task. */
+  autonomy?: Autonomy;
 }
 
 /** Tiny JSON-file task registry. Good enough for one user on one machine. */

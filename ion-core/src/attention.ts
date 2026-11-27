@@ -26,7 +26,8 @@ export class Attention {
   private counter = 0;
   private send?: (msg: CoreMessage) => boolean;
   private voiceState: VoiceState = "idle";
-  private idleSince = Date.now();
+  /** Last moment anyone was speaking. Quiet time counts from here, whether or not the window is open. */
+  private lastBusyAt = Date.now();
   private lastDelivery = 0;
   headsetOn = false;
 
@@ -39,7 +40,8 @@ export class Attention {
   }
 
   setVoiceState(state: VoiceState) {
-    if (state === "idle" && this.voiceState !== "idle") this.idleSince = Date.now();
+    const busy = (s: VoiceState) => s === "user_speaking" || s === "agent_speaking";
+    if (busy(state) || busy(this.voiceState)) this.lastBusyAt = Date.now();
     this.voiceState = state;
   }
 
@@ -54,6 +56,10 @@ export class Attention {
   /** Drop notices that no longer matter, e.g. a decision answered before it was spoken. */
   drop(predicate: (n: Notice) => boolean) {
     this.queue = this.queue.filter((n) => !predicate(n));
+  }
+
+  has(predicate: (n: Notice) => boolean) {
+    return this.queue.some(predicate);
   }
 
   /** Everything not yet spoken, for "what's new?". Removes them from the queue. */
@@ -73,7 +79,9 @@ export class Attention {
     if (!this.send || !this.headsetOn || !calm) return;
     const now = Date.now();
     if (now - this.lastDelivery < MIN_GAP_MS) return;
-    const quietFor = this.voiceState === "idle" ? now - this.idleSince : 0;
+    // Before: quiet time only counted once the window had closed, so "soon" notices
+    // waited out whole conversations (one took 7 minutes, two were never spoken).
+    const quietFor = now - this.lastBusyAt;
     const next = this.queue.find((n) => n.priority === "now" || (n.priority === "soon" && quietFor >= config.lullMs));
     if (!next) return;
     if (!this.send({ type: "announce", id: next.id, text: next.text, decisionId: next.decisionId })) return;
@@ -81,6 +89,7 @@ export class Attention {
     this.lastDelivery = now;
     // Assume the ear is about to speak; it will report its real state shortly.
     this.voiceState = "agent_speaking";
-    log("notice.delivered", { id: next.id });
+    this.lastBusyAt = now;
+    log("notice.delivered", { id: next.id, priority: next.priority, text: next.text, waitedMs: now - next.createdAt });
   }
 }

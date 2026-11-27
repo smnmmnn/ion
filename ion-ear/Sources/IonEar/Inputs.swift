@@ -95,9 +95,11 @@ final class StemControls {
     var onPress: (() -> Void)?
     private var targets: [(MPRemoteCommand, Any)] = []
     private var lastPress = Date.distantPast
+    private var activatedAt = Date.distantPast
 
     func activate() {
         guard targets.isEmpty else { return }
+        activatedAt = Date()
         let center = MPRemoteCommandCenter.shared()
         for command in [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] {
             command.isEnabled = true
@@ -129,6 +131,11 @@ final class StemControls {
     }
 
     private func press() {
+        // macOS sends "play" when a headset connects; that isn't a press.
+        guard Date().timeIntervalSince(activatedAt) > 2.5 else {
+            Log.info("stem: ignored event right after connecting")
+            return
+        }
         // A single press can arrive through both paths.
         guard Date().timeIntervalSince(lastPress) > 0.5 else { return }
         lastPress = Date()
@@ -188,6 +195,45 @@ final class HeadGestures {
 /// Short sounds instead of speech for low-stakes signals.
 enum Earcon: String {
     case open = "Tink", close = "Pop", done = "Glass", attention = "Ping", error = "Basso", headset = "Purr"
+    /// Soft tick while a slow tool (like lookup) runs, so the silence doesn't feel like a dropout.
+    case working = "Morse"
 
     func play() { NSSound(named: NSSound.Name(rawValue))?.play() }
+}
+
+/// Writes 24 kHz mono PCM16 to a WAV file. Used only when recordAudio is on.
+final class WavWriter {
+    let path: String
+    private let handle: FileHandle
+    private var bytes: UInt32 = 0
+
+    init?(path: String) {
+        self.path = path
+        FileManager.default.createFile(atPath: path, contents: WavWriter.header(dataBytes: 0))
+        guard let handle = FileHandle(forWritingAtPath: path) else { return nil }
+        self.handle = handle
+        handle.seekToEndOfFile()
+    }
+
+    func write(_ pcm: Data) {
+        handle.write(pcm)
+        bytes += UInt32(pcm.count)
+    }
+
+    func close() {
+        handle.seek(toFileOffset: 0)
+        handle.write(WavWriter.header(dataBytes: bytes))
+        try? handle.close()
+    }
+
+    private static func header(dataBytes: UInt32) -> Data {
+        var d = Data()
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        let rate = UInt32(realtimeSampleRate)
+        d.append(contentsOf: Array("RIFF".utf8)); u32(36 + dataBytes); d.append(contentsOf: Array("WAVE".utf8))
+        d.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16)
+        d.append(contentsOf: Array("data".utf8)); u32(dataBytes)
+        return d
+    }
 }
