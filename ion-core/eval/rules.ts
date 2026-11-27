@@ -24,6 +24,7 @@ export const RULES: Record<string, string> = {
   double_reply: "Two separate spoken replies to one input",
   mentions_internals: "Talks about workers or how it works when not asked",
   question_dispatched: "Starts a background task for a plain question instead of a lookup",
+  false_memory_promise: "Promises to remember something without calling remember",
 };
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
@@ -46,6 +47,8 @@ export function checkTurns(turns: Turn[]): Issue[] {
     if (turn.input.kind === "user" && QUESTION.test(turn.input.text.trim()) && !CHANGE_VERBS.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task")) {
       add("question_dispatched", turn.input.text.slice(0, 80));
     }
+    const promise = says.find((s) => s.type === "say" && /\b(i['’]ll (remember|keep (that|it) in mind|use that (name|spelling))|going forward|noted for (next|later))\b/i.test(s.text));
+    if (promise && promise.type === "say" && !tools.some((t) => t.type === "tool" && t.name === "remember")) add("false_memory_promise", promise.text.slice(0, 80));
     if (says.length > 1) add("double_reply", says.map((s) => s.text.slice(0, 40)).join(" | "));
 
     const answerIdx = turn.output.findIndex((o) => o.type === "tool" && o.name === "answer_decision");

@@ -7,6 +7,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import type { CoreMessage } from "./protocol.js";
 import { lookup } from "./lookup.js";
+import { remember } from "./memory.js";
 import { AUTONOMY_LEVELS, settings, VOICES, type Autonomy } from "./settings.js";
 import { TaskStore, type Task } from "./store.js";
 import { Workers } from "./workers.js";
@@ -138,6 +139,13 @@ export const realtimeTools = [
     name: "set_voice",
     description: `Change Ion's speaking voice. Takes effect right after this reply, in a fresh session. Voices: ${VOICES.join(", ")}.`,
     parameters: { type: "object", properties: { voice: { type: "string", enum: VOICES } }, required: ["voice"] },
+  },
+  {
+    type: "function",
+    name: "remember",
+    description:
+      "Save a lasting fact about the user to your memory: names and spellings, people they work with, preferences, corrections. Call it whenever the user corrects you or says 'remember'. Never say you'll remember something without calling this.",
+    parameters: { type: "object", properties: { fact: { type: "string", description: "One self-contained sentence, e.g. 'Sam Taylor (with an H) is a collaborator on the design project.'" } }, required: ["fact"] },
   },
   {
     type: "function",
@@ -284,6 +292,8 @@ export class ToolHandler {
         this.control({ type: "reset_session" });
         return { voice, note: "Say one short line; the new voice starts right after it." };
       }
+      case "remember":
+        return { remembered: remember(args.fact ?? "") };
       case "end_conversation":
         this.control({ type: "end_conversation" });
         return { ok: true, note: "Say a short goodbye. Ion keeps listening for the wake phrase and will speak up for updates." };

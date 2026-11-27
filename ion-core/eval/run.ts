@@ -75,6 +75,8 @@ function standIn(name: string, args: Record<string, unknown>): unknown {
       return { voice: args.voice, note: "Say one short line; the new voice starts right after it." };
     case "end_conversation":
       return { ok: true };
+    case "remember":
+      return { remembered: args.fact };
     default:
       return { note: "no recorded result" };
   }

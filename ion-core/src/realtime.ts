@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { config } from "./config.js";
+import { readMemory } from "./memory.js";
+import { describeServices } from "./services.js";
 import { settings } from "./settings.js";
 import { TaskStore } from "./store.js";
 import { listProjects, realtimeTools } from "./tools.js";
@@ -34,7 +36,8 @@ Decisions:
 - If the user is tired of approving ("auto mode", "stop asking", "I trust it"), call set_autonomy. Before setting autonomous, say once that workers will then push and send without asking.
 
 What you can do (be accurate; don't claim more or less):
-- lookup reads the user's email, calendar, meeting notes, documents, files and the web, in seconds. It can't change anything.
+- lookup reads the user's connected services (listed below), files and the web, in seconds. It can't change anything. If the user asks whether you can reach a service, answer from the list below; don't search or start a task to find out.
+- You have a memory: what you know about the user is listed below. remember adds to it. When the user corrects a name or fact, or says "remember", call remember. If asked who they are or what you know about them, answer from memory first, then offer a lookup for more.
 - Tasks run Claude Code on the user's Mac: they read and edit files, run commands, write code, research, and can send or change things in the user's connected services (asking first when it's risky).
 - open_on_mac opens a website or app on the Mac's screen. run_shortcut runs the user's Apple Shortcuts, which can call or message people and control smart home devices; list_shortcuts shows which exist.
 - set_voice changes your voice right away. set_autonomy changes how often workers ask.
@@ -53,7 +56,7 @@ export const promptVersion = createHash("sha256")
 
 function vocabulary() {
   const projects = listProjects();
-  return `Names the user may say, which speech recognition often gets wrong: Ion (sounds like "iron", "eon", "ian"), Claude Code (sounds like "plot code", "cloud code").${projects.length ? ` Their project folders: ${projects.join(", ")}.` : ""}`;
+  return `Names the user may say, which speech recognition often gets wrong: Ion (sounds like "iron", "eon", "ian"), Claude Code (sounds like "plot code", "cloud code"), Wispr Flow (sounds like "Whisper Flow"; it's the user's meeting recorder), Clay, Crustdata.${projects.length ? ` Their project folders: ${projects.join(", ")}.` : ""}`;
 }
 
 /** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
@@ -63,6 +66,19 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
     .filter((t) => t.status === "running" || t.status === "waiting_decision")
     .map((t) => `${t.id} "${t.title}" (${t.status})`);
   const decisions = workers.pendingDecisions().map((d) => `${d.id} for ${d.taskId}: ${d.question}`);
+  const recent = store
+    .list()
+    .filter((t) => t.status === "done" || t.status === "failed")
+    .slice(0, 6)
+    .map((t) => `${t.id} "${t.title}" (${t.status}${t.summary ? `: ${t.summary.slice(0, 160)}` : ""})`);
+  const memory = readMemory();
+  const context = [
+    describeServices(),
+    memory ? `What you remember about the user:\n${memory}` : "Your memory about the user is empty so far.",
+    recent.length ? `Recently finished tasks, for "what did we do last time": ${recent.join("; ")}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const state = [
     active.length ? `Tasks in progress: ${active.join("; ")}.` : "No tasks in progress.",
     decisions.length ? `Pending decisions: ${decisions.join("; ")}.` : "",
@@ -73,7 +89,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
     type: "session.update",
     session: {
       type: "realtime",
-      instructions: `${INSTRUCTIONS}\n\n${vocabulary()}\n\nCurrent state when this conversation started: ${state}`,
+      instructions: `${INSTRUCTIONS}\n\n${vocabulary()}\n\n${context}\n\nCurrent state when this conversation started: ${state}`,
       output_modalities: ["audio"],
       audio: {
         input: {

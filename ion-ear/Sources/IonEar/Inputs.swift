@@ -14,29 +14,51 @@ final class WakeWordDetector {
     private var active = false
     private var restartTimer: Timer?
     private var lastBegin = Date.distantPast
+    private var lastError = ""
+    private var announcedListening = false
+    private var lastHeard = ""
+    private var generation = 0
+    private var buffersFed = 0
+    private var results = 0
+    private var statsTimer: Timer?
+    private var pauseTimer: Timer?
     private let lock = NSLock()
 
     func start() {
         active = true
+        announcedListening = false
         begin()
+        if Config.logWakeTranscripts && statsTimer == nil {
+            statsTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+                guard let self, self.active else { return }
+                self.lock.lock()
+                let fed = self.buffersFed
+                self.buffersFed = 0
+                self.lock.unlock()
+                Log.info("wake: last 30 s: \(fed) audio buffers in, \(self.results) results out")
+                self.results = 0
+            }
+        }
     }
 
     func stop() {
         active = false
         end()
+        statsTimer?.invalidate()
+        statsTimer = nil
     }
 
     /// Thread-safe; called from the audio thread.
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         let request = self.request
+        if request != nil { buffersFed += 1 }
         lock.unlock()
         request?.append(buffer)
     }
 
     private func begin() {
-        end()
-        guard active else { return }
+        guard active else { return end() }
         guard let recognizer, recognizer.isAvailable else {
             Log.info("wake: speech recognizer unavailable for \(Config.wakeLocale)")
             return
@@ -46,10 +68,17 @@ final class WakeWordDetector {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.begin() }
             return
         }
+        end()
         lastBegin = Date()
+        generation += 1
+        let gen = generation
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        if !announcedListening {
+            announcedListening = true
+            Log.info("wake: listening for \"\(Config.wakePhrases.first ?? "")\" (on-device: \(recognizer.supportsOnDeviceRecognition), authorization: \(SFSpeechRecognizer.authorizationStatus().rawValue))")
+        }
         request.contextualStrings = ["Ion", "hey Ion"]
         request.addsPunctuation = false
         lock.lock()
@@ -57,12 +86,36 @@ final class WakeWordDetector {
         lock.unlock()
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             DispatchQueue.main.async {
-                guard let self, self.active else { return }
-                if let text = result?.bestTranscription.formattedString, self.matches(text) {
-                    Log.info("wake: heard \"\(text)\"")
-                    self.end()
-                    self.onWake?()
-                    return
+                // Ignore late callbacks from a run we already cancelled; they used to trigger restarts.
+                guard let self, self.active, gen == self.generation else { return }
+                if result != nil { self.results += 1 }
+                if let text = result?.bestTranscription.formattedString {
+                    self.pauseTimer?.invalidate()
+                    if self.matches(text) {
+                        Log.info("wake: heard \"\(text)\"")
+                        self.fire()
+                        return
+                    }
+                    if self.endsAtPausePhrase(text) {
+                        // "Hey I" counts only if no more words arrive in the next moment.
+                        self.pauseTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
+                            guard let self, self.active, gen == self.generation else { return }
+                            Log.info("wake: heard \"\(text)\" then a pause")
+                            self.fire()
+                        }
+                    }
+                    // Only the last few words, and only when asked for: this is everything said near you.
+                    if Config.logWakeTranscripts {
+                        let tail = text.split(separator: " ").suffix(6).joined(separator: " ")
+                        if tail != self.lastHeard { self.lastHeard = tail; Log.info("wake: heard (no match) \"\(tail)\"") }
+                    }
+                }
+                if let error {
+                    let description = "\((error as NSError).domain) \((error as NSError).code): \(error.localizedDescription)"
+                    if description != self.lastError {
+                        self.lastError = description
+                        Log.info("wake: recognizer error \(description)")
+                    }
                 }
                 if error != nil || result?.isFinal == true { self.begin() }
             }
@@ -71,7 +124,14 @@ final class WakeWordDetector {
         restartTimer = Timer.scheduledTimer(withTimeInterval: 40, repeats: false) { [weak self] _ in self?.begin() }
     }
 
+    private func fire() {
+        pauseTimer?.invalidate()
+        end()
+        onWake?()
+    }
+
     private func end() {
+        pauseTimer?.invalidate()
         restartTimer?.invalidate()
         restartTimer = nil
         task?.cancel()
@@ -82,10 +142,19 @@ final class WakeWordDetector {
         lock.unlock()
     }
 
-    private func matches(_ text: String) -> Bool {
-        let words = text.lowercased().replacingOccurrences(of: "[^a-z ]", with: " ", options: .regularExpression)
+    private func normalized(_ text: String) -> String {
+        text.lowercased().replacingOccurrences(of: "[^a-z ]", with: " ", options: .regularExpression)
             .split(separator: " ").joined(separator: " ")
-        return Config.wakePhrases.contains { words.contains($0) }
+    }
+
+    private func matches(_ text: String) -> Bool {
+        let words = " " + normalized(text) + " "
+        return Config.wakePhrases.contains { words.contains(" " + $0 + " ") }
+    }
+
+    private func endsAtPausePhrase(_ text: String) -> Bool {
+        let words = " " + normalized(text)
+        return Config.wakePhrasesAtPause.contains { words.hasSuffix(" " + $0) }
     }
 }
 
@@ -131,8 +200,8 @@ final class StemControls {
     }
 
     private func press() {
-        // macOS sends "play" when a headset connects; that isn't a press.
-        guard Date().timeIntervalSince(activatedAt) > 2.5 else {
+        // macOS sends "play" a few seconds after a headset connects; that isn't a press.
+        guard Date().timeIntervalSince(activatedAt) > 6 else {
             Log.info("stem: ignored event right after connecting")
             return
         }

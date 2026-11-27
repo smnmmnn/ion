@@ -19,8 +19,15 @@ enum Config {
 
     private static func value(_ key: String, env: String) -> String? {
         if let v = ProcessInfo.processInfo.environment[env] { return v }
+        // JSON booleans arrive as NSNumber; "\(true)" would give "1", so spell them out.
+        if let b = file[key] as? Bool, CFGetTypeID(file[key] as CFTypeRef) == CFBooleanGetTypeID() { return b ? "true" : "false" }
         if let v = file[key] { return "\(v)" }
         return nil
+    }
+
+    private static func flag(_ key: String, env: String, default def: Bool) -> Bool {
+        guard let v = value(key, env: env)?.lowercased() else { return def }
+        return ["true", "1", "yes", "on"].contains(v)
     }
 
     static let coreURL = URL(string: value("coreURL", env: "ION_CORE_URL") ?? "http://127.0.0.1:7811")!
@@ -28,16 +35,23 @@ enum Config {
     static let listenMode = ListenMode(rawValue: value("listenMode", env: "ION_LISTEN") ?? "wake") ?? .wake
     static let wakeLocale = value("wakeLocale", env: "ION_WAKE_LOCALE") ?? "en-US"
     static let wakePhrases: [String] = (value("wakePhrases", env: "ION_WAKE_PHRASES")
-        ?? "hey ion,hi ion,okay ion,hey ian,hey eon,hey aeon,hey iron,hey ayan")
+        ?? "hey ion,hi ion,okay ion,hey ian,hey eon,hey aeon,hey iron,hey ayan,hey i on,hey eye on,hey ions,hey eyon")
+        .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+    /// Phrases the recognizer often stops at ("Hey I"). They only count if nothing follows for a moment,
+    /// so "hey, I think…" doesn't wake Ion.
+    static let wakePhrasesAtPause: [String] = (value("wakePhrasesAtPause", env: "ION_WAKE_PHRASES_AT_PAUSE") ?? "hey i,hi i,hey eye")
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     /// Seconds of quiet after the last exchange before the conversation window closes.
     static let windowSeconds = Double(value("windowSeconds", env: "ION_WINDOW_SECONDS") ?? "") ?? 10
     /// Make the AirPods the system's default input and output when they connect.
-    static let takeOverDefaults = (value("takeOverDefaults", env: "ION_TAKE_OVER_DEFAULTS") ?? "true") != "false"
+    static let takeOverDefaults = flag("takeOverDefaults", env: "ION_TAKE_OVER_DEFAULTS", default: true)
 
     /// Save each conversation's audio (your side and Ion's) next to its session log. Off by default:
     /// it records whoever is near you too.
-    static let recordAudio = (value("recordAudio", env: "ION_RECORD_AUDIO") ?? "false") == "true"
+    static let recordAudio = flag("recordAudio", env: "ION_RECORD_AUDIO", default: false)
+
+    /// Log what the wake-phrase recognizer hears (last few words) to tune wakePhrases. Off by default.
+    static let logWakeTranscripts = flag("logWakeTranscripts", env: "ION_LOG_WAKE", default: false)
 
     static var token: String {
         (try? String(contentsOfFile: ionHome + "/token", encoding: .utf8))?

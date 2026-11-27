@@ -9,6 +9,7 @@ import { endSession, log, startSession } from "./log.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
 import { mintRealtimeSession, promptVersion } from "./realtime.js";
 import { settings } from "./settings.js";
+import { startServiceRefresh } from "./services.js";
 import { TaskStore } from "./store.js";
 import { ToolHandler } from "./tools.js";
 import { Workers } from "./workers.js";
@@ -163,6 +164,8 @@ server.on("upgrade", (req, socket, head) => {
     });
   });
 });
+
+startServiceRefresh();
 
 server.listen(config.port, "127.0.0.1", () => {
   log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice });
