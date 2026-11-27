@@ -1,0 +1,62 @@
+import Foundation
+
+enum ListenMode: String {
+    /// Mic stays open while the AirPods are in; a local wake phrase opens the conversation.
+    case wake
+    /// Mic opens only after a stem press. Better battery and audio quality, no always-on mic.
+    case press
+}
+
+/// Settings come from ~/.ion/ear.json (all keys optional), then environment variables.
+enum Config {
+    static let ionHome: String = ProcessInfo.processInfo.environment["ION_HOME"] ?? NSHomeDirectory() + "/.ion"
+
+    private static let file: [String: Any] = {
+        guard let data = FileManager.default.contents(atPath: ionHome + "/ear.json"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return obj
+    }()
+
+    private static func value(_ key: String, env: String) -> String? {
+        if let v = ProcessInfo.processInfo.environment[env] { return v }
+        if let v = file[key] { return "\(v)" }
+        return nil
+    }
+
+    static let coreURL = URL(string: value("coreURL", env: "ION_CORE_URL") ?? "http://127.0.0.1:7811")!
+    static let headsetMatch = value("headsetMatch", env: "ION_HEADSET_MATCH") ?? "AirPods"
+    static let listenMode = ListenMode(rawValue: value("listenMode", env: "ION_LISTEN") ?? "wake") ?? .wake
+    static let wakeLocale = value("wakeLocale", env: "ION_WAKE_LOCALE") ?? "en-US"
+    static let wakePhrases: [String] = (value("wakePhrases", env: "ION_WAKE_PHRASES")
+        ?? "hey ion,hi ion,okay ion,hey ian,hey eon,hey aeon,hey iron,hey ayan")
+        .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+    /// Seconds of quiet after the last exchange before the conversation window closes.
+    static let windowSeconds = Double(value("windowSeconds", env: "ION_WINDOW_SECONDS") ?? "") ?? 10
+    /// Make the AirPods the system's default input and output when they connect.
+    static let takeOverDefaults = (value("takeOverDefaults", env: "ION_TAKE_OVER_DEFAULTS") ?? "true") != "false"
+
+    static var token: String {
+        (try? String(contentsOfFile: ionHome + "/token", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+}
+
+enum Log {
+    private static let path = Config.ionHome + "/ear.log"
+    private static let queue = DispatchQueue(label: "ion.log")
+
+    static func info(_ message: String) {
+        let line = "[\(ISO8601DateFormatter().string(from: Date()))] \(message)\n"
+        FileHandle.standardError.write(line.data(using: .utf8)!)
+        queue.async {
+            try? FileManager.default.createDirectory(atPath: Config.ionHome, withIntermediateDirectories: true)
+            if let handle = FileHandle(forWritingAtPath: path) {
+                handle.seekToEndOfFile()
+                handle.write(line.data(using: .utf8)!)
+                try? handle.close()
+            } else {
+                FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
+            }
+        }
+    }
+}

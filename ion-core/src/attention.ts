@@ -1,0 +1,86 @@
+import { config } from "./config.js";
+import { log } from "./log.js";
+import type { CoreMessage, VoiceState } from "./protocol.js";
+
+/**
+ * now    – speak at the next moment nobody is talking (decisions, failures)
+ * soon   – speak during a lull, when you've been quiet for a few seconds (task done)
+ * digest – never interrupt; held until you ask "what's new?"
+ */
+export type Priority = "now" | "soon" | "digest";
+
+export interface Notice {
+  id: string;
+  text: string;
+  priority: Priority;
+  createdAt: number;
+  decisionId?: string;
+}
+
+const RANK: Record<Priority, number> = { now: 0, soon: 1, digest: 2 };
+const MIN_GAP_MS = 3000;
+
+/** Sits between everything that happens and your ear, and decides when to interrupt. */
+export class Attention {
+  private queue: Notice[] = [];
+  private counter = 0;
+  private send?: (msg: CoreMessage) => boolean;
+  private voiceState: VoiceState = "idle";
+  private idleSince = Date.now();
+  private lastDelivery = 0;
+  headsetOn = false;
+
+  constructor() {
+    setInterval(() => this.tick(), 500).unref();
+  }
+
+  attach(send: ((msg: CoreMessage) => boolean) | undefined) {
+    this.send = send;
+  }
+
+  setVoiceState(state: VoiceState) {
+    if (state === "idle" && this.voiceState !== "idle") this.idleSince = Date.now();
+    this.voiceState = state;
+  }
+
+  push(text: string, priority: Priority, decisionId?: string): Notice {
+    const notice: Notice = { id: `n${++this.counter}`, text, priority, createdAt: Date.now(), decisionId };
+    this.queue.push(notice);
+    this.queue.sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.createdAt - b.createdAt);
+    log("notice.queued", { id: notice.id, priority, text });
+    return notice;
+  }
+
+  /** Drop notices that no longer matter, e.g. a decision answered before it was spoken. */
+  drop(predicate: (n: Notice) => boolean) {
+    this.queue = this.queue.filter((n) => !predicate(n));
+  }
+
+  /** Everything not yet spoken, for "what's new?". Removes them from the queue. */
+  takeAll(): Notice[] {
+    const all = this.queue;
+    this.queue = [];
+    return all;
+  }
+
+  pendingCount() {
+    return this.queue.length;
+  }
+
+  private tick() {
+    // "now" may speak whenever nobody is talking, even mid-conversation; "soon" waits for a real lull.
+    const calm = this.voiceState === "idle" || this.voiceState === "listening";
+    if (!this.send || !this.headsetOn || !calm) return;
+    const now = Date.now();
+    if (now - this.lastDelivery < MIN_GAP_MS) return;
+    const quietFor = this.voiceState === "idle" ? now - this.idleSince : 0;
+    const next = this.queue.find((n) => n.priority === "now" || (n.priority === "soon" && quietFor >= config.lullMs));
+    if (!next) return;
+    if (!this.send({ type: "announce", id: next.id, text: next.text, decisionId: next.decisionId })) return;
+    this.queue = this.queue.filter((n) => n !== next);
+    this.lastDelivery = now;
+    // Assume the ear is about to speak; it will report its real state shortly.
+    this.voiceState = "agent_speaking";
+    log("notice.delivered", { id: next.id });
+  }
+}

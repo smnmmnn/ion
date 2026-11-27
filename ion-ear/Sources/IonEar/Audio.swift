@@ -1,0 +1,182 @@
+import AVFoundation
+import Foundation
+
+/// Realtime API audio format: 24 kHz, mono, 16-bit little-endian PCM.
+let realtimeSampleRate: Double = 24_000
+
+/// Captures the default input (the AirPods mic) and delivers it as 24 kHz PCM16,
+/// plus the native buffers for the on-device wake-phrase recognizer.
+/// Kept separate from playback so playback alone never opens the mic.
+final class MicCapture {
+    /// Called on the audio thread.
+    var onPCM: ((Data) -> Void)?
+    /// Called on the audio thread.
+    var onBuffer: ((AVAudioPCMBuffer) -> Void)?
+    private(set) var running = false
+
+    private var engine = AVAudioEngine()
+    private var converter: AVAudioConverter?
+    private var observer: NSObjectProtocol?
+    private let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: realtimeSampleRate, channels: 1, interleaved: true)!
+
+    func start() {
+        guard !running else { return }
+        engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            Log.info("mic: no usable input format (\(format)); is mic access granted?")
+            return
+        }
+        converter = AVAudioConverter(from: format, to: outFormat)
+        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
+            self?.process(buffer)
+        }
+        do {
+            engine.prepare()
+            try engine.start()
+            running = true
+            Log.info("mic: started at \(Int(format.sampleRate)) Hz, \(format.channelCount) ch")
+        } catch {
+            input.removeTap(onBus: 0)
+            Log.info("mic: failed to start: \(error)")
+            return
+        }
+        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            Log.info("mic: audio configuration changed, restarting")
+            self?.stop()
+            self?.start()
+        }
+    }
+
+    func stop() {
+        guard running else { return }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        running = false
+        Log.info("mic: stopped")
+    }
+
+    private func process(_ buffer: AVAudioPCMBuffer) {
+        onBuffer?(buffer)
+        guard let converter else { return }
+        let ratio = outFormat.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+        guard let out = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: capacity) else { return }
+        var fed = false
+        var error: NSError?
+        converter.convert(to: out, error: &error) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard error == nil, out.frameLength > 0, let channel = out.int16ChannelData else { return }
+        onPCM?(Data(bytes: channel[0], count: Int(out.frameLength) * MemoryLayout<Int16>.size))
+    }
+}
+
+/// Plays the model's 24 kHz PCM16 audio. Can be flushed instantly when the user cuts in.
+final class SpeechPlayer {
+    /// Called on the main thread when everything queued has played.
+    var onIdle: (() -> Void)?
+
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: realtimeSampleRate, channels: 1)!
+    private var pending = 0
+    private var generation = 0
+    private var itemStartSample: AVAudioFramePosition = 0
+    private var observer: NSObjectProtocol?
+
+    var isPlaying: Bool { pending > 0 }
+
+    init() {
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.flush()
+            self?.ensureRunning()
+        }
+    }
+
+    private func ensureRunning() {
+        if !engine.isRunning {
+            do { try engine.start() } catch { Log.info("player: failed to start: \(error)") }
+        }
+        if engine.isRunning && !node.isPlaying { node.play() }
+    }
+
+    /// Mark where a new response item starts, so we can tell the model how much was actually heard.
+    func beginItem() {
+        ensureRunning()
+        itemStartSample = currentSample() + AVAudioFramePosition(Double(queuedFrames) )
+    }
+
+    private var queuedFrames: Int = 0
+
+    func enqueue(_ pcm16: Data) {
+        let frames = pcm16.count / MemoryLayout<Int16>.size
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
+        buffer.frameLength = AVAudioFrameCount(frames)
+        let dst = buffer.floatChannelData![0]
+        pcm16.withUnsafeBytes { raw in
+            let src = raw.bindMemory(to: Int16.self)
+            for i in 0..<frames { dst[i] = Float(src[i]) / 32768 }
+        }
+        ensureRunning()
+        pending += 1
+        queuedFrames += frames
+        let gen = generation
+        node.scheduleBuffer(buffer) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, gen == self.generation else { return }
+                self.pending -= 1
+                self.queuedFrames -= frames
+                if self.pending == 0 { self.onIdle?() }
+            }
+        }
+    }
+
+    /// Milliseconds of the current item that have played so far.
+    func playedMsOfItem() -> Int {
+        max(0, Int(Double(currentSample() - itemStartSample) / realtimeSampleRate * 1000))
+    }
+
+    func flush() {
+        generation += 1
+        pending = 0
+        queuedFrames = 0
+        node.stop()
+        if engine.isRunning { node.play() }
+    }
+
+    private func currentSample() -> AVAudioFramePosition {
+        guard let nodeTime = node.lastRenderTime, let playerTime = node.playerTime(forNodeTime: nodeTime) else { return 0 }
+        return playerTime.sampleTime
+    }
+}
+
+/// Bounded buffer of the last couple of seconds of mic audio, so the words right
+/// after the wake phrase ("hey Ion, check my inbox") aren't lost.
+struct PreRoll {
+    let maxBytes: Int
+    private(set) var data = Data()
+
+    init(seconds: Double) { maxBytes = Int(seconds * realtimeSampleRate) * 2 }
+
+    mutating func append(_ chunk: Data) {
+        data.append(chunk)
+        if data.count > maxBytes { data.removeFirst(data.count - maxBytes) }
+    }
+
+    mutating func drain() -> Data {
+        defer { data = Data() }
+        return data
+    }
+}

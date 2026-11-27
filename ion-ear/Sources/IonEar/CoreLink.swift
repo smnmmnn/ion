@@ -1,0 +1,105 @@
+import Foundation
+
+/// Connection to ion-core on this Mac: tool calls go out, results and
+/// announcements come back. Reconnects on its own.
+final class CoreLink: NSObject, URLSessionWebSocketDelegate {
+    var onMessage: (([String: Any]) -> Void)?
+    var onConnectionChange: ((Bool) -> Void)?
+    private(set) var connected = false
+
+    private var session: URLSession!
+    private var task: URLSessionWebSocketTask?
+    private var reconnectScheduled = false
+
+    override init() {
+        super.init()
+        session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+    }
+
+    func connect() {
+        var comps = URLComponents(url: Config.coreURL, resolvingAgainstBaseURL: false)!
+        comps.scheme = comps.scheme == "https" ? "wss" : "ws"
+        comps.path = "/ear"
+        var request = URLRequest(url: comps.url!)
+        request.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
+        let task = session.webSocketTask(with: request)
+        self.task = task
+        task.resume()
+        receive(task)
+    }
+
+    func send(_ message: [String: Any]) {
+        guard connected, let data = try? JSONSerialization.data(withJSONObject: message),
+              let text = String(data: data, encoding: .utf8) else { return }
+        task?.send(.string(text)) { _ in }
+    }
+
+    /// Ask ion-core for a fresh realtime token and session configuration.
+    func fetchRealtimeSession(_ completion: @escaping (Result<(url: URL, token: String, sessionUpdate: String), Error>) -> Void) {
+        var request = URLRequest(url: Config.coreURL.appendingPathComponent("realtime/session"))
+        request.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
+        session.dataTask(with: request) { data, response, error in
+            let result: Result<(url: URL, token: String, sessionUpdate: String), Error>
+            if let error {
+                result = .failure(error)
+            } else if let data,
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let urlString = obj["url"] as? String, let url = URL(string: urlString),
+                      let token = obj["token"] as? String,
+                      let update = obj["sessionUpdate"],
+                      let updateData = try? JSONSerialization.data(withJSONObject: update),
+                      let updateText = String(data: updateData, encoding: .utf8) {
+                result = .success((url, token, updateText))
+            } else {
+                let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                result = .failure(NSError(domain: "ion", code: code, userInfo: [NSLocalizedDescriptionKey: "ion-core /realtime/session \(code): \(body)"]))
+            }
+            DispatchQueue.main.async { completion(result) }
+        }.resume()
+    }
+
+    private func receive(_ task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            guard let self, task === self.task else { return }
+            switch result {
+            case .success(.string(let text)):
+                if let data = text.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    self.onMessage?(obj)
+                }
+                self.receive(task)
+            case .success:
+                self.receive(task)
+            case .failure:
+                self.dropped()
+            }
+        }
+    }
+
+    private func dropped() {
+        if connected {
+            connected = false
+            Log.info("core: disconnected")
+            onConnectionChange?(false)
+        }
+        task = nil
+        guard !reconnectScheduled else { return }
+        reconnectScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.reconnectScheduled = false
+            self?.connect()
+        }
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        guard webSocketTask === task else { return }
+        connected = true
+        Log.info("core: connected")
+        onConnectionChange?(true)
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        guard webSocketTask === task else { return }
+        dropped()
+    }
+}

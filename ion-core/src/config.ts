@@ -1,0 +1,24 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+try {
+  process.loadEnvFile(new URL("../.env", import.meta.url).pathname);
+} catch {
+  // no .env file: fall back to the process environment
+}
+
+const expand = (p: string) => (p.startsWith("~") ? join(homedir(), p.slice(1)) : p);
+
+export const config = {
+  port: Number(process.env.ION_PORT ?? 7811),
+  home: expand(process.env.ION_HOME ?? "~/.ion"),
+  openaiKey: process.env.OPENAI_API_KEY ?? "",
+  realtimeModel: process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1",
+  voice: process.env.ION_VOICE ?? "marin",
+  projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
+  defaultCwd: expand(process.env.ION_DEFAULT_CWD ?? "~"),
+  /** Empty means: use whatever model your Claude Code setup defaults to. */
+  workerModel: process.env.ION_WORKER_MODEL || undefined,
+  /** How long the user must be quiet before a "soon" notice is spoken. */
+  lullMs: Number(process.env.ION_LULL_MS ?? 4000),
+};

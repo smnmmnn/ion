@@ -1,0 +1,146 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage } from "node:http";
+import { join } from "node:path";
+import { WebSocketServer, type WebSocket } from "ws";
+import { Attention } from "./attention.js";
+import { config } from "./config.js";
+import { log } from "./log.js";
+import type { CoreMessage, EarMessage } from "./protocol.js";
+import { mintRealtimeSession } from "./realtime.js";
+import { TaskStore } from "./store.js";
+import { ToolHandler } from "./tools.js";
+import { Workers } from "./workers.js";
+
+// A per-machine secret so only ion-ear (not any local process or web page) can drive Ion.
+const tokenFile = join(config.home, "token");
+if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(24).toString("hex") + "\n", { mode: 0o600 });
+chmodSync(tokenFile, 0o600);
+const token = readFileSync(tokenFile, "utf8").trim();
+
+function authorized(req: IncomingMessage) {
+  const given = Buffer.from((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
+  const want = Buffer.from(token);
+  return given.length === want.length && timingSafeEqual(given, want);
+}
+
+const store = new TaskStore();
+const attention = new Attention();
+const workers = new Workers(store, attention);
+const tools = new ToolHandler(store, workers, attention);
+
+let ear: WebSocket | undefined;
+
+function sendToEar(msg: CoreMessage): boolean {
+  if (!ear || ear.readyState !== ear.OPEN) return false;
+  ear.send(JSON.stringify(msg));
+  if (msg.type === "announce" && msg.decisionId) workers.markAnnounced(msg.decisionId);
+  return true;
+}
+
+async function onEarMessage(msg: EarMessage) {
+  switch (msg.type) {
+    case "hello":
+      log("ear.hello", { version: msg.version, listenMode: msg.listenMode });
+      break;
+    case "headset":
+      attention.headsetOn = msg.connected;
+      log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name });
+      if (msg.connected) {
+        const waiting = attention.pendingCount();
+        attention.push(
+          `The user just put their AirPods in. Greet them in a few words.${waiting ? ` Mention ${waiting} update${waiting > 1 ? "s" : ""} waiting and offer to go through them.` : ""}`,
+          "now",
+        );
+      }
+      break;
+    case "voice_state":
+      attention.setVoiceState(msg.state);
+      break;
+    case "transcript":
+      log(`said.${msg.role}`, { text: msg.text });
+      break;
+    case "tool_call": {
+      log("tool.call", { name: msg.name, args: msg.arguments });
+      let output: unknown;
+      try {
+        output = await tools.handle(msg.name, msg.arguments);
+      } catch (err) {
+        output = { error: err instanceof Error ? err.message : String(err) };
+      }
+      log("tool.result", { name: msg.name, output });
+      sendToEar({ type: "tool_result", callId: msg.callId, output: JSON.stringify(output) });
+      break;
+    }
+    case "gesture": {
+      log("gesture", { gesture: msg.gesture });
+      try {
+        const d = workers.answer(undefined, msg.gesture === "nod" ? "yes" : "no", `answered with a head ${msg.gesture}`);
+        attention.push(`The user ${msg.gesture === "nod" ? "nodded: approved" : "shook their head: declined"} decision ${d.id}. Confirm in three words.`, "now");
+      } catch {
+        // a gesture with no pending decision means nothing
+      }
+      break;
+    }
+  }
+}
+
+const server = createServer(async (req, res) => {
+  if (req.url === "/health") {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, ear: !!ear }));
+    return;
+  }
+  if (!authorized(req)) {
+    res.writeHead(401).end();
+    return;
+  }
+  if (req.method === "GET" && req.url === "/realtime/session") {
+    try {
+      const session = await mintRealtimeSession(store, workers);
+      log("realtime.session.minted", { model: config.realtimeModel });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(session));
+    } catch (err) {
+      log("realtime.session.error", { error: String(err) });
+      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
+    }
+    return;
+  }
+  if (req.method === "GET" && req.url === "/tasks") {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ tasks: store.list(), decisions: workers.pendingDecisions() }, null, 2));
+    return;
+  }
+  res.writeHead(404).end();
+});
+
+const wss = new WebSocketServer({ noServer: true });
+server.on("upgrade", (req, socket, head) => {
+  if (req.url !== "/ear" || !authorized(req)) {
+    socket.destroy();
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ear?.close(4000, "replaced by a newer ear connection");
+    ear = ws;
+    attention.attach(sendToEar);
+    log("ear.connected");
+    ws.on("message", (data) => {
+      try {
+        void onEarMessage(JSON.parse(String(data)) as EarMessage);
+      } catch (err) {
+        log("ear.bad_message", { error: String(err) });
+      }
+    });
+    ws.on("close", () => {
+      if (ear !== ws) return;
+      ear = undefined;
+      attention.attach(undefined);
+      attention.headsetOn = false;
+      log("ear.disconnected");
+    });
+  });
+});
+
+server.listen(config.port, "127.0.0.1", () => {
+  log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot });
+  if (!config.openaiKey) log("core.warning", { message: "OPENAI_API_KEY missing: copy .env.example to .env and set it" });
+});

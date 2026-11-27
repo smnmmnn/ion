@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Swift / build output
+.build/
+build/
+*.xcodeproj/xcuserdata/
+DerivedData/
+
+# Logs and OS cruft
+*.log
+.DS_Store
