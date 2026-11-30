@@ -21,7 +21,7 @@ Ion is in Phase 0: it works on one Mac, with you nearby.
 - Bluetooth range, and the laptop must stay awake.
 - Without the local signing certificate (`ion-ear/scripts/make-signing-cert.sh`), the app is signed ad hoc and macOS forgets its permissions after each rebuild.
 - Taking over "now playing" for stem presses can clash with music apps.
-- The wake phrase uses Apple's general speech recognizer, biased toward "Ion", so it can still miss. It's only tested on synthetic voices so far. Tune `wakePhrases` from what `ear.log` shows it heard.
+- The wake phrase uses Apple's general speech recognizer, biased toward "Ion", so it can still miss. In live use it often hears "Hey Ion" as "Hey I am"; that now wakes Ion at the start of an utterance, but this hasn't been tried on the AirPods yet. Starting a sentence with "Hey, I am…" will wake it by mistake. Tune `wakePhrases` from what `ear.log` shows it heard.
 
 ## Next
 
