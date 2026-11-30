@@ -1,4 +1,5 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { describeNow } from "./clock.js";
 import { config } from "./config.js";
 import { log } from "./log.js";
 import { memoryFile } from "./memory.js";
@@ -36,7 +37,7 @@ export async function lookup(question: string): Promise<LookupResult> {
         cwd: config.defaultCwd,
         abortController: abort,
         model: config.lookupModel,
-        systemPrompt: `${LOOKUP_PROMPT}\n${describeServices()}`,
+        systemPrompt: `${LOOKUP_PROMPT}\n${describeNow()} Use this for "today", "this week" and similar.\n${describeServices()}`,
         // Built-in tools limited to reading; connector (MCP) tools stay available.
         tools: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "ToolSearch"],
         maxTurns: 12,

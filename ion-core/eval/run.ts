@@ -73,6 +73,8 @@ function standIn(name: string, args: Record<string, unknown>): unknown {
       return args.user_confirmed ? { ran: args.name, output: "" } : { error: "Tell the user what this shortcut will do and get a clear yes first." };
     case "set_voice":
       return { voice: args.voice, note: "Say one short line; the new voice starts right after it." };
+    case "current_time":
+      return { date: "Monday, 30 November 2026", time: "10:05", timezone: "Europe/Copenhagen" };
     case "end_conversation":
       return { ok: true };
     case "remember":

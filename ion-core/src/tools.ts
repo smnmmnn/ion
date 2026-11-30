@@ -7,6 +7,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import type { CoreMessage } from "./protocol.js";
 import { FEEDBACK_AREAS, FEEDBACK_KINDS, IMPROVE_MODES, type FeedbackLoop, type ImproveMode } from "./feedback.js";
+import { localNow } from "./clock.js";
 import { lookup } from "./lookup.js";
 import { template } from "./phrasing.js";
 import { remember } from "./memory.js";
@@ -204,6 +205,12 @@ export const realtimeTools = [
     description:
       "How the improvement loop builds. off: only log feedback. ask (default): propose each item, build when the user says so. auto_small: build small, safe fixes straight away; bigger or permission-related ones still wait. Merging always needs a yes. Use for 'just fix small stuff yourself' or 'stop changing yourself'.",
     parameters: { type: "object", properties: { mode: { type: "string", enum: IMPROVE_MODES } }, required: ["mode"] },
+  },
+  {
+    type: "function",
+    name: "current_time",
+    description: "The user's current local time, date and time zone. Use for 'what time is it', 'what day is it', or anything relative to now.",
+    parameters: { type: "object", properties: {} },
   },
   {
     type: "function",
@@ -405,6 +412,8 @@ export class ToolHandler {
         if (!IMPROVE_MODES.includes(mode)) return { error: `mode must be one of ${IMPROVE_MODES.join(", ")}` };
         return this.loop().setMode(mode);
       }
+      case "current_time":
+        return localNow();
       case "end_conversation":
         this.control({ type: "end_conversation" });
         return { ok: true, note: "Say a short goodbye. Ion keeps listening for the wake phrase and will speak up for updates." };
