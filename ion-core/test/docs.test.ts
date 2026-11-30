@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -11,6 +12,9 @@ import { fileURLToPath } from "node:url";
  * a docs page isn't linked from the README, or when the README grows too long. They don't
  * judge the writing; the docs workflow in .github/workflows/docs.yml does that.
  */
+process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
+const { realtimeTools } = await import("../src/tools.js");
+
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const read = (p: string) => readFileSync(join(repo, p), "utf8");
 const README_MAX_LINES = 60;
@@ -32,7 +36,7 @@ const hint = (what: string, items: string[]) =>
   `docs/ doesn't mention these ${what}: ${items.join(", ")}. Add them to the page they belong to (see docs/README.md).`;
 
 test("every voice tool is documented", () => {
-  const tools = [...read("ion-core/src/tools.ts").matchAll(/name: "([a-z_]+)",\n/g)].map((m) => m[1]);
+  const tools = realtimeTools.map((t) => t.name);
   assert.ok(tools.length > 10, "found the tool list");
   const gaps = missing(tools, (t) => docs.includes(`\`${t}\``));
   assert.deepEqual(gaps, [], hint("voice tools", gaps));

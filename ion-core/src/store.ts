@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "./config.js";
 import type { Autonomy } from "./settings.js";
+import { readJson, writeJson } from "./util.js";
 
 export type TaskStatus = "running" | "waiting_decision" | "done" | "failed" | "cancelled";
 
@@ -31,6 +31,9 @@ export interface Task {
   budgetUsd?: number;
 }
 
+/** Running or waiting on a decision: not finished yet. */
+export const isActive = (t: Pick<Task, "status">) => t.status === "running" || t.status === "waiting_decision";
+
 export type TaskExtras = Pick<Task, "feedbackId" | "protectedPaths" | "budgetUsd" | "autonomy">;
 
 /** Tiny JSON-file task registry. Good enough for one user on one machine. */
@@ -40,10 +43,10 @@ export class TaskStore {
   private counter = 0;
 
   constructor() {
-    if (existsSync(this.file)) {
-      const list = JSON.parse(readFileSync(this.file, "utf8")) as Task[];
+    const list = readJson<Task[]>(this.file, []);
+    if (list.length) {
       for (const t of list) {
-        if (t.status === "running" || t.status === "waiting_decision") {
+        if (isActive(t)) {
           t.status = "failed";
           t.error = "ion-core restarted while this task was running; ask to continue it.";
         }
@@ -85,14 +88,13 @@ export class TaskStore {
     const STOP = new Set(["the", "a", "an", "task", "one", "about", "that", "this", "for", "on", "of", "to"]);
     const words = norm(ref).split(" ").filter((w) => w && !STOP.has(w));
     if (!words.length) return undefined;
-    const active = (t: Task) => t.status === "running" || t.status === "waiting_decision";
     const scored = this.list()
       .map((t) => {
         const hay = norm(`${t.title} ${t.project ?? ""}`);
         return { t, hits: words.filter((w) => hay.includes(w)).length };
       })
       .filter((x) => x.hits > 0)
-      .sort((a, b) => b.hits - a.hits || Number(active(b.t)) - Number(active(a.t)));
+      .sort((a, b) => b.hits - a.hits || Number(isActive(b.t)) - Number(isActive(a.t)));
     return scored[0]?.t;
   }
 
@@ -101,8 +103,6 @@ export class TaskStore {
   }
 
   private save() {
-    const tmp = this.file + ".tmp";
-    writeFileSync(tmp, JSON.stringify([...this.tasks.values()], null, 2));
-    renameSync(tmp, this.file);
+    writeJson(this.file, [...this.tasks.values()]);
   }
 }

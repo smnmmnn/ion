@@ -14,7 +14,7 @@ import { settings } from "./settings.js";
 import { startServiceRefresh } from "./services.js";
 import { FeedbackLoop } from "./feedback.js";
 import { notice } from "./phrasing.js";
-import { TaskStore } from "./store.js";
+import { isActive, TaskStore } from "./store.js";
 import { ToolHandler } from "./tools.js";
 import { Workers } from "./workers.js";
 
@@ -164,7 +164,7 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/status") {
     // Used by `npm run dev` to hold a restart until nothing is in flight. "conversation" is the
     // window being open, not the voice session, which stays connected while the AirPods are in.
-    const active = store.list().filter((t) => t.status === "running" || t.status === "waiting_decision").length;
+    const active = store.list().filter(isActive).length;
     const status = { runningTasks: active, pendingDecisions: workers.pendingDecisions().length, conversation: attention.inConversation };
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(status));
     return;

@@ -5,7 +5,7 @@ import { readMemory } from "./memory.js";
 import { ref, speakingExamples } from "./phrasing.js";
 import { describeServices } from "./services.js";
 import { settings } from "./settings.js";
-import { TaskStore } from "./store.js";
+import { isActive, TaskStore } from "./store.js";
 import { listProjects, realtimeTools } from "./tools.js";
 import { Workers } from "./workers.js";
 
@@ -91,7 +91,7 @@ function vocabulary() {
 export function sessionUpdate(store: TaskStore, workers: Workers) {
   const active = store
     .list()
-    .filter((t) => t.status === "running" || t.status === "waiting_decision")
+    .filter(isActive)
     .map((t) => `"${t.title}" (${t.status}) ${ref(t.id)}`);
   const decisions = workers.pendingDecisions().map((d) => `${store.get(d.taskId)?.title ?? "a task"} wants to ${d.question} ${ref(d.id, d.taskId)}`);
   const recent = store

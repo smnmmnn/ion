@@ -1,8 +1,5 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { log } from "./log.js";
-
-const run = promisify(execFile);
+import { sh } from "./util.js";
 
 /** What each known service is for, in words the voice model can match against requests. */
 const DESCRIPTIONS: Record<string, string> = {
@@ -36,7 +33,7 @@ let services: Service[] = [];
  */
 export async function refreshServices() {
   try {
-    const { stdout } = await run("claude", ["mcp", "list"], { timeout: 30_000 });
+    const { stdout } = await sh("claude", ["mcp", "list"], { timeout: 30_000 });
     const found = parseServices(stdout);
     if (found.length) services = found;
     log("services.refreshed", { connected: services.filter((s) => s.connected).map((s) => s.name), needsSignIn: services.filter((s) => !s.connected).map((s) => s.name) });

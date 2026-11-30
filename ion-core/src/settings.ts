@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "./config.js";
 import { log } from "./log.js";
+import { readJson, writeJson } from "./util.js";
 
 /**
  * careful    – ask before anything that isn't a known read or local build/test step
@@ -49,12 +49,7 @@ class SettingsStore {
       envVoice = FALLBACK_VOICE;
     }
     const defaults: Settings = { voice: envVoice, autonomy: "balanced" };
-    let saved: Partial<Settings> = {};
-    try {
-      if (existsSync(file)) saved = JSON.parse(readFileSync(file, "utf8")) as Partial<Settings>;
-    } catch {
-      // unreadable settings: start from defaults
-    }
+    const saved = readJson<Partial<Settings>>(file, {});
     this.data = { ...defaults, ...saved };
     const savedVoice = parseVoice(this.data.voice);
     if (!savedVoice) {
@@ -79,7 +74,7 @@ class SettingsStore {
 
   set(patch: Partial<Settings>) {
     Object.assign(this.data, patch);
-    writeFileSync(file, JSON.stringify(this.data, null, 2));
+    writeJson(file, this.data);
   }
 }
 
