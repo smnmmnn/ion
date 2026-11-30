@@ -94,7 +94,7 @@ jobs:
           claude -p "$(cat /tmp/prompt.md)" \
             --max-turns 40 \
             --allowedTools "Read,Glob,Grep,Edit(docs/**),Edit(README.md),Bash(git log:*),Bash(git diff:*),Bash(git show:*)" \
-            > /tmp/summary.md
+            > /tmp/summary.md 2>&1 || { echo "Claude Code failed:"; cat /tmp/summary.md; exit 1; }
           cat /tmp/summary.md
 
           # Only docs/ and README.md are committed, whatever else changed.
