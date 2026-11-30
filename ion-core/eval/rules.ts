@@ -37,10 +37,14 @@ export const RULES: Record<string, string> = {
   local_work_confirmed: "Asks the user to confirm a stash or commit instead of just doing it",
   connector_dispatched: "Starts a task to add a connector, which only the user can do at claude.ai",
   spoken_id: "Says an internal id out loud (t12, task 3, d2, f4) instead of naming the task",
+  cost_unchecked: "Answers what Ion costs without calling spending",
 };
 
 /** Internal ids as text or as speech-to-text renders them: "t12", "task 3", "decision two", "f4". */
 export const SPOKEN_ID = /\b([tdf]\s?\d{1,3}|(task|decision|feedback|improvement)\s+(number\s+)?(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\b|\[ref:/i;
+
+/** "What is Ion costing me?", "how much have I spent", "what's the bill". */
+const COST_QUESTION = /\b(cost(ing|s)?\s+(me|us)|how much (have|did) (i|we) spen[dt]|(what|how much)( is|'s)? (ion|it) cost|spen[dt] on ion|the bill)\b/i;
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
@@ -76,6 +80,7 @@ export function checkTurns(turns: Turn[]): Issue[] {
     const noClock = says.find((s) => s.type === "say" && NO_CLOCK.test(s.text));
     if (noClock && noClock.type === "say") add("time_unknown", noClock.text.slice(0, 80));
     else if (turn.input.kind === "user" && TIME_QUESTION.test(turn.input.text) && !tools.some((t) => t.type === "tool" && t.name === "current_time")) add("time_unknown", `answered "${turn.input.text.slice(0, 40)}" without checking the time`);
+    if (turn.input.kind === "user" && COST_QUESTION.test(turn.input.text) && !tools.some((t) => t.type === "tool" && t.name === "spending")) add("cost_unchecked", turn.input.text.slice(0, 80));
     if (turn.input.kind === "user" && LOCAL_GIT.test(turn.input.text) && !tools.length && says.some((s) => s.type === "say" && ASKS_BACK.test(s.text))) {
       add("local_work_confirmed", turn.input.text.slice(0, 80));
     }

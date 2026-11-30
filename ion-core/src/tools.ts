@@ -6,6 +6,7 @@ import { config } from "./config.js";
 import type { CoreMessage } from "./protocol.js";
 import { FEEDBACK_AREAS, FEEDBACK_KINDS, IMPROVE_MODES, type FeedbackLoop, type ImproveMode } from "./feedback.js";
 import { localNow } from "./clock.js";
+import { COST_PERIODS, spending, type CostPeriod } from "./costs.js";
 import { lookup } from "./lookup.js";
 import { template } from "./phrasing.js";
 import { remember } from "./memory.js";
@@ -345,6 +346,16 @@ const TOOLS: Tool[] = [
     name: "current_time",
     description: "The user's current local time, date and time zone. Use for 'what time is it', 'what day is it', or anything relative to now.",
     run: () => localNow(),
+  },
+  {
+    name: "spending",
+    description:
+      "What Ion has cost: Claude Code task spend, plus OpenAI spend when an admin key is set. Use when the user asks what Ion costs, how much they've spent, or about the bill. Say the totals in dollars, rounded; if OpenAI is unavailable, say only Claude tasks are counted.",
+    properties: { period: { type: "string", enum: [...COST_PERIODS], description: "today, week (last 7 days), month (last 30 days) or all. Default month." } },
+    run: (a, { store }) => {
+      const period = (COST_PERIODS as readonly string[]).includes(str(a.period)) ? (str(a.period) as CostPeriod) : "month";
+      return spending(store.list(), period);
+    },
   },
   {
     name: "dictate",
