@@ -96,6 +96,7 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 | `ION_HOME` | `~/.ion` | Where tasks, memory, settings and logs live |
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
+| `ION_LIVE_MODEL`, `ION_LIVE_DELEGATE_MODEL` | `gpt-live-1.1`, `gpt-6-luna` | Experimental GPT-Live test path, used only by `npm run bench:voice` (never by ion-ear) |
 | `ION_RELOAD_DEBOUNCE_MS`, `ION_RELOAD_BUSY_POLL_MS`, `ION_RELOAD_TYPECHECK` | see auto-restart | `npm run dev` only |
 
 **ion-ear** reads `~/.ion/ear.json`. All keys are optional:
@@ -168,6 +169,19 @@ npm run eval -- first-run --no-judge                                   # one cas
 A Claude judge, running on your Claude Code login, also checks for wrong claims about what Ion can do, needless confirmations, the wrong language and unclear approval questions. Results go to `~/.ion/evals/`.
 
 The replay is text only, and tools return what they returned in the recording. It tests what Ion says and which tools it calls, not how it sounds or its timing. Cases are transcripts of your real conversations, so they live in `~/.ion/eval-cases` on your Mac (or `ION_EVAL_CASES`) and never in the repo. On the first live session (case `first-run`), the problem count dropped from 111 in the recording to 11 in the replay.
+
+## Voice benchmark (experimental: GPT-Live vs Realtime)
+
+Realtime is the only voice path ion-ear uses. On the `exp/gpt-live` branch, `npm run bench:voice` compares it with GPT-Live, both given Ion's real instructions, context and tools. Each run speaks one synthetic request (generated once into `~/.ion/bench/audio`) at real-time pace. Tools return the eval stand-ins, so nothing real runs and nothing is sent. It records tool choice, latency, barge-in handling and cost to `~/.ion/bench/`.
+
+```bash
+npm run bench:voice -- --backend live --case lookup                # one request
+npm run bench:voice -- --backend live --case lookup --barge chit   # interrupt the reply with another question
+npm run bench:voice -- --all --runs 3                              # both backends, every case, plus barge-ins
+npm run bench:voice -- --summary ~/.ion/bench/<file>.jsonl         # re-print a summary
+```
+
+On GPT-Live, Ion's tools go to a Responses backend (`ION_LIVE_DELEGATE_MODEL`) through delegation; see `ion-core/src/live.ts`. Each run costs about a cent and uses `OPENAI_API_KEY`.
 
 ## Status
 

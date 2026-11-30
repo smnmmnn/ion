@@ -11,7 +11,8 @@
     "test": "node --import tsx --test test/*.test.ts",
     "eval": "tsx eval/run.ts",
     "eval:extract": "tsx eval/extract.ts",
-    "feedback": "tsx scripts/feedback.ts"
+    "feedback": "tsx scripts/feedback.ts",
+    "bench:voice": "tsx bench/voice.ts"
   },
   "engines": {
     "node": ">=22"
