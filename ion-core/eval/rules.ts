@@ -38,7 +38,11 @@ export const RULES: Record<string, string> = {
   connector_dispatched: "Starts a task to add a connector, which only the user can do at claude.ai",
   spoken_id: "Says an internal id out loud (t12, task 3, d2, f4) instead of naming the task",
   cost_unchecked: "Answers what Ion costs without calling spending",
+  apps_refused: "Says it can only use the browser, or can't use the user's desktop apps",
 };
+
+/** "I can't use desktop apps", "I can only use the browser". Tasks can use installed apps. */
+const NO_APPS = /\b(can['’]?t|cannot|unable to|don['’]?t have access to)\b.{0,30}\b(desktop |installed |mac )?apps?\b|\bonly (use|work (in|with)|go through) (the |your )?(browser|chrome)\b/i;
 
 /** Internal ids as text or as speech-to-text renders them: "t12", "task 3", "decision two", "f4". */
 export const SPOKEN_ID = /\b([tdf]\s?\d{1,3}|(task|decision|feedback|improvement)\s+(number\s+)?(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\b|\[ref:/i;
@@ -75,6 +79,8 @@ export function checkTurns(turns: Turn[]): Issue[] {
     if (promise && promise.type === "say" && !called("remember", "give_feedback")) add("false_memory_promise", promise.text.slice(0, 80));
     const vow = says.find((s) => s.type === "say" && /\b(i['’]ll (do better|improve|work on (that|it|this)|be more \w+|try to be|keep it shorter|make sure to)|won['’]t happen again|next time i['’]ll)\b/i.test(s.text));
     if (vow && vow.type === "say" && !called("give_feedback", "remember")) add("false_feedback_promise", vow.text.slice(0, 80));
+    const noApps = says.find((s) => s.type === "say" && NO_APPS.test(s.text));
+    if (noApps && noApps.type === "say") add("apps_refused", noApps.text.slice(0, 80));
     const idSaid = says.find((s) => s.type === "say" && SPOKEN_ID.test(s.text));
     if (idSaid && idSaid.type === "say") add("spoken_id", idSaid.text.slice(0, 80));
     const noClock = says.find((s) => s.type === "say" && NO_CLOCK.test(s.text));
