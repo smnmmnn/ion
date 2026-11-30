@@ -38,7 +38,7 @@ export interface SessionMetrics {
 export interface Finding {
   /** Stable across sessions, so the same problem updates one item instead of filing new ones. */
   key: string;
-  kind: "bug" | "improvement";
+  kind: "bug" | "improvement" | "skill";
   area: string;
   summary: string;
   what: string;
@@ -222,6 +222,74 @@ export function analyze(events: LogEvent[], sessionId: string): { metrics: Sessi
   return { metrics, findings, turns, issues };
 }
 
+/** A kind of task the user keeps asking for, tracked across conversations by its title words. */
+export interface Flow {
+  key: string;
+  words: string[];
+  titles: string[];
+  sessions: string[];
+}
+
+/** Times a kind of task must come up, in at least two conversations, before Ion proposes a skill for it. */
+const FLOW_MIN = Number(process.env.ION_RETRO_FLOW_MIN ?? 3);
+const STOP = new Set(["a", "an", "the", "my", "me", "to", "for", "and", "of", "on", "in", "from", "with", "about", "new", "latest", "today", "this", "that", "up", "out"]);
+const flowWords = (title: string) => [...new Set(title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !STOP.has(w)))];
+const similar = (a: string[], b: string[]) => {
+  const shared = a.filter((w) => b.includes(w)).length;
+  return shared >= 2 && shared / new Set([...a, ...b]).size >= 0.5;
+};
+
+/** Titles of the tasks the user had Ion start in a conversation. */
+export function dispatchedTitles(events: LogEvent[]): string[] {
+  return events
+    .filter((e) => e.event === "tool.call" && e.name === "dispatch_task")
+    .map((e) => {
+      try {
+        return String((typeof e.args === "string" ? JSON.parse(e.args) : e.args)?.title ?? "");
+      } catch {
+        return "";
+      }
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Add this conversation's tasks to the tracked flows (mutates them) and return a skill finding
+ * for each flow that has now come up FLOW_MIN times across two or more conversations.
+ */
+export function repeatedFlows(flows: Flow[], titles: string[], sessionId: string): Finding[] {
+  const touched = new Set<Flow>();
+  for (const title of titles) {
+    const words = flowWords(title);
+    if (words.length < 2) continue;
+    let flow = flows.find((f) => similar(f.words, words));
+    if (!flow) flows.push((flow = { key: words.slice().sort().join("-"), words, titles: [], sessions: [] }));
+    flow.titles = [...flow.titles, title].slice(-10);
+    flow.sessions = [...flow.sessions, sessionId].slice(-10);
+    touched.add(flow);
+  }
+  const findings: Finding[] = [];
+  for (const f of touched) {
+    const times = f.sessions.length;
+    if (times < FLOW_MIN || new Set(f.sessions).size < 2) continue;
+    const examples = [...new Set(f.titles)].slice(-3).map((t) => `"${t}"`).join(", ");
+    findings.push({
+      key: `flow:${f.key}`,
+      kind: "skill",
+      area: "skills",
+      summary: `a skill for ${f.titles.at(-1)}`,
+      what: `Ion's own review: the user has asked for the same kind of task ${times} times across conversations (${examples}). Each time a worker works out the steps from scratch. Write a skill for it (skills/<kebab-name>/SKILL.md with name and description frontmatter) that captures the steps, the tools or sites used and the user's preferences, so the next one is faster and done the same way. Check the recent task logs for how it was done.`,
+      impact: 2,
+      frequency: times >= 5 ? 3 : 2,
+      urgency: 1,
+      effort: 1,
+      evidence: `conversation ${sessionId}, ${times}× similar tasks: ${examples}`,
+      replayable: false,
+    });
+  }
+  return findings;
+}
+
 /** The part of the feedback loop the retro uses. FeedbackLoop implements it. */
 export interface FeedbackSink {
   add(input: FeedbackInput): Promise<{ item: Feedback }>;
@@ -256,6 +324,8 @@ interface RetroState {
   reviewed: string[];
   /** Findings the daily cap held back, by key. Filed first on a later day, worst first. */
   backlog: Record<string, { finding: Finding; evidence: string }>;
+  /** Kinds of task the user asked for, to spot ones that come back and could be a skill. */
+  flows: Flow[];
 }
 
 /** Statuses where the user is still deciding or it's in progress: add evidence, don't file again. */
@@ -320,10 +390,13 @@ export class Retro {
     if (!force && state.reviewed.includes(sessionId)) return undefined;
     if (!existsSync(sessionFile)) return undefined;
 
-    const { metrics, findings, turns } = analyze(readEvents(sessionFile), sessionId);
+    const events = readEvents(sessionFile);
+    const { metrics, findings, turns } = analyze(events, sessionId);
     const result: RetroResult = { sessionId, metrics, created: [], updated: [], skipped: [] };
     state.reviewed = [...state.reviewed.filter((s) => s !== sessionId), sessionId].slice(-500);
     appendFileSync(this.metricsFile, JSON.stringify(metrics) + "\n");
+    findings.push(...repeatedFlows(state.flows, dispatchedTitles(events), sessionId));
+    state.flows = state.flows.slice(-100);
 
     // Saved only if a speech finding gets filed, so the eval suite doesn't fill up with skipped ones.
     const caseId = metrics.userTurns > 0 ? `retro-${sessionId}` : undefined;
@@ -412,7 +485,7 @@ export class Retro {
   }
 
   private load(): RetroState {
-    const empty: RetroState = { keys: {}, perDay: {}, reviewed: [], backlog: {} };
+    const empty: RetroState = { keys: {}, perDay: {}, reviewed: [], backlog: {}, flows: [] };
     if (!existsSync(this.stateFile)) return empty;
     try {
       return { ...empty, ...(JSON.parse(readFileSync(this.stateFile, "utf8")) as Partial<RetroState>) };

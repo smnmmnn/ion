@@ -8,6 +8,7 @@ After each conversation, Ion reviews its own recording and proposes fixes for wh
 - **Voice errors**, three or more of the same kind, such as Realtime replies failing.
 - **Voice tools that returned an error.**
 - **Slow replies**: a typical reply slower than `ION_RETRO_SLOW_MS`.
+- **Tasks you keep asking for.** When the same kind of task (judged by its title, such as "check LinkedIn messages") has come up `ION_RETRO_FLOW_MIN` times (3 by default) across at least two conversations, Ion proposes a skill for it: a written how-to, so workers do it faster and the same way each time. You say whether to build it, like any other item.
 
 If ion-core restarted during a conversation, it reviews the ones it missed from the last day when it starts again.
 

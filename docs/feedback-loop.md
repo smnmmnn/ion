@@ -44,6 +44,8 @@ A skill becomes either:
 - a Claude Code skill at `skills/<name>/SKILL.md` in the Ion repo, installed into `~/.claude/skills/` when merged, so every worker can use it, or
 - a new voice tool in `ion-core/src/tools.ts`, with a test.
 
+You don't have to think of skills yourself. When you ask for something you've asked for before, Ion offers to make it a skill. Its [self-review](self-review.md) also proposes one when the same kind of task keeps coming up.
+
 ## Priority
 
 ```

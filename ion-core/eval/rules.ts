@@ -38,6 +38,7 @@ export const RULES: Record<string, string> = {
   connector_dispatched: "Starts a task to add a connector, which only the user can do at claude.ai",
   spoken_id: "Says an internal id out loud (t12, task 3, d2, f4) instead of naming the task",
   cost_unchecked: "Answers what Ion costs without calling spending",
+  skills_denied: "Says it has no skills or can't learn new ones",
   apps_refused: "Says it can only use the browser, or can't use the user's desktop apps",
 };
 
@@ -49,6 +50,9 @@ export const SPOKEN_ID = /\b([tdf]\s?\d{1,3}|(task|decision|feedback|improvement
 
 /** "What is Ion costing me?", "how much have I spent", "what's the bill". */
 const COST_QUESTION = /\b(cost(ing|s)?\s+(me|us)|how much (have|did) (i|we) spen[dt]|(what|how much)( is|'s)? (ion|it) cost|spen[dt] on ion|the bill)\b/i;
+
+/** "I don't have skills", "I can't learn new skills". Ion has skills and gains them through give_feedback. */
+const NO_SKILLS = /\b(don['’]?t|do not) have (any )?skills\b|\b(can['’]?t|cannot|unable to) (learn|gain|add|create|make) (new |a )?skills?\b/i;
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
@@ -77,10 +81,12 @@ export function checkTurns(turns: Turn[]): Issue[] {
     const promise = says.find((s) => s.type === "say" && /\b(i['’]ll (remember|keep (that|it) in mind|use that (name|spelling))|going forward|noted for (next|later))\b/i.test(s.text));
     const called = (...names: string[]) => tools.some((t) => t.type === "tool" && names.includes(t.name));
     if (promise && promise.type === "say" && !called("remember", "give_feedback")) add("false_memory_promise", promise.text.slice(0, 80));
-    const vow = says.find((s) => s.type === "say" && /\b(i['’]ll (do better|improve|work on (that|it|this)|be more \w+|try to be|keep it shorter|make sure to)|won['’]t happen again|next time i['’]ll)\b/i.test(s.text));
+    const vow = says.find((s) => s.type === "say" && /\b(i['’]ll (do better|improve|work on (that|it|this)|be more \w+|try to be|keep it shorter|make sure to|(make|turn|save) (that|it|this) (into |as )?a skill)|won['’]t happen again|next time i['’]ll)\b/i.test(s.text));
     if (vow && vow.type === "say" && !called("give_feedback", "remember")) add("false_feedback_promise", vow.text.slice(0, 80));
     const noApps = says.find((s) => s.type === "say" && NO_APPS.test(s.text));
     if (noApps && noApps.type === "say") add("apps_refused", noApps.text.slice(0, 80));
+    const noSkills = says.find((s) => s.type === "say" && NO_SKILLS.test(s.text));
+    if (noSkills && noSkills.type === "say") add("skills_denied", noSkills.text.slice(0, 80));
     const idSaid = says.find((s) => s.type === "say" && SPOKEN_ID.test(s.text));
     if (idSaid && idSaid.type === "say") add("spoken_id", idSaid.text.slice(0, 80));
     const noClock = says.find((s) => s.type === "say" && NO_CLOCK.test(s.text));
