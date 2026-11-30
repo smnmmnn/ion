@@ -23,7 +23,15 @@ export interface Task {
   followUps: string[];
   /** Overrides the global autonomy level for this task. */
   autonomy?: Autonomy;
+  /** Set for tasks that build a feedback item (f1, f2, ...): the feedback loop reports on them. */
+  feedbackId?: string;
+  /** Files or folders the worker may only edit after a spoken yes, whatever the autonomy level. */
+  protectedPaths?: string[];
+  /** Spending cap for the worker session, in USD. */
+  budgetUsd?: number;
 }
+
+export type TaskExtras = Pick<Task, "feedbackId" | "protectedPaths" | "budgetUsd" | "autonomy">;
 
 /** Tiny JSON-file task registry. Good enough for one user on one machine. */
 export class TaskStore {
@@ -46,7 +54,7 @@ export class TaskStore {
     }
   }
 
-  create(fields: Pick<Task, "title" | "instructions" | "cwd" | "project">): Task {
+  create(fields: Pick<Task, "title" | "instructions" | "cwd" | "project"> & TaskExtras): Task {
     const now = new Date().toISOString();
     const task: Task = { ...fields, id: `t${++this.counter}`, status: "running", createdAt: now, updatedAt: now, followUps: [] };
     this.tasks.set(task.id, task);
@@ -64,6 +72,28 @@ export class TaskStore {
     Object.assign(task, patch, { updatedAt: new Date().toISOString() });
     this.save();
     return task;
+  }
+
+  /**
+   * Find a task by id or by what the user calls it ("the login fix"), since ids are never spoken.
+   * Exact id first, then the most recent task whose title contains the words, active tasks first.
+   */
+  find(ref: string): Task | undefined {
+    const byId = this.get(ref);
+    if (byId) return byId;
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    const STOP = new Set(["the", "a", "an", "task", "one", "about", "that", "this", "for", "on", "of", "to"]);
+    const words = norm(ref).split(" ").filter((w) => w && !STOP.has(w));
+    if (!words.length) return undefined;
+    const active = (t: Task) => t.status === "running" || t.status === "waiting_decision";
+    const scored = this.list()
+      .map((t) => {
+        const hay = norm(`${t.title} ${t.project ?? ""}`);
+        return { t, hits: words.filter((w) => hay.includes(w)).length };
+      })
+      .filter((x) => x.hits > 0)
+      .sort((a, b) => b.hits - a.hits || Number(active(b.t)) - Number(active(a.t)));
+    return scored[0]?.t;
   }
 
   list(): Task[] {

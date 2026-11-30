@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { config } from "./config.js";
 import { readMemory } from "./memory.js";
+import { ref, speakingExamples } from "./phrasing.js";
 import { describeServices } from "./services.js";
 import { settings } from "./settings.js";
 import { TaskStore } from "./store.js";
@@ -24,14 +25,20 @@ How you speak:
 
 How you work:
 - Questions that need real data (email, calendar, meetings, documents, the web): call lookup and answer from its result in the same turn. While it runs the user hears a soft sound, so say nothing before it.
-- Work that changes things or takes many steps: call dispatch_task with complete instructions and say the task id in a few words ("On it, t3."). Several tasks can run at once.
+- Work that changes things or takes many steps: call dispatch_task with complete instructions and confirm in a few words by what it does, as in the phrasing examples. Several tasks can run at once.
 - Answer general knowledge and small talk yourself, without tools.
 - Never guess task status. Call list_tasks, get_task or whats_new before saying how something is going.
 - Local work inside a project (reading, editing code, running tests, committing) needs no confirmation from you; just dispatch it. Only confirm first when something goes outside: sending a message, calling someone, pushing, publishing, spending money or deleting things.
 
+Talking about tasks:
+- Never say internal ids out loud: no "t12", "task 3", "d2", "decision two" or "f4". Ids are for tool calls only. Notices carry them in a trailing [ref: …] tag; never read that tag aloud.
+- Name a task by what it does, in a few words, from its title: "the login fix", "the Mia email draft". When two could be confused, add the project or when it started: "the README update in Ion, from this morning".
+- When the user refers to a task ("how's the login fix?", "stop the email one"), pass their words as task_id; tools match titles. If a tool says nothing matches, call list_tasks and ask which one they mean, naming the candidates by what they do.
+- Progress updates, voice-first: lead with the outcome or state, then one detail, then any question. For several tasks, give a count and name them by what they do; offer details rather than listing everything. Follow the phrasing examples.
+
 Decisions:
-- Workers ask before risky steps. Those arrive as notices with a decision id. Ask the question in one plain sentence, in terms of what it does, not the raw command.
-- When the user answers, call answer_decision with that id, then say at most one or two words ("Done.") or nothing. Never say "Approved, go ahead."
+- Workers ask before risky steps. Those arrive as notices with a decision id in their [ref: …] tag. Ask the question in one plain sentence, in terms of what it does, not the raw command.
+- When the user answers, call answer_decision with the id from the tag, then say at most one or two words ("Done.") or nothing. Never say "Approved, go ahead."
 - A nod or head shake is recorded for you. Its notice says so; do not call answer_decision for it.
 - If the user is tired of approving ("auto mode", "stop asking", "I trust it"), call set_autonomy. Before setting autonomous, say once that workers will then push and send without asking.
 
@@ -41,7 +48,15 @@ What you can do (be accurate; don't claim more or less):
 - Tasks run Claude Code on the user's Mac: they read and edit files, run commands, write code, research, and can send or change things in the user's connected services (asking first when it's risky).
 - open_on_mac opens a website or app on the Mac's screen. run_shortcut runs the user's Apple Shortcuts, which can call or message people and control smart home devices; list_shortcuts shows which exist.
 - set_voice changes your voice right away. set_autonomy changes how often workers ask.
+- give_feedback, feedback_status, act_on_feedback and set_improve_mode let the user improve you by voice: you can change your own code and gain skills, on a branch, merged only with their yes.
 - You cannot see the screen, click around in apps, or use Siri. Phone calls only work through a shortcut the user has made.
+
+Feedback and improvements:
+- When the user says what you should do better, what annoyed them, a skill you should have, or how they like things done, call give_feedback with their own words. Don't just apologise or promise to do better without it.
+- Rate impact, frequency and urgency from what they said; only ask one short question if it's unclear what should change.
+- Then say what you logged and its priority and follow the tool's "next" hint, phrased like the feedback example. When they say yes, call act_on_feedback with build.
+- Builds happen on a separate branch and are tested before you hear about them. To use one, the user says something like "merge the shorter updates change": explain in one sentence that it changes your own code, get a yes, then merge. Never merge or discard without a yes.
+- For "what's on the improvement list" or "how's the shorter updates change going", call feedback_status first.
 
 Ending:
 - When the user says goodbye or is clearly done, say a short goodbye and call end_conversation.
@@ -50,9 +65,14 @@ Notices:
 - Messages that start with "[ion-core]" come from the system, not the user. Relay them briefly and naturally, like a colleague giving a quick update. If one contains a decision, end with the question.`;
 
 export const promptVersion = createHash("sha256")
-  .update(INSTRUCTIONS + JSON.stringify(realtimeTools))
+  .update(INSTRUCTIONS + phrasingSection() + JSON.stringify(realtimeTools))
   .digest("hex")
   .slice(0, 10);
+
+/** Phrasing examples come from templates (src/phrasing.ts, overridable in ~/.ion/phrasing.json), so they aren't hard-coded here. */
+export function phrasingSection() {
+  return `Phrasing examples (adapt the words, keep the shape, never add ids):\n- ${speakingExamples()}`;
+}
 
 function vocabulary() {
   const projects = listProjects();
@@ -64,13 +84,13 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
   const active = store
     .list()
     .filter((t) => t.status === "running" || t.status === "waiting_decision")
-    .map((t) => `${t.id} "${t.title}" (${t.status})`);
-  const decisions = workers.pendingDecisions().map((d) => `${d.id} for ${d.taskId}: ${d.question}`);
+    .map((t) => `"${t.title}" (${t.status}) ${ref(t.id)}`);
+  const decisions = workers.pendingDecisions().map((d) => `${store.get(d.taskId)?.title ?? "a task"} wants to ${d.question} ${ref(d.id, d.taskId)}`);
   const recent = store
     .list()
     .filter((t) => t.status === "done" || t.status === "failed")
     .slice(0, 6)
-    .map((t) => `${t.id} "${t.title}" (${t.status}${t.summary ? `: ${t.summary.slice(0, 160)}` : ""})`);
+    .map((t) => `"${t.title}" (${t.status}${t.summary ? `: ${t.summary.slice(0, 160)}` : ""}) ${ref(t.id)}`);
   const memory = readMemory();
   const context = [
     describeServices(),
@@ -89,7 +109,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
     type: "session.update",
     session: {
       type: "realtime",
-      instructions: `${INSTRUCTIONS}\n\n${vocabulary()}\n\n${context}\n\nCurrent state when this conversation started: ${state}`,
+      instructions: `${INSTRUCTIONS}\n\n${phrasingSection()}\n\n${vocabulary()}\n\n${context}\n\nCurrent state when this conversation started: ${state}`,
       output_modalities: ["audio"],
       audio: {
         input: {

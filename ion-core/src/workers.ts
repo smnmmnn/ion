@@ -2,9 +2,11 @@ import { query, type CanUseTool, type PermissionResult } from "@anthropic-ai/cla
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { log } from "./log.js";
+import { notice } from "./phrasing.js";
 import { classify } from "./policy.js";
 import { settings, type Autonomy } from "./settings.js";
-import { TaskStore, type Task } from "./store.js";
+import path from "node:path";
+import { TaskStore, type Task, type TaskExtras } from "./store.js";
 
 const WORKER_PROMPT = `You are a background worker for Ion, a voice-first assistant. The user is away from the screen and hears about your work only through short spoken updates.
 - Work on your own. Do not stop to ask clarifying questions unless you are truly blocked; make sensible assumptions and state them at the end.
@@ -61,6 +63,20 @@ function describeTool(name: string, input: Record<string, unknown>): string {
   return `using ${name}`;
 }
 
+/** The protected path a file-editing tool call would change, if any. Bash is checked after the build instead. */
+export function touchesProtected(task: Pick<Task, "cwd" | "protectedPaths">, tool: string, input: Record<string, unknown>): string | undefined {
+  if (!task.protectedPaths?.length || !["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool)) return undefined;
+  const raw = String(input.file_path ?? input.notebook_path ?? "");
+  if (!raw) return undefined;
+  const file = path.resolve(task.cwd, raw);
+  return task.protectedPaths.find((p) => {
+    const abs = path.resolve(task.cwd, p);
+    return file === abs || file.startsWith(abs + path.sep);
+  })
+    ? file
+    : undefined;
+}
+
 /** Runs each task as its own Claude Code session and turns permission prompts into spoken decisions. */
 export class Workers {
   private running = new Map<string, AbortController>();
@@ -72,6 +88,8 @@ export class Workers {
   private lastAnswered?: Answered;
   /** Called whenever a decision stops being pending, so the ear can stop watching for nods. */
   onDecisionClosed?: (decisionId: string) => void;
+  /** Called when a task finishes. Return true to say the finish was reported, so no default notice is spoken. */
+  onFinished?: (task: Task) => boolean;
 
   constructor(
     private store: TaskStore,
@@ -90,12 +108,12 @@ export class Workers {
       d.announcedAt = undefined;
       const task = this.store.get(d.taskId);
       log("decision.reminder", { id: d.id, reminders: d.reminders });
-      this.attention.push(`Still waiting on decision ${d.id} for task ${d.taskId}${task ? `, "${task.title}"` : ""}: it wants to ${d.question}. The task is paused until you answer.`, "now", d.id);
+      this.attention.push(notice("decisionReminder", { title: task?.title ?? "a task", question: d.question }, d.id, d.taskId), "now", d.id);
     }
   }
 
-  dispatch(title: string, instructions: string, cwd: string, project?: string): Task {
-    const task = this.store.create({ title, instructions, cwd, project });
+  dispatch(title: string, instructions: string, cwd: string, project?: string, extras: TaskExtras = {}): Task {
+    const task = this.store.create({ title, instructions, cwd, project, ...extras });
     log("task.dispatched", { id: task.id, title, cwd });
     void this.run(task, instructions);
     return task;
@@ -191,8 +209,8 @@ export class Workers {
   }
 
   private mustGet(taskId: string): Task {
-    const task = this.store.get(taskId);
-    if (!task) throw new Error(`unknown task ${taskId}`);
+    const task = this.store.find(taskId);
+    if (!task) throw new Error(`No task matching "${taskId}". Call list_tasks to see them.`);
     return task;
   }
 
@@ -202,7 +220,7 @@ export class Workers {
       this.decisions.set(id, { id, taskId: task.id, question, options, createdAt: this.now(), reminders: 0, resolve });
       this.store.update(task.id, { status: "waiting_decision" });
       const choices = options.length > 2 || options[0] !== "yes" ? ` Options: ${options.join(", ")}.` : " Yes or no?";
-      this.attention.push(`Decision ${id} for task ${task.id}, "${task.title}": it wants to ${question}.${choices}`, "now", id);
+      this.attention.push(notice("decision", { title: task.title, question, choices }, id, task.id), "now", id);
       signal.addEventListener("abort", () => {
         if (this.decisions.delete(id)) {
           this.attention.drop((n) => n.decisionId === id);
@@ -222,6 +240,13 @@ export class Workers {
         const q = qs[0];
         const answer = await this.ask(task, `ask you: ${q?.question ?? "a question"}`, q?.options?.map((o) => o.label) ?? ["yes", "no"], signal);
         return { behavior: "deny", message: `The user answered by voice: "${answer.choice}"${answer.note ? ` (${answer.note})` : ""}. Continue with that.` };
+      }
+      const guarded = touchesProtected(task, toolName, input);
+      if (guarded) {
+        log("permission.protected", { task: task.id, tool: toolName, file: guarded });
+        const answer = await this.ask(task, `change a protected Ion file, ${guarded.split("/").slice(-2).join("/")}`, ["yes", "no"], signal);
+        if (YES.test(answer.choice.trim())) return { behavior: "allow", updatedInput: input };
+        return { behavior: "deny", message: `That file is protected and the user said no${answer.note ? `: ${answer.note}` : ""}. Leave it unchanged and say in your summary what would need to change there.` };
       }
       const verdict = classify(toolName, input, task.cwd);
       if (verdict.kind === "allow") return { behavior: "allow", updatedInput: input };
@@ -255,6 +280,7 @@ export class Workers {
           canUseTool: this.canUseTool(task),
           systemPrompt: { type: "preset", preset: "claude_code", append: WORKER_PROMPT },
           model: config.workerModel,
+          maxBudgetUsd: task.budgetUsd,
           title: task.sessionId ? undefined : `[ion ${task.id}] ${task.title}`,
         },
       });
@@ -291,7 +317,8 @@ export class Workers {
       void this.run(done, next);
       return;
     }
-    if (finalStatus === "done") this.attention.push(`Task ${done.id}, "${done.title}", is done. ${done.summary ?? ""}`, "soon");
-    if (finalStatus === "failed") this.attention.push(`Task ${done.id}, "${done.title}", failed: ${done.error ?? "unknown error"}.`, "now");
+    if (this.onFinished?.(done)) return;
+    if (finalStatus === "done") this.attention.push(notice("taskDone", { title: done.title, result: done.summary }, done.id), "soon");
+    if (finalStatus === "failed") this.attention.push(notice("taskFailed", { title: done.title, error: done.error ?? "unknown error" }, done.id), "now");
   }
 }

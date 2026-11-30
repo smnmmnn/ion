@@ -27,6 +27,8 @@ AirPods ──► ion-ear (Swift menu-bar app)
   - **now:** decisions and failures, as soon as nobody is talking.
   - **soon:** finished tasks, after 4 s of quiet.
   - **digest:** held until you ask "what's new?".
+- **No ids out loud:** tasks, decisions and improvements are named by what they do ("the login fix"), never "t12". Notices carry ids in a trailing `[ref: task t3]` tag for tool calls only, and task tools accept words from the title. The eval rule `spoken_id` flags any id Ion says.
+- **Phrasing templates** (`ion-core/src/phrasing.ts`): every notice and the phrasing examples in the voice instructions come from templates. Override any of them in `~/.ion/phrasing.json`, e.g. `{ "taskDone": "Finished {title}. {result}" }`. Edits to notices apply straight away; instruction examples apply from the next conversation.
 - **Autonomy** (`set_autonomy`, saved in `~/.ion/settings.json`, or per task):
   - **careful:** asks before anything unfamiliar.
   - **balanced** (default): asks only before risky steps.
@@ -34,6 +36,8 @@ AirPods ──► ion-ear (Swift menu-bar app)
 
   Say "stop asking me" or "auto mode" to change it.
 - **Permission policy** (`ion-core/src/policy.ts`): reading, edits inside the task's project and local build or test commands run without asking. These become a spoken decision first: `git push`, `rm -rf`, publishing, deploying, edits outside the project, and connector actions like send, create or delete. You answer by voice, or by nodding or shaking your head. Each decision is answered once: a repeat (a double nod, or the voice model echoing a nod) is ignored. Shell commands are split with quotes respected, so `grep 'a|b' file | tail`, loops and subshells made only of read-only commands run without asking. Writing flags such as `find -delete` or `sed -i` still ask. Run `npm test` in `ion-core` to check the policy and decision handling.
+
+- **Improvement loop** (`ion-core/src/feedback.ts`, spec in `docs/feedback-loop.md`): tell Ion what to do better, a skill it should have, or what bugged you. `give_feedback` stores and ranks it (score = 2×impact + frequency + urgency − effort), preferences go straight to memory, and "build it" starts a worker on its own branch in `~/.ion/worktrees`. ion-core runs the tests on the branch itself, tells you when it's ready, and merges into `main` only after you say "merge it" and confirm. Never pushes. Protected files (`policy.ts`, `feedback.ts`, `workers.ts`) always ask first. `set_improve_mode`: `off`, `ask` (default) or `auto_small` (small, safe fixes build straight away). `npm run feedback` shows the list on screen.
 
 ## Run it
 
@@ -121,12 +125,13 @@ The replay is text only, and tools return what they returned in the recording. I
 
 **Verified:**
 - The live voice loop with AirPods Pro: workers, spoken decisions and nods.
-- 21 unit tests in `ion-core` (`npm test`).
+- 34 unit tests in `ion-core` (`npm test`), including the improvement loop against a throwaway git repo.
 - The eval replay of the first session.
 
 **Not yet verified on hardware:**
 - The new ear behaviour: ending the conversation, switching voices, recording, the timing events, and ignoring the stem event when the AirPods connect.
 - Nod and shake thresholds, which still need tuning.
+- The improvement loop end to end, with a real worker build and a live voice session (unit-tested with a fake worker only).
 
 **Known limits:**
 - Bluetooth range, and the laptop must stay awake.

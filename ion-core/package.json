@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "eval": "tsx eval/run.ts",
-    "eval:extract": "tsx eval/extract.ts"
+    "eval:extract": "tsx eval/extract.ts",
+    "feedback": "tsx scripts/feedback.ts"
   },
   "engines": {
     "node": ">=22"

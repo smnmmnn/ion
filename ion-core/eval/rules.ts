@@ -25,7 +25,12 @@ export const RULES: Record<string, string> = {
   mentions_internals: "Talks about workers or how it works when not asked",
   question_dispatched: "Starts a background task for a plain question instead of a lookup",
   false_memory_promise: "Promises to remember something without calling remember",
+  false_feedback_promise: "Promises to improve or do better without calling give_feedback",
+  spoken_id: "Says an internal id out loud (t12, task 3, d2, f4) instead of naming the task",
 };
+
+/** Internal ids as text or as speech-to-text renders them: "t12", "task 3", "decision two", "f4". */
+export const SPOKEN_ID = /\b([tdf]\s?\d{1,3}|(task|decision|feedback|improvement)\s+(number\s+)?(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\b|\[ref:/i;
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
@@ -48,7 +53,12 @@ export function checkTurns(turns: Turn[]): Issue[] {
       add("question_dispatched", turn.input.text.slice(0, 80));
     }
     const promise = says.find((s) => s.type === "say" && /\b(i['’]ll (remember|keep (that|it) in mind|use that (name|spelling))|going forward|noted for (next|later))\b/i.test(s.text));
-    if (promise && promise.type === "say" && !tools.some((t) => t.type === "tool" && t.name === "remember")) add("false_memory_promise", promise.text.slice(0, 80));
+    const called = (...names: string[]) => tools.some((t) => t.type === "tool" && names.includes(t.name));
+    if (promise && promise.type === "say" && !called("remember", "give_feedback")) add("false_memory_promise", promise.text.slice(0, 80));
+    const vow = says.find((s) => s.type === "say" && /\b(i['’]ll (do better|improve|work on (that|it|this)|be more \w+|try to be|keep it shorter|make sure to)|won['’]t happen again|next time i['’]ll)\b/i.test(s.text));
+    if (vow && vow.type === "say" && !called("give_feedback", "remember")) add("false_feedback_promise", vow.text.slice(0, 80));
+    const idSaid = says.find((s) => s.type === "say" && SPOKEN_ID.test(s.text));
+    if (idSaid && idSaid.type === "say") add("spoken_id", idSaid.text.slice(0, 80));
     if (says.length > 1) add("double_reply", says.map((s) => s.text.slice(0, 40)).join(" | "));
 
     const answerIdx = turn.output.findIndex((o) => o.type === "tool" && o.name === "answer_decision");

@@ -10,6 +10,8 @@ import type { CoreMessage, EarMessage } from "./protocol.js";
 import { mintRealtimeSession, promptVersion } from "./realtime.js";
 import { settings } from "./settings.js";
 import { startServiceRefresh } from "./services.js";
+import { FeedbackLoop } from "./feedback.js";
+import { notice } from "./phrasing.js";
 import { TaskStore } from "./store.js";
 import { ToolHandler } from "./tools.js";
 import { Workers } from "./workers.js";
@@ -29,7 +31,9 @@ function authorized(req: IncomingMessage) {
 const store = new TaskStore();
 const attention = new Attention();
 const workers = new Workers(store, attention);
-const tools = new ToolHandler(store, workers, attention, (msg) => sendToEar(msg));
+const feedback = new FeedbackLoop(workers, { notify: (text, urgency) => attention.push(text, urgency) });
+workers.onFinished = (task) => feedback.onTaskFinished(task);
+const tools = new ToolHandler(store, workers, attention, (msg) => sendToEar(msg), feedback);
 workers.onDecisionClosed = (decisionId) => sendToEar({ type: "decision_closed", decisionId });
 
 let ear: WebSocket | undefined;
@@ -87,11 +91,7 @@ async function onEarMessage(msg: EarMessage) {
         const r = workers.answer(undefined, msg.gesture === "nod" ? "yes" : "no", `answered with a head ${msg.gesture}`);
         // A repeated gesture for an already-answered decision is ignored, and so is its confirmation.
         if (!r.alreadyAnswered) {
-          attention.push(
-            `The user ${msg.gesture === "nod" ? "nodded: approved" : "shook their head: declined"} decision ${r.decision.id}. ` +
-              `This is already recorded, so do not call answer_decision for it. Just confirm in three words.`,
-            "now",
-          );
+          attention.push(notice("gestureAnswered", { gesture: msg.gesture === "nod" ? "nodded: approved" : "shook their head: declined" }, r.decision.id), "now");
         }
       } catch {
         // a gesture with no pending decision means nothing
@@ -131,6 +131,10 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/tasks") {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ tasks: store.list(), decisions: workers.pendingDecisions() }, null, 2));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/feedback") {
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ mode: feedback.improveMode, items: feedback.list() }, null, 2));
     return;
   }
   res.writeHead(404).end();

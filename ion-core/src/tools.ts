@@ -6,11 +6,15 @@ import { promisify } from "node:util";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import type { CoreMessage } from "./protocol.js";
+import { FEEDBACK_AREAS, FEEDBACK_KINDS, IMPROVE_MODES, type FeedbackLoop, type ImproveMode } from "./feedback.js";
 import { lookup } from "./lookup.js";
+import { template } from "./phrasing.js";
 import { remember } from "./memory.js";
 import { AUTONOMY_LEVELS, settings, VOICES, type Autonomy } from "./settings.js";
 import { TaskStore, type Task } from "./store.js";
 import { Workers } from "./workers.js";
+
+const TASK_REF = { type: "string", description: "The task's id from a tool result or [ref: …] tag, or words from its title like 'login fix'." } as const;
 
 /** Function tools exposed to the realtime voice model (OpenAI Realtime "function" tool format). */
 export const realtimeTools = [
@@ -50,7 +54,7 @@ export const realtimeTools = [
     type: "function",
     name: "get_task",
     description: "Get the status, current activity and result of one task.",
-    parameters: { type: "object", properties: { task_id: { type: "string" } }, required: ["task_id"] },
+    parameters: { type: "object", properties: { task_id: TASK_REF }, required: ["task_id"] },
   },
   {
     type: "function",
@@ -58,7 +62,7 @@ export const realtimeTools = [
     description: "Send follow-up instructions to an existing task. Continues the same worker session, even if the task already finished.",
     parameters: {
       type: "object",
-      properties: { task_id: { type: "string" }, message: { type: "string" } },
+      properties: { task_id: TASK_REF, message: { type: "string" } },
       required: ["task_id", "message"],
     },
   },
@@ -66,12 +70,12 @@ export const realtimeTools = [
     type: "function",
     name: "cancel_task",
     description: "Stop a running task.",
-    parameters: { type: "object", properties: { task_id: { type: "string" } }, required: ["task_id"] },
+    parameters: { type: "object", properties: { task_id: TASK_REF }, required: ["task_id"] },
   },
   {
     type: "function",
     name: "answer_decision",
-    description: "Answer a pending decision a worker asked for. Use the decision id from the notice (d1, d2, ...).",
+    description: "Answer a pending decision a worker asked for. Use the decision id from the notice's [ref: …] tag; never say it aloud.",
     parameters: {
       type: "object",
       properties: {
@@ -149,6 +153,60 @@ export const realtimeTools = [
   },
   {
     type: "function",
+    name: "give_feedback",
+    description:
+      "Record the user's feedback about you: something to improve, a bug, a skill or capability to gain, a lasting preference, or praise. Call it whenever they say what you should do better or differently, 'you should be able to…', 'that was annoying', 'I wish you…'. Improvements and skills are stored, ranked and can be built on a separate branch. Preferences go straight to memory. Rate from what they said; ask at most one short question, and only if it's unclear what should change.",
+    parameters: {
+      type: "object",
+      properties: {
+        what: { type: "string", description: "The user's own words, close to verbatim, with any example they gave." },
+        summary: { type: "string", description: "One short speakable line, e.g. 'shorter task updates'." },
+        kind: { type: "string", enum: FEEDBACK_KINDS, description: "bug: something broke or went wrong. improvement: works, could be better. skill: a new thing to be able to do. preference: how they like things done (no code needed). praise: something to keep." },
+        area: { type: "string", enum: FEEDBACK_AREAS },
+        impact: { type: "integer", enum: [1, 2, 3], description: "1 nice to have, 2 noticeably better, 3 blocks them or annoys them daily." },
+        frequency: { type: "integer", enum: [1, 2, 3], description: "1 rarely, 2 weekly, 3 most conversations." },
+        urgency: { type: "integer", enum: [1, 2, 3], description: "1 whenever, 2 this week, 3 today." },
+        effort: { type: "integer", enum: [1, 2, 3], description: "Your estimate. 1 a small tweak to wording or one tool, 2 a few files, 3 a new component or integration." },
+        touches_safety: { type: "boolean", description: "True if it would change what Ion may do without asking: permissions, autonomy, sending, spending, deleting." },
+      },
+      required: ["what", "summary", "kind"],
+    },
+  },
+  {
+    type: "function",
+    name: "feedback_status",
+    description: "The improvement list: open feedback items by priority and their build status, or one item by its id or words from its summary. Use before saying anything about improvements.",
+    parameters: { type: "object", properties: { feedback_id: { type: "string" } } },
+  },
+  {
+    type: "function",
+    name: "act_on_feedback",
+    description:
+      "Act on a feedback item. build: start building it on its own branch (the user said 'build it', 'do it', 'go'). merge: put a built, tested improvement into Ion (needs a clear yes; say it changes Ion's code and, if it adds skills, installs them for workers). discard: drop it and delete its branch (needs a yes). park: keep it for later. rerate: change impact, frequency, urgency or effort.",
+    parameters: {
+      type: "object",
+      properties: {
+        feedback_id: { type: "string", description: "The id from a tool result or [ref: …] tag, or words from its summary like 'shorter updates'." },
+        action: { type: "string", enum: ["build", "merge", "discard", "park", "rerate"] },
+        note: { type: "string", description: "Extra guidance for the build, e.g. 'only for the task notices'." },
+        user_confirmed: { type: "boolean", description: "True only after the user said yes. Required for merge and discard." },
+        impact: { type: "integer", enum: [1, 2, 3] },
+        frequency: { type: "integer", enum: [1, 2, 3] },
+        urgency: { type: "integer", enum: [1, 2, 3] },
+        effort: { type: "integer", enum: [1, 2, 3] },
+      },
+      required: ["feedback_id", "action"],
+    },
+  },
+  {
+    type: "function",
+    name: "set_improve_mode",
+    description:
+      "How the improvement loop builds. off: only log feedback. ask (default): propose each item, build when the user says so. auto_small: build small, safe fixes straight away; bigger or permission-related ones still wait. Merging always needs a yes. Use for 'just fix small stuff yourself' or 'stop changing yourself'.",
+    parameters: { type: "object", properties: { mode: { type: "string", enum: IMPROVE_MODES } }, required: ["mode"] },
+  },
+  {
+    type: "function",
     name: "end_conversation",
     description: "Close the conversation when the user says goodbye, thanks that's all, or is clearly done. Say a short goodbye with it. Ion keeps working and will speak up for updates.",
     parameters: { type: "object", properties: {} },
@@ -188,7 +246,13 @@ export class ToolHandler {
     private attention: Attention,
     /** Sends control messages (end_conversation, reset_session) to the ear. */
     private control: (msg: CoreMessage) => void = () => {},
+    private feedback?: FeedbackLoop,
   ) {}
+
+  private loop(): FeedbackLoop {
+    if (!this.feedback) throw new Error("The improvement loop isn't running.");
+    return this.feedback;
+  }
 
   async handle(name: string, rawArgs: string): Promise<unknown> {
     const args = (rawArgs ? JSON.parse(rawArgs) : {}) as Record<string, string | undefined>;
@@ -207,13 +271,13 @@ export class ToolHandler {
           cwd = join(config.projectsRoot, project);
         }
         const task = this.workers.dispatch(args.title ?? "untitled task", args.instructions ?? args.title ?? "", cwd, project);
-        return { task_id: task.id, title: task.title, project: project ?? null };
+        return { task_id: task.id, title: task.title, project: project ?? null, say_like: template("dispatched"), note: "Confirm by what it does, never the id." };
       }
       case "list_tasks":
         return { tasks: this.store.list().slice(0, 10).map(brief), pending_decisions: this.workers.pendingDecisions() };
       case "get_task": {
-        const t = this.store.get(args.task_id ?? "");
-        if (!t) return { error: `No task ${args.task_id}.` };
+        const t = this.store.find(args.task_id ?? "");
+        if (!t) return { error: `No task matching "${args.task_id}".`, tasks: this.store.list().slice(0, 5).map(brief) };
         return { ...brief(t), result: t.result?.slice(-2000), cost_usd: t.costUsd };
       }
       case "message_task":
@@ -294,6 +358,53 @@ export class ToolHandler {
       }
       case "remember":
         return { remembered: remember(args.fact ?? "") };
+      case "give_feedback": {
+        const a = args as Record<string, unknown>;
+        const { item, next } = await this.loop().add({
+          what: String(a.what ?? ""),
+          summary: a.summary as string | undefined,
+          kind: a.kind as string | undefined,
+          area: a.area as string | undefined,
+          impact: a.impact as number | undefined,
+          frequency: a.frequency as number | undefined,
+          urgency: a.urgency as number | undefined,
+          effort: a.effort as number | undefined,
+          touches_safety: a.touches_safety === true || a.touches_safety === "true",
+        });
+        return { ...this.loop().brief(item), next };
+      }
+      case "feedback_status":
+        return this.loop().status(args.feedback_id);
+      case "act_on_feedback": {
+        const loop = this.loop();
+        const id = args.feedback_id ?? "";
+        const confirmed = String((args as Record<string, unknown>).user_confirmed) === "true";
+        switch (args.action) {
+          case "build": {
+            const f = await loop.build(id, args.note);
+            return { ...loop.brief(f), note: f.status === "queued" ? "Another improvement is building; this one starts next." : "Building on its own branch. I'll report when it's tested." };
+          }
+          case "merge":
+            if (!confirmed) return { error: "Say what merging does (changes Ion's own code; installs any new skills for workers) and get a clear yes, then call again with user_confirmed true." };
+            return await loop.merge(id);
+          case "discard":
+            if (!confirmed) return { error: "Get a clear yes to drop it and delete its branch, then call again with user_confirmed true." };
+            return loop.brief(await loop.discard(id, "declined"));
+          case "park":
+            return loop.brief(await loop.discard(id, "parked"));
+          case "rerate": {
+            const a = args as Record<string, unknown>;
+            return loop.brief(loop.rerate(id, { impact: a.impact as number, frequency: a.frequency as number, urgency: a.urgency as number, effort: a.effort as number }));
+          }
+          default:
+            return { error: "action must be build, merge, discard, park or rerate" };
+        }
+      }
+      case "set_improve_mode": {
+        const mode = args.mode as ImproveMode;
+        if (!IMPROVE_MODES.includes(mode)) return { error: `mode must be one of ${IMPROVE_MODES.join(", ")}` };
+        return this.loop().setMode(mode);
+      }
       case "end_conversation":
         this.control({ type: "end_conversation" });
         return { ok: true, note: "Say a short goodbye. Ion keeps listening for the wake phrase and will speak up for updates." };
