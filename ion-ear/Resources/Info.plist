@@ -12,7 +12,7 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Ion listens through your AirPods so you can talk to your agents.</string>
-    <key>NSSpeechRecognitionUsageDescription</key><string>Ion detects its wake phrase on this Mac, without sending audio anywhere.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Ion detects its wake phrase, and when you've finished a dictation, on this Mac.</string>
     <key>NSMotionUsageDescription</key><string>Ion lets you approve or decline decisions with a nod or a head shake.</string>
 </dict>
 </plist>

@@ -59,6 +59,27 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var userTrack: WavWriter?
     private var ionTrack: WavWriter?
 
+    // Dictation: what the user says after "dictate" is cleaned up and typed into the focused text field.
+    private struct Recording {
+        var audio: Data
+        let startedAt = Date()
+        /// Speech already in the recording (the words said with "dictate") counts as heard.
+        var heard: Bool
+        /// A head start before the first quiet spell counts, so there's time to begin talking.
+        var lastSpeech = Date().addingTimeInterval(2)
+    }
+    private let dictationListener = DictationListener()
+    private var dictation: Recording?
+    /// Mirrors dictation != nil for the audio thread (a benign race, like gateOpen).
+    private var dictating = false
+    private var dictationTimer: Timer?
+    private var dictationsInFlight = 0
+    private var lastDictation = ""
+    /// Notices that arrived while dictating; spoken once the text is in.
+    private var heldAnnouncements: [[String: Any]] = []
+    /// What the user has said since Ion last spoke, so "hey Ion, dictate: hi John…" keeps the words after "dictate".
+    private var recentUserAudio = Data()
+
     // MARK: Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -99,10 +120,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         AVCaptureDevice.requestAccess(for: .audio) { granted in
             Log.info("permission: microphone \(granted ? "granted" : "denied")")
         }
-        if Config.listenMode == .wake {
-            SFSpeechRecognizer.requestAuthorization { status in
-                Log.info("permission: speech recognition \(status.rawValue == 3 ? "granted" : "status \(status.rawValue)")")
-            }
+        // Also used in press mode: on-device recognition tells when a dictation has ended.
+        SFSpeechRecognizer.requestAuthorization { status in
+            Log.info("permission: speech recognition \(status.rawValue == 3 ? "granted" : "status \(status.rawValue)")")
         }
     }
 
@@ -113,9 +133,13 @@ final class AppController: NSObject, NSApplicationDelegate {
         mic.onBuffer = { [weak self] buffer in
             // Feed the wake recognizer only while the window is closed. Reading gateOpen
             // from the audio thread is a benign race; worst case one buffer goes to both.
-            if self?.gateOpen == false { self?.wake.append(buffer) }
+            guard let self else { return }
+            if self.dictating { self.dictationListener.append(buffer) }
+            else if !self.gateOpen { self.wake.append(buffer) }
         }
         wake.onWake = { [weak self] in self?.openGate(reason: "wake") }
+        wake.onDictate = { [weak self] in self?.startDictation(source: "voice") }
+        dictationListener.onWords = { [weak self] words in self?.dictationHeard(words) }
         stem.onPress = { [weak self] in self?.stemPressed() }
         gestures.onGesture = { [weak self] gesture in
             guard let self else { return }
@@ -130,6 +154,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.heldGesture = (gesture, timer)
         }
         player.onIdle = { [weak self] in
+            self?.recentUserAudio.removeAll()
             if self?.armGesturesAfterSpeech == true {
                 // The decision has been asked out loud; only now does a nod or shake mean an answer.
                 self?.armGesturesAfterSpeech = false
@@ -270,6 +295,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func stopListening(reason: String) {
+        // Whatever was dictated so far still gets typed in.
+        if dictation != nil { finishDictation(reason: reason) }
         closeGate(reason: reason, silent: true)
         wake.stop()
         mic.stop()
@@ -282,7 +309,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: Conversation window
 
     private func openGate(reason: String) {
-        guard !paused, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
+        guard !paused, dictation == nil, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
         liveIdleTimer?.invalidate()
         if !gateOpen {
             gateOpen = true
@@ -294,8 +321,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                 let pre = preRoll.drain()
                 realtime.appendAudio(pre)
                 userTrack?.write(pre)
+                recentUserAudio = pre
             } else {
                 _ = preRoll.drain()
+                recentUserAudio.removeAll()
             }
             if reason != "announce" { Earcon.open.play() }
             Log.info("window: open (\(reason))")
@@ -316,7 +345,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         afterReplyArmed = false
         realtime.clearInputBuffer()
         scheduleLiveIdleClose()
-        if Config.listenMode == .press || headset == nil {
+        if dictation != nil {
+            // The conversation handed over to a dictation, which keeps the mic.
+        } else if Config.listenMode == .press || headset == nil {
             // No AirPods (a hotkey conversation on the Mac's own mic): never leave the mic open.
             mic.stop()
         } else if !paused {
@@ -375,12 +406,24 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func micAudio(_ pcm: Data) {
+        if dictation != nil {
+            dictation?.audio.append(pcm)
+            // Without the on-device recognizer, loudness is the only sign the user is still talking.
+            if !dictationListener.available && pcmLoudness(pcm) > 0.35 {
+                dictation?.heard = true
+                dictation?.lastSpeech = Date()
+            }
+            return
+        }
         // Without AirPods Ion speaks through the Mac's speakers and the mic would hear it and
         // interrupt itself, so talk in turns: press the hotkey to cut Ion off instead.
         if gateOpen && headset == nil && player.isPlaying { return }
         if gateOpen {
             realtime.appendAudio(pcm)
             userTrack?.write(pcm)
+            recentUserAudio.append(pcm)
+            let cap = Int(realtimeSampleRate) * 2 * 60
+            if recentUserAudio.count > cap { recentUserAudio.removeFirst(recentUserAudio.count - cap) }
         } else if Config.listenMode == .wake {
             preRoll.append(pcm)
         }
@@ -461,7 +504,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// otherwise open or close the conversation.
     private func talkKeyPressed(source: String) {
         if source != "press" { Log.info("\(source): press") }
-        if player.isPlaying {
+        if dictation != nil {
+            // Press while dictating = done, type it in.
+            finishDictation(reason: source)
+        } else if player.isPlaying {
             // Press while Ion talks = stop talking.
             realtime.cancelResponse()
             player.flush()
@@ -473,6 +519,128 @@ final class AppController: NSObject, NSApplicationDelegate {
         } else {
             openGate(reason: source)
         }
+    }
+
+    // MARK: Dictation
+
+    /// Starts recording a dictation. From a spoken "dictate" the words said with it are in the
+    /// pre-roll; from Ion's dictate tool they're in what the user said since Ion last spoke.
+    private func startDictation(source: String) {
+        guard !paused, dictation == nil else { return }
+        let lead = gateOpen ? recentUserAudio : preRoll.drain()
+        recentUserAudio.removeAll()
+        dictation = Recording(audio: lead, heard: lead.count > Int(realtimeSampleRate) * 2 / 2) // over 0.5 s
+        dictating = true
+        if gateOpen {
+            // The conversation is done: stop Ion answering what gets dictated, and end the voice
+            // session (which also drops the dictate call's pending reply). The next window starts fresh.
+            player.flush()
+            closeGate(reason: "dictate", silent: true)
+            realtime.close()
+        }
+        wake.stop()
+        if !mic.running { mic.start() }
+        dictationListener.start()
+        Earcon.dictateStart.play()
+        notch?.model.lastLine = "Dictating…"
+        Log.info("dictation: started (\(source))")
+        core.event("dictation_started", ["source": source])
+        dictationTimer?.invalidate()
+        dictationTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.checkDictationEnd() }
+        reportVoiceState()
+        refreshMenu()
+    }
+
+    private func dictationHeard(_ words: String) {
+        guard dictation != nil else { return }
+        dictation?.heard = true
+        dictation?.lastSpeech = Date()
+        notch?.model.lastLine = "Dictating: " + words
+    }
+
+    /// Ends on a quiet spell after speech, gives up if nothing is said, and stops at 4 minutes
+    /// (the transcription upload limit is about 4.5 minutes of audio).
+    private func checkDictationEnd() {
+        guard let d = dictation else { return }
+        let now = Date()
+        if d.heard && now.timeIntervalSince(d.lastSpeech) >= Config.dictateSilenceSeconds {
+            finishDictation(reason: "quiet")
+        } else if !d.heard && now.timeIntervalSince(d.startedAt) >= 8 {
+            finishDictation(reason: "nothing heard", send: false)
+        } else if Double(d.audio.count) / 2 / realtimeSampleRate >= 240 {
+            finishDictation(reason: "time limit")
+        }
+    }
+
+    private func finishDictation(reason: String, send: Bool = true) {
+        guard let d = dictation else { return }
+        dictation = nil
+        dictating = false
+        dictationTimer?.invalidate()
+        dictationTimer = nil
+        dictationListener.stop()
+        if Config.listenMode == .wake && headset != nil && !paused { wake.start() } else { mic.stop() }
+        let seconds = Double(d.audio.count) / 2 / realtimeSampleRate
+        Log.info("dictation: ended (\(reason)), \(String(format: "%.1f", seconds)) s")
+        core.event("dictation_ended", ["reason": reason, "seconds": (seconds * 10).rounded() / 10])
+        guard send, seconds >= 0.6 else {
+            Earcon.close.play()
+            notch?.model.lastLine = ""
+            reportVoiceState()
+            refreshMenu()
+            releaseHeldAnnouncements()
+            return
+        }
+        Earcon.dictateEnd.play()
+        dictationsInFlight += 1
+        reportVoiceState()
+        refreshMenu()
+        let app = NSWorkspace.shared.frontmostApplication?.localizedName
+        core.dictate(d.audio, app: app) { [weak self] result in
+            guard let self else { return }
+            self.dictationsInFlight -= 1
+            switch result {
+            case .success(let text):
+                let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if clean.isEmpty {
+                    Log.info("dictation: nothing to type")
+                    self.notch?.model.lastLine = "Dictation: nothing to type"
+                    Earcon.close.play()
+                } else {
+                    self.lastDictation = clean
+                    switch Paster.paste(clean) {
+                    case .pasted:
+                        Log.info("dictation: typed \(clean.count) characters into \(app ?? "the focused app")")
+                        self.notch?.model.lastLine = "Typed: " + clean
+                    case .copiedOnly:
+                        Log.info("dictation: copied to the clipboard; allow Ion under System Settings → Privacy & Security → Accessibility so it can paste")
+                        self.notch?.model.lastLine = "Copied, press ⌘V. Allow Ion under Accessibility to paste."
+                        Earcon.attention.play()
+                    }
+                    self.core.event("dictation_typed", ["chars": clean.count, "app": app ?? ""])
+                }
+            case .failure(let error):
+                // Keep the audio: a dictation shouldn't be lost to a network hiccup.
+                let path = Config.ionHome + "/dictation-failed.wav"
+                if let file = WavWriter(path: path) {
+                    file.write(d.audio)
+                    file.close()
+                }
+                Log.info("dictation: failed: \(error.localizedDescription). Audio saved to \(path)")
+                self.notch?.model.lastLine = "Dictation failed, see ear.log"
+                Earcon.error.play()
+            }
+            self.reportVoiceState()
+            self.refreshMenu()
+            self.releaseHeldAnnouncements()
+        }
+    }
+
+    private func releaseHeldAnnouncements() {
+        guard dictation == nil, dictationsInFlight == 0, !heldAnnouncements.isEmpty else { return }
+        let held = heldAnnouncements
+        heldAnnouncements.removeAll()
+        held.forEach(coreMessage)
     }
 
     // MARK: ion-core
@@ -493,6 +661,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         case "announce":
             guard let text = msg["text"] as? String else { return }
+            if dictation != nil || dictationsInFlight > 0 {
+                // Don't talk over a dictation; say it once the text is in.
+                heldAnnouncements.append(msg)
+                return
+            }
             Log.info("announce: \(text)")
             Earcon.attention.play()
             openGate(reason: "announce")
@@ -510,6 +683,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         case "reset_session":
             afterReply = .resetSession
             afterReplyArmed = false
+        case "dictate":
+            startDictation(source: "ion")
         case "earcon":
             switch msg["sound"] as? String {
             case "done": Earcon.done.play()
@@ -524,7 +699,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func reportVoiceState() {
         updateNotch()
         let state: String
-        if userSpeaking { state = "user_speaking" }
+        // While dictating, ion-core holds its updates as if the user were talking.
+        if userSpeaking || dictation != nil || dictationsInFlight > 0 { state = "user_speaking" }
         else if player.isPlaying || !pendingCalls.isEmpty { state = "agent_speaking" }
         else if gateOpen { state = "listening" }
         else { state = "idle" }
@@ -535,7 +711,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func updateNotch() {
         guard let notch else { return }
-        if userSpeaking { notch.setState(.userSpeaking) }
+        if dictation != nil { notch.setState(.dictating) }
+        else if dictationsInFlight > 0 && !gateOpen { notch.setState(.thinking) }
+        else if userSpeaking { notch.setState(.userSpeaking) }
         else if player.isPlaying { notch.setState(.ionSpeaking) }
         else if !pendingCalls.isEmpty || awaitingReply { notch.setState(.thinking) }
         else if gateOpen { notch.setState(.listening) }
@@ -561,6 +739,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         if Config.recordAudio { menu.addItem(withTitle: "Recording audio", action: nil, keyEquivalent: "") }
         menu.addItem(.separator())
         menu.addItem(item(gateOpen ? "End conversation" : "Talk now", #selector(toggleTalk)))
+        menu.addItem(item(dictation != nil ? "Finish dictation" : "Dictate", #selector(toggleDictation)))
+        if !lastDictation.isEmpty { menu.addItem(item("Copy last dictation", #selector(copyLastDictation))) }
         menu.addItem(item(paused ? "Resume Ion" : "Pause Ion", #selector(togglePause)))
         menu.addItem(item("Open logs", #selector(openLogs)))
         menu.addItem(.separator())
@@ -576,6 +756,15 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc private func toggleTalk() {
         gateOpen ? closeGate(reason: "menu") : openGate(reason: "menu")
+    }
+
+    @objc private func toggleDictation() {
+        dictation != nil ? finishDictation(reason: "menu") : startDictation(source: "menu")
+    }
+
+    @objc private func copyLastDictation() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lastDictation, forType: .string)
     }
 
     @objc private func togglePause() {

@@ -44,6 +44,12 @@ export const config = {
   /** Model for the quick read-only `lookup` path. Picked for speed; any Claude Code model name works. */
   lookupModel: process.env.ION_LOOKUP_MODEL || "claude-haiku-5-5",
   lookupTimeoutMs: Number(process.env.ION_LOOKUP_TIMEOUT_MS ?? 25000),
+  /** Speech-to-text model for dictation. gpt-4o-transcribe was faster in testing but dropped whole sentences. */
+  transcribeModel: process.env.ION_TRANSCRIBE_MODEL || "gpt-transcribe",
+  /** Small OpenAI model that tidies dictated text (fillers, self-corrections, punctuation). "off" uses simple rules only. */
+  dictateModel: process.env.ION_DICTATE_MODEL || "gpt-4.1-mini",
+  /** How long the cleanup model may take before the rule-based text is pasted instead. */
+  dictateTimeoutMs: Number(process.env.ION_DICTATE_TIMEOUT_MS ?? 6000),
   /** How long the user must be quiet before a "soon" notice is spoken. */
   lullMs: Number(process.env.ION_LULL_MS ?? 4000),
 };

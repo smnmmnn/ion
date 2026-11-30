@@ -214,6 +214,13 @@ export const realtimeTools = [
   },
   {
     type: "function",
+    name: "dictate",
+    description:
+      "Type what the user says into the text field they have open on the Mac, cleaned up like dictation software (fillers and self-corrections removed). Use when they say 'dictate', 'take a dictation', 'type this' or 'write this into the field'. Words they already said after the request are included, so don't ask them to repeat anything. Call it without saying anything: a sound tells them to go ahead, and it ends when they stop talking.",
+    parameters: { type: "object", properties: {} },
+  },
+  {
+    type: "function",
     name: "end_conversation",
     description: "Close the conversation when the user says goodbye, thanks that's all, or is clearly done. Say a short goodbye with it. Ion keeps working and will speak up for updates.",
     parameters: { type: "object", properties: {} },
@@ -458,6 +465,9 @@ export class ToolHandler {
       }
       case "current_time":
         return localNow();
+      case "dictate":
+        this.control({ type: "dictate" });
+        return { ok: true, note: "Dictation is running on the Mac and this conversation has closed. Say nothing." };
       case "end_conversation":
         this.control({ type: "end_conversation" });
         return { ok: true, note: "Say a short goodbye. Ion keeps listening for the wake phrase and will speak up for updates." };

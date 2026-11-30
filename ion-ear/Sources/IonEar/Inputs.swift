@@ -7,6 +7,8 @@ import Speech
 /// Listens for the wake phrase on this Mac (on-device speech recognition, nothing is sent anywhere).
 final class WakeWordDetector {
     var onWake: (() -> Void)?
+    /// "Dictate" said as the first word after a pause (see Config.dictateWords).
+    var onDictate: (() -> Void)?
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: Config.wakeLocale))
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -79,7 +81,7 @@ final class WakeWordDetector {
             announcedListening = true
             Log.info("wake: listening for \"\(Config.wakePhrases.first ?? "")\" (on-device: \(recognizer.supportsOnDeviceRecognition), authorization: \(SFSpeechRecognizer.authorizationStatus().rawValue))")
         }
-        request.contextualStrings = ["Ion", "hey Ion"]
+        request.contextualStrings = ["Ion", "hey Ion"] + Config.dictateWords
         request.addsPunctuation = false
         lock.lock()
         self.request = request
@@ -92,6 +94,13 @@ final class WakeWordDetector {
                 if let transcription = result?.bestTranscription {
                     let text = transcription.formattedString
                     self.pauseTimer?.invalidate()
+                    if self.startsUtteranceWithDictate(transcription) {
+                        Log.info("wake: heard \"\(text)\", starting dictation")
+                        self.pauseTimer?.invalidate()
+                        self.end()
+                        self.onDictate?()
+                        return
+                    }
                     if self.matches(text) {
                         Log.info("wake: heard \"\(text)\"")
                         self.fire()
@@ -172,6 +181,22 @@ final class WakeWordDetector {
             if timed {
                 let prev = segments[i - 1]
                 if segments[i].timestamp - (prev.timestamp + prev.duration) >= 0.8 { return true }
+            }
+        }
+        return false
+    }
+
+    /// "Dictate …" at the start of an utterance (first word heard, or after 0.8 s of quiet).
+    /// Mid-sentence ("we shouldn't let them dictate the terms") it doesn't count.
+    private func startsUtteranceWithDictate(_ t: SFTranscription) -> Bool {
+        guard onDictate != nil, !Config.dictateWords.isEmpty else { return false }
+        let segments = t.segments
+        let timed = segments.contains { $0.timestamp > 0 }
+        for (i, segment) in segments.enumerated() where Config.dictateWords.contains(normalized(segment.substring)) {
+            if i == 0 { return true }
+            if timed {
+                let prev = segments[i - 1]
+                if segment.timestamp - (prev.timestamp + prev.duration) >= 0.8 { return true }
             }
         }
         return false
@@ -303,6 +328,8 @@ final class HeadGestures {
 /// Short sounds instead of speech for low-stakes signals.
 enum Earcon: String {
     case open = "Tink", close = "Pop", done = "Glass", attention = "Ping", error = "Basso", headset = "Purr"
+    /// Dictation: go ahead and talk / got it, typing it in.
+    case dictateStart = "Bottle", dictateEnd = "Frog"
     /// Soft tick while a slow tool (like lookup) runs, so the silence doesn't feel like a dropout.
     case working = "Morse"
 

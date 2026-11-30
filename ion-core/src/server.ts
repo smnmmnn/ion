@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
+import { dictate } from "./dictation.js";
 import { endSession, log, startSession } from "./log.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
 import { mintLiveSession, redeemTicket, relayLive } from "./live.js";
@@ -102,6 +103,22 @@ async function onEarMessage(msg: EarMessage) {
   }
 }
 
+function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error(`body over ${limit} bytes`));
+        req.destroy();
+      } else chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
 const server = createServer(async (req, res) => {
   if (req.url === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, ear: !!ear }));
@@ -147,6 +164,22 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/feedback") {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ mode: feedback.improveMode, items: feedback.list() }, null, 2));
+    return;
+  }
+  if (req.method === "POST" && req.url === "/dictate") {
+    // Body: 16-bit mono PCM from the ear. Returns the cleaned text to paste.
+    try {
+      const audio = await readBody(req, 25 * 1024 * 1024);
+      const sampleRate = Number(req.headers["x-sample-rate"] ?? 24000);
+      const app = String(req.headers["x-ion-app"] ?? "").slice(0, 60) || undefined;
+      const result = await dictate(audio, { sampleRate, app });
+      // Lengths and timing only: dictated text can be private, so it isn't logged.
+      log("dictation.done", { seconds: +(audio.length / 2 / sampleRate).toFixed(1), app, chars: result.text.length, cleanup: result.cleanup, ms: result.ms });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+    } catch (err) {
+      log("dictation.failed", { error: String(err instanceof Error ? err.message : err) });
+      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err instanceof Error ? err.message : err) }));
+    }
     return;
   }
   res.writeHead(404).end();

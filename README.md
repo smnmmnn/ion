@@ -16,7 +16,7 @@ AirPods ──► ion-ear (Swift menu-bar app)
                                          one session per task, risky steps → spoken decision
 ```
 
-- **ion-ear** handles everything to do with sound. It watches CoreAudio for a Bluetooth device named "AirPods", then makes it the default input and output. It listens for the wake phrase with on-device speech recognition, and keeps the last 2.5 s of audio so the words right after "hey Ion" aren't lost. It runs a conversation window that closes after 10 s of quiet. It streams audio to the voice model and plays the replies, and you can interrupt mid-sentence. Stem presses and head nods are handled here too. It also draws Ion's activity in the MacBook notch and owns the talk shortcut (⌥Space).
+- **ion-ear** handles everything to do with sound. It watches CoreAudio for a Bluetooth device named "AirPods", then makes it the default input and output. It listens for the wake phrase with on-device speech recognition, and keeps the last 2.5 s of audio so the words right after "hey Ion" aren't lost. It runs a conversation window that closes after 10 s of quiet. It streams audio to the voice model and plays the replies, and you can interrupt mid-sentence. Stem presses and head nods are handled here too. It also draws Ion's activity in the MacBook notch, owns the talk shortcut (⌥Space) and records dictations ("Dictate …"), which it pastes into the focused text field.
 - **ion-core** holds the OpenAI key and starts each voice session. The voice backend is **GPT-Live** by default: GPT-Live has no short-lived client tokens, so ion-ear connects to `ws://127.0.0.1:7811/live` with a one-time ticket and ion-core relays the socket to OpenAI. Ion's tools run on GPT-Live's Responses backend (`ION_LIVE_DELEGATE_MODEL`) through delegation, and ion-core answers the calls as before. Set `ION_VOICE_BACKEND=realtime` in `ion-core/.env` and restart ion-core to go back to OpenAI Realtime, where ion-ear connects directly with a 10-minute token. It runs the voice model's tools:
   - **quick answers:** `lookup` answers a question in the same turn: one read-only Claude call (Haiku by default, `ION_LOOKUP_MODEL`) using your Claude Code connectors, such as Gmail and meeting notes, plus files and the web. In testing it took 8–11 s and cost about $0.005, against 30 s and $0.51 through a task. A soft tick plays while it runs.
   - **time:** `current_time` gives the local date, time and time zone (the Mac's, or `ION_TIMEZONE`). Each conversation also starts with today's date in the instructions.
@@ -24,6 +24,7 @@ AirPods ──► ion-ear (Swift menu-bar app)
   - **tasks:** `dispatch_task`, `list_tasks`, `get_task`, `message_task`, `cancel_task`, `answer_decision`, `whats_new`, `list_projects`. Tasks can also **browse in your own Chrome** (Claude in Chrome), signed in as you, for sites without an API such as LinkedIn: reading pages, messages and notifications runs without asking; anything that acts as you there (sending, posting, connecting, liking, commenting, buying) always asks first, even in autonomous mode, and workers never sign in. `ION_WORKER_CHROME=0` turns it off.
   - **settings:** `set_autonomy` and `set_voice`, which switches the voice straight away in a fresh session
   - **the Mac:** `open_on_mac` (websites and apps), plus `list_shortcuts` and `run_shortcut` (Apple Shortcuts, which can call, message or control the home; Ion asks you first)
+  - **dictation:** `dictate`, for "hey Ion, dictate …" in a conversation. It hands over to the ear's dictation (see [Dictation](#dictation)).
   - `end_conversation`, called when you say goodbye
 
   Unanswered decisions are repeated after a minute, up to three times. It starts a Claude Code session for each task and keeps the task list in `~/.ion/tasks.json`. It decides when to speak to you:
@@ -91,6 +92,9 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 | `ION_WORKER_CHROME` | on | `0` stops tasks from using your Chrome |
 | `ION_LOOKUP_MODEL` | `claude-haiku-5-5` | Model for quick lookups |
 | `ION_LOOKUP_TIMEOUT_MS` | `25000` | When a lookup gives up |
+| `ION_TRANSCRIBE_MODEL` | `gpt-transcribe` | Speech-to-text model for dictation |
+| `ION_DICTATE_MODEL` | `gpt-4.1-mini` | Model that tidies dictated text; `off` uses simple rules only |
+| `ION_DICTATE_TIMEOUT_MS` | `6000` | How long the tidy-up may take before the rule-cleaned text is typed instead |
 | `ION_LULL_MS` | `4000` | Quiet time before a "soon" update is spoken |
 | `ION_TIMEZONE` | the Mac's | Time zone for `current_time` |
 | `ION_IMPROVE_BUDGET_USD` | `3` | Spending cap per improvement build |
@@ -118,7 +122,9 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
   "logWakeTranscripts": false,
   "liveIdleSeconds": 60,
   "notch": true,
-  "hotkey": "option+space"
+  "hotkey": "option+space",
+  "dictateWords": "dictate",
+  "dictateSilenceSeconds": 2.5
 }
 ```
 
@@ -133,6 +139,17 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 **Stem press:** opens or closes the conversation window, and stops Ion if it is talking.
 
 **Talk shortcut (`hotkey`, default ⌥Space):** does the same as a stem press, from any app. It also works without AirPods: Ion then uses the Mac's own mic and speakers, takes turns instead of letting you talk over it (press the shortcut to cut it off), and closes the mic when the conversation ends. Write it like `"ctrl+shift+i"` or `"cmd+f5"`; `"off"` disables it. It's a Carbon hot key, so it needs no Accessibility permission, but it fails (see `ear.log`) if another app already owns that combination. Wispr Flow's Fn key is untouched.
+
+### Dictation
+
+Say **"Dictate"** and then what you want typed, like Wispr Flow but by voice: "Dictate. Hi Mia, um, thanks for the deck, I'll be there at three, no wait, four." When you stop talking, Ion types "Hi Mia, thanks for the deck. I'll be there at four." into the text field you're in.
+
+- **Starting:** "Dictate" as the first word after a pause starts it straight away, without opening a conversation. It needs the wake recognizer, so it works in `"wake"` mode. In a conversation (or in `"press"` mode), "hey Ion, dictate …" works too: Ion calls `dictate`, the conversation closes and dictation takes over. Either way, the words you said right after "dictate" are kept. The menu bar's **Dictate** item starts one by hand. A bottle sound means go ahead.
+- **Ending:** `dictateSilenceSeconds` (default 2.5 s) of quiet after you've spoken, or a stem press, the talk shortcut or a click on the notch. It stops at 4 minutes. If you say nothing, it gives up after a few seconds. While you dictate, the notch shows the ribbon in silver and your words as you say them, from the on-device recognizer.
+- **Cleanup:** ion-core sends the audio to OpenAI speech-to-text (`ION_TRANSCRIBE_MODEL`), then a small model (`ION_DICTATE_MODEL`) removes filler words, stutters and the "dictate" itself. It also applies your self-corrections ("no wait…", "scratch that"), fixes punctuation, turns "new line" and "new paragraph" into line breaks and spells names as in `~/.ion/memory.md`. It never answers or rewrites what you said. If its answer is much longer, drops half the text or takes too long, a rule-based cleanup is used instead. In testing it took 1.3–2.2 s from the end of speech to the text. gpt-4o-transcribe was faster but sometimes dropped whole sentences.
+- **Typing it in:** the text goes on the clipboard and Ion presses ⌘V, then puts your clipboard back (marked transient, so clipboard managers skip it). Pasting needs **Accessibility** permission for Ion (System Settings → Privacy & Security → Accessibility); macOS asks on the first dictation. Until it's granted, the text stays on the clipboard for you to paste. The menu has **Copy last dictation**.
+- **Privacy:** the logs record how long each dictation was and how many characters were typed, not the text. If ion-core can't be reached, the audio is kept in `~/.ion/dictation-failed.wav`.
+- `dictateWords`: the words that start a dictation, comma-separated. `""` turns spoken "dictate" off; Ion's `dictate` tool still works.
 
 **Notch (`notch`, default on):** while a conversation is open, the notch grows straight down, at its own width, and a silk ribbon of fine lines moves in that strip (after ElevenLabs' motion identity). Silver means you: the ribbon swells with your voice. Blue means Ion: a slow, folding twist while it works (waiting for the reply or running a tool), then the ribbon follows its voice. With nobody talking it rests in a gentle swell. When idle it's hidden and the notch looks normal. Hover over the notch to see the state, the last thing said and the shortcut. Click it to talk. On Macs without a notch it's a pill at the top of the screen. It sits above all windows, on every Space and over full-screen apps, and only takes the mouse while you hover over it. `.build/debug/IonEar --notch-demo` (after `swift build`) runs the overlay alone, cycling through the states with made-up audio levels, for working on the design.
 
