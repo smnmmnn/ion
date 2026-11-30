@@ -17,7 +17,7 @@ GitHub runs both on every push and pull request (`.github/workflows/ci.yml`).
 - A burst of edits gives one restart, 1.5 s after the last change (`ION_RELOAD_DEBOUNCE_MS`).
 - The new code must pass `tsc --noEmit` first. If it doesn't, the old server keeps running and the errors go to the log (`reload.blocked`). The next edit tries again. `ION_RELOAD_TYPECHECK=0` skips the check.
 - While a task runs, a question waits for you, or a conversation is open, the restart waits (`reload.waiting`). It checks `GET /status` every 5 s (`ION_RELOAD_BUSY_POLL_MS`) and goes ahead once Ion is idle. So a worker editing Ion never kills itself mid-task, and you're never cut off mid-sentence. ion-ear reconnects by itself.
-- Type `rs` and Enter in the terminal to restart now. That skips the wait but not the typecheck, and running tasks are marked failed, as with any restart.
+- Type `rs` and Enter in the terminal to restart now (or `./ion restart core --now` when it runs under `./ion`). That skips the wait but not the typecheck, and running tasks are marked failed, as with any restart.
 - If the server crashes, it stays down until the next file change.
 
 It only restarts the process: no git, no network. `npm start` runs without a watcher.

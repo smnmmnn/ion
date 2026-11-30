@@ -9,12 +9,8 @@ Ion has two parts:
 ## Start
 
 ```bash
-cd ion-core && cp .env.example .env    # then set OPENAI_API_KEY in .env
-npm install && npm start
-```
-
-```bash
-cd ion-ear && ./scripts/bundle.sh && open build/Ion.app
+cp ion-core/.env.example ion-core/.env    # then set OPENAI_API_KEY in it
+./ion                                     # build and start both parts; run it again after any change
 ```
 
 Then say "hey Ion, what can you do?" Full steps are in [Setup](docs/setup.md).

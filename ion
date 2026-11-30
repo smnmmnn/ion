@@ -1,0 +1,157 @@
+#!/bin/bash
+# One command to build and (re)start Ion.
+#
+#   ./ion                  rebuild and restart everything (same as ./ion restart)
+#   ./ion restart [core|ear] [--now]
+#   ./ion stop             stop both
+#   ./ion status           is ion-core up, is the ear connected, is anything running
+#   ./ion logs             follow ion-core's and the ear's logs
+#
+# ion-core runs as a launchd agent (dev.ion.core): it starts at login, comes back if it dies,
+# and still reloads itself after code changes (scripts/dev.ts, as npm run dev). Its output goes to ~/.ion/core.out.
+# A restart waits for nothing: if a task is running, a decision is waiting or a conversation
+# is open, it stops and says so, unless you pass --now.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+CORE="$ROOT/ion-core"
+EAR="$ROOT/ion-ear"
+APP="$EAR/build/Ion.app"
+ION_HOME="${ION_HOME:-$HOME/.ion}"
+PORT="$(sed -n 's/^ION_PORT=\([0-9]*\).*/\1/p' "$CORE/.env" 2>/dev/null | tail -1)"
+PORT="${PORT:-7811}"
+LABEL="dev.ion.core"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+DOMAIN="gui/$(id -u)"
+
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
+api() { curl -sf --max-time 2 -H "Authorization: Bearer $(cat "$ION_HOME/token" 2>/dev/null)" "http://127.0.0.1:$PORT$1"; }
+health() { curl -sf --max-time 2 "http://127.0.0.1:$PORT/health"; }
+
+# Refuse to cut off running work, unless --now.
+check_idle() {
+  [ "$NOW" = 1 ] && return
+  local s
+  s="$(api /status || true)"
+  [ -z "$s" ] && return
+  if ! echo "$s" | grep -q '"runningTasks":0,"pendingDecisions":0,"conversation":false'; then
+    die "Ion is busy: $s. Try again when it's idle, or pass --now (running tasks are marked failed)."
+  fi
+}
+
+write_plist() {
+  local node
+  node="$(command -v node)" || die "node not found on PATH"
+  mkdir -p "$(dirname "$PLIST")" "$ION_HOME"
+  # PATH is today's shell PATH, so workers find node, git, claude and the rest under launchd.
+  cat > "$PLIST.new" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$node</string><string>--import</string><string>tsx</string><string>scripts/dev.ts</string></array>
+  <key>WorkingDirectory</key><string>$CORE</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$ION_HOME/core.out</string>
+  <key>StandardErrorPath</key><string>$ION_HOME/core.out</string>
+</dict>
+</plist>
+EOF
+  if cmp -s "$PLIST.new" "$PLIST"; then rm "$PLIST.new"; return 1; fi
+  mv "$PLIST.new" "$PLIST"
+}
+
+# An ion-core started by hand (npm start / npm run dev in a terminal) would hold the port.
+stop_stray_core() {
+  local pid pgid
+  for pid in $(lsof -t -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null); do
+    pgid="$(ps -o pgid= -p "$pid" | tr -d ' ')"
+    if launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -q "pid = "; then
+      # Ours: launchd will handle it.
+      continue
+    fi
+    [ "$pgid" = "$(ps -o pgid= -p $$ | tr -d ' ')" ] && continue
+    say "Stopping an ion-core started outside ./ion (pid $pid)"
+    kill -TERM -- "-$pgid" 2>/dev/null || kill "$pid"
+  done
+  for _ in $(seq 20); do lsof -t -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || return 0; sleep 0.25; done
+}
+
+restart_core() {
+  say "ion-core: dependencies and typecheck"
+  if [ ! -d "$CORE/node_modules" ] || [ "$CORE/package-lock.json" -nt "$CORE/node_modules/.package-lock.json" ]; then
+    (cd "$CORE" && npm install --no-audit --no-fund)
+  fi
+  (cd "$CORE" && npx tsc --noEmit) || die "ion-core doesn't typecheck; nothing was restarted."
+
+  say "ion-core: restarting"
+  local changed=0
+  write_plist && changed=1
+  if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+    if [ "$changed" = 1 ]; then
+      launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+      stop_stray_core
+      launchctl bootstrap "$DOMAIN" "$PLIST"
+    else
+      launchctl kickstart -k "$DOMAIN/$LABEL"
+    fi
+  else
+    stop_stray_core
+    launchctl bootstrap "$DOMAIN" "$PLIST"
+  fi
+  for _ in $(seq 60); do health >/dev/null && return 0; sleep 0.5; done
+  die "ion-core didn't come up in 30 s. See: tail -50 $ION_HOME/core.out"
+}
+
+status() {
+  local h
+  if h="$(health)"; then
+    echo "ion-core: up on 127.0.0.1:$PORT $(launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 && echo '(launchd)' || echo '(started by hand)')"
+    echo "$h" | grep -q '"ear":true' && echo "ion-ear: connected" || echo "ion-ear: not connected"
+    echo "activity: $(api /status || echo unknown)"
+  else
+    echo "ion-core: down"
+    pgrep -x IonEar >/dev/null && echo "ion-ear: running, waiting for ion-core" || echo "ion-ear: not running"
+  fi
+}
+
+CMD="${1:-restart}"; shift || true
+NOW=0; WHAT=all
+for a in "$@"; do
+  case "$a" in
+    --now) NOW=1 ;;
+    core|ear) WHAT="$a" ;;
+    *) die "unknown option $a (see the top of $0)" ;;
+  esac
+done
+
+case "$CMD" in
+  restart|up)
+    check_idle
+    # Build the ear first: it's the slow part, and the running Ion stays up meanwhile.
+    [ "$WHAT" = core ] || { say "ion-ear: building"; "$EAR/scripts/bundle.sh"; }
+    [ "$WHAT" = ear ] || restart_core
+    if [ "$WHAT" != core ]; then
+      say "ion-ear: restarting"
+      pkill -x IonEar 2>/dev/null && sleep 1 || true
+      open "$APP"
+      for _ in $(seq 30); do health | grep -q '"ear":true' && break; sleep 0.5; done
+    fi
+    status
+    ;;
+  stop)
+    check_idle
+    pkill -x IonEar 2>/dev/null || true
+    launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+    stop_stray_core
+    say "Stopped. ./ion starts it again (and ion-core no longer starts at login until you do)."
+    ;;
+  status) status ;;
+  logs) touch "$ION_HOME/core.out" "$ION_HOME/ear.log"; tail -n 30 -F "$ION_HOME/core.out" "$ION_HOME/ear.log" ;;
+  *) die "unknown command $CMD: use restart, stop, status or logs" ;;
+esac
