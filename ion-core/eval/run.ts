@@ -2,7 +2,7 @@
  * Replays recorded conversations against the current instructions and tools, then checks
  * both the recording and the replay against the rules in rules.ts plus an LLM judge.
  *
- *   npm run eval                      # every case in eval/cases
+ *   npm run eval                      # every case in ~/.ion/eval-cases (ION_EVAL_CASES)
  *   npm run eval -- first-run         # one case
  *   npm run eval -- --no-judge        # rules only, no Claude call
  *   npm run eval -- --turns 20        # only the first 20 turns of each case
@@ -36,7 +36,8 @@ const { values, positionals } = parseArgs({
   options: { "no-judge": { type: "boolean" }, turns: { type: "string" } },
 });
 
-const casesDir = join(dirname(fileURLToPath(import.meta.url)), "cases");
+// Cases are transcripts of real conversations, so they live on this Mac only, never in the repo.
+const casesDir = process.env.ION_EVAL_CASES ?? join(realHome, "eval-cases");
 const caseFiles = readdirSync(casesDir).filter((f) => f.endsWith(".json") && (!positionals.length || positionals.includes(f.replace(/\.json$/, ""))));
 if (!caseFiles.length) {
   console.error(`No cases found in ${casesDir}. Create one with npm run eval:extract.`);

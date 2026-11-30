@@ -1,2 +1,4 @@
 node_modules
 .env
+# Eval cases are transcripts of real conversations: keep them in ~/.ion/eval-cases, never here.
+eval/cases/

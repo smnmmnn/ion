@@ -4,9 +4,11 @@
  *   npm run eval:extract -- ~/.ion/sessions/<id>.jsonl
  *   npm run eval:extract -- ~/.ion/core.log.jsonl --from 2026-11-27T13:31 --to 2026-11-27T13:52 --name first-run
  *
- * Writes eval/cases/<name>.json.
+ * Writes ~/.ion/eval-cases/<name>.json (or ION_EVAL_CASES). Cases are real conversations,
+ * so they stay on this Mac and out of the repo.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -75,7 +77,8 @@ const evalCase: EvalCase = {
   recordedPromptVersion: String(meta?.promptVersion ?? "legacy"),
   turns,
 };
-const out = join(dirname(fileURLToPath(import.meta.url)), "cases", `${name}.json`);
+const casesDir = process.env.ION_EVAL_CASES ?? join(process.env.ION_HOME ?? join(homedir(), ".ion"), "eval-cases");
+const out = join(casesDir, `${name}.json`);
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(evalCase, null, 2) + "\n");
 console.log(`Wrote ${out}: ${turns.length} turns (${turns.filter((t) => t.input.kind === "user").length} from the user).`);

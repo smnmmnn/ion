@@ -95,6 +95,7 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 | `ION_PORT` | `7811` | Port ion-core listens on (localhost only) |
 | `ION_HOME` | `~/.ion` | Where tasks, memory, settings and logs live |
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
+| `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
 | `ION_RELOAD_DEBOUNCE_MS`, `ION_RELOAD_BUSY_POLL_MS`, `ION_RELOAD_TYPECHECK` | see auto-restart | `npm run dev` only |
 
 **ion-ear** reads `~/.ion/ear.json`. All keys are optional:
@@ -151,7 +152,7 @@ Past conversations become test cases that are replayed against the current instr
 ```bash
 cd ion-core
 npm run eval:extract -- ~/.ion/sessions/<id>.jsonl --name some-name     # or core.log.jsonl with --from/--to
-npm run eval                                                           # replay every case in eval/cases and grade it
+npm run eval                                                           # replay every case in ~/.ion/eval-cases and grade it
 npm run eval -- first-run --no-judge                                   # one case, rules only
 ```
 
@@ -166,7 +167,7 @@ npm run eval -- first-run --no-judge                                   # one cas
 
 A Claude judge, running on your Claude Code login, also checks for wrong claims about what Ion can do, needless confirmations, the wrong language and unclear approval questions. Results go to `~/.ion/evals/`.
 
-The replay is text only, and tools return what they returned in the recording. It tests what Ion says and which tools it calls, not how it sounds or its timing. On the first live session (`eval/cases/first-run.json`), the problem count dropped from 111 in the recording to 11 in the replay.
+The replay is text only, and tools return what they returned in the recording. It tests what Ion says and which tools it calls, not how it sounds or its timing. Cases are transcripts of your real conversations, so they live in `~/.ion/eval-cases` on your Mac (or `ION_EVAL_CASES`) and never in the repo. On the first live session (case `first-run`), the problem count dropped from 111 in the recording to 11 in the replay.
 
 ## Status
 
