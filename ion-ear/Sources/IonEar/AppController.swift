@@ -40,6 +40,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var afterReply = AfterReply.none
     private var afterReplyArmed = false // set once that reply's response.done has arrived
 
+    // Head gestures: armed only once a decision has been asked out loud, and held briefly so
+    // that speaking right after a detected gesture overrides it.
+    private var armGesturesAfterSpeech = false
+    private var heldGesture: (gesture: HeadGestures.Gesture, timer: Timer)?
+
     // Timing for the session log
     private var speechStoppedAt: Date?
     private var announcedAt: Date?
@@ -84,10 +89,23 @@ final class AppController: NSObject, NSApplicationDelegate {
         wake.onWake = { [weak self] in self?.openGate(reason: "wake") }
         stem.onPress = { [weak self] in self?.stemPressed() }
         gestures.onGesture = { [weak self] gesture in
-            Earcon.attention.play()
-            self?.core.send(["type": "gesture", "gesture": gesture.rawValue])
+            guard let self else { return }
+            // Wait a moment: if the user starts talking, their words answer instead of the movement.
+            self.heldGesture?.timer.invalidate()
+            let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+                guard let self, let held = self.heldGesture else { return }
+                self.heldGesture = nil
+                Earcon.attention.play()
+                self.core.send(["type": "gesture", "gesture": held.gesture.rawValue])
+            }
+            self.heldGesture = (gesture, timer)
         }
         player.onIdle = { [weak self] in
+            if self?.armGesturesAfterSpeech == true {
+                // The decision has been asked out loud; only now does a nod or shake mean an answer.
+                self?.armGesturesAfterSpeech = false
+                self?.gestures.arm(seconds: 25)
+            }
             self?.reportVoiceState()
             self?.runAfterReplyIfDone()
             self?.scheduleClose()
@@ -108,6 +126,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         realtime.onSpeechStarted = { [weak self] in
             guard let self else { return }
             self.userSpeaking = true
+            // Speaking is the clearer answer: drop a gesture that hasn't been sent yet, and stop watching.
+            if let held = self.heldGesture {
+                held.timer.invalidate()
+                self.heldGesture = nil
+                Log.info("gesture: \(held.gesture.rawValue) dropped, the user started speaking")
+                self.core.event("gesture_dropped", ["gesture": held.gesture.rawValue])
+            }
+            self.gestures.disarm()
             self.speechStoppedAt = nil
             if self.player.isPlaying {
                 // Barge-in: the server cancels its response; we stop the audio we already have.
@@ -158,7 +184,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         core.onConnectionChange = { [weak self] connected in
             guard let self else { return }
             if connected {
-                self.core.send(["type": "hello", "version": "0.2.0", "listenMode": Config.listenMode.rawValue])
+                self.refreshVoiceSessionAfterCoreRestart()
+                self.core.send(["type": "hello", "version": "0.2.1", "listenMode": Config.listenMode.rawValue])
                 self.core.send(["type": "headset", "connected": self.headset != nil && !self.paused, "name": self.headset?.name ?? ""])
                 self.lastVoiceState = ""
                 self.reportVoiceState()
@@ -339,6 +366,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         workingTimer = nil
     }
 
+    /// After ion-core restarts (new code), the open OpenAI session still has the old instructions
+    /// and tools. Start a fresh one: right away if nobody is talking, otherwise after this reply.
+    private func refreshVoiceSessionAfterCoreRestart() {
+        guard realtime.state != .closed else { return }
+        if !player.isPlaying && pendingCalls.isEmpty && !userSpeaking {
+            Log.info("realtime: ion-core reconnected, starting a fresh session")
+            realtime.close()
+            if gateOpen { ensureRealtime() }
+        } else {
+            afterReply = .resetSession
+            afterReplyArmed = true
+        }
+    }
+
     private func startRecording(sessionId: String) {
         stopRecording()
         guard Config.recordAudio else { return }
@@ -395,7 +436,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             announcedAt = Date()
             speechStoppedAt = nil
             realtime.inject(text)
-            if msg["decisionId"] is String { gestures.arm(seconds: 30) }
+            if msg["decisionId"] is String { armGesturesAfterSpeech = true }
         case "decision_closed":
             // Answered some other way; a head movement now would only be a false positive.
             gestures.disarm()

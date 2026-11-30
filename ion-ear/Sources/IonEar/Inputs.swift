@@ -246,7 +246,7 @@ final class HeadGestures {
     private let manager = CMHeadphoneMotionManager()
     private var armedUntil = Date.distantPast
     private var samples: [(t: TimeInterval, pitch: Double, yaw: Double)] = []
-    private let threshold = 1.3 // rad/s
+    private let threshold = 1.8 // rad/s; 1.3 fired on ordinary head turns while walking
 
     func arm(seconds: TimeInterval) {
         armedUntil = Date().addingTimeInterval(seconds)
@@ -267,16 +267,30 @@ final class HeadGestures {
         guard Date() < armedUntil else { return disarm() }
         let t = motion.timestamp
         samples.append((t, motion.rotationRate.x, motion.rotationRate.z))
-        samples.removeAll { t - $0.t > 1.2 }
+        samples.removeAll { t - $0.t > 1.6 } // room for a back-and-forth shake
         let pitch = samples.map(\.pitch), yaw = samples.map(\.yaw)
-        if swings(pitch) && energy(pitch) > energy(yaw) * 1.5 {
+        // A nod is down-up (two swings); a shake must go back and forth at least twice (three
+        // swings), because one sideways turn is just looking around.
+        if alternations(pitch) >= 2 && energy(pitch) > energy(yaw) * 2 {
             fire(.nod)
-        } else if swings(yaw) && energy(yaw) > energy(pitch) * 1.5 {
+        } else if alternations(yaw) >= 3 && energy(yaw) > energy(pitch) * 2 {
             fire(.shake)
         }
     }
 
-    private func swings(_ v: [Double]) -> Bool { (v.max() ?? 0) > threshold && (v.min() ?? 0) < -threshold }
+    /// How many times the movement crosses the threshold in alternating directions.
+    private func alternations(_ v: [Double]) -> Int {
+        var count = 0
+        var last = 0
+        for x in v {
+            let dir = x > threshold ? 1 : x < -threshold ? -1 : 0
+            if dir != 0 && dir != last {
+                count += 1
+                last = dir
+            }
+        }
+        return count
+    }
     private func energy(_ v: [Double]) -> Double { v.reduce(0) { $0 + $1 * $1 } }
 
     private func fire(_ gesture: Gesture) {
