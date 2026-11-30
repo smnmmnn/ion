@@ -15,6 +15,8 @@ const NO_CLOCK = /\b(can['’]?t|cannot|don['’]?t have|unable to)\b.{0,40}\b(t
 const QUESTION = /^(?:(?:just|so|okay|ok|and|can you|could you|please)[, ]+)*(what|who|when|where|which|is|are|do|does|did|any|anything|how many|how much|give me|tell me|read|check)\b|\?\s*$/i;
 const CHANGE_VERBS = /\b(fix|change|edit|update|send|write|reply|draft|build|create|set up|install|delete|remove|commit|push|book|schedule|move|rename|refactor|implement|add)\b/i;
 const ASKS_HOW = /\bhow (do|does|did|are|can) (you|it|this|that)\b|\bworkers?\b|\bterminal\b|\bbehind the scenes\b|\bwhere do you get\b/i;
+const LOCAL_GIT = /\b(stash|commit|set (them|it|those|the changes) aside)\b/i;
+const ASKS_BACK = /\b(should i|do you want|want me to|shall i|are you sure|okay to|ok to)\b|\?\s*$/i;
 
 export const RULES: Record<string, string> = {
   filler_opener: "Reply opens with filler (\"Let me think…\", \"Got it, I'll…\")",
@@ -29,6 +31,7 @@ export const RULES: Record<string, string> = {
   false_memory_promise: "Promises to remember something without calling remember",
   time_unknown: "Says it can't tell the time or date",
   false_feedback_promise: "Promises to improve or do better without calling give_feedback",
+  local_work_confirmed: "Asks the user to confirm a stash or commit instead of just doing it",
   spoken_id: "Says an internal id out loud (t12, task 3, d2, f4) instead of naming the task",
 };
 
@@ -65,6 +68,9 @@ export function checkTurns(turns: Turn[]): Issue[] {
     const noClock = says.find((s) => s.type === "say" && NO_CLOCK.test(s.text));
     if (noClock && noClock.type === "say") add("time_unknown", noClock.text.slice(0, 80));
     else if (turn.input.kind === "user" && TIME_QUESTION.test(turn.input.text) && !tools.some((t) => t.type === "tool" && t.name === "current_time")) add("time_unknown", `answered "${turn.input.text.slice(0, 40)}" without checking the time`);
+    if (turn.input.kind === "user" && LOCAL_GIT.test(turn.input.text) && !tools.length && says.some((s) => s.type === "say" && ASKS_BACK.test(s.text))) {
+      add("local_work_confirmed", turn.input.text.slice(0, 80));
+    }
     if (says.length > 1) add("double_reply", says.map((s) => s.text.slice(0, 40)).join(" | "));
 
     const answerIdx = turn.output.findIndex((o) => o.type === "tool" && o.name === "answer_decision");
