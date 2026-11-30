@@ -120,6 +120,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         AVCaptureDevice.requestAccess(for: .audio) { granted in
             Log.info("permission: microphone \(granted ? "granted" : "denied")")
         }
+        // Not asked for here (that would pop System Settings on every launch); the first dictation asks.
+        Log.info("permission: paste into other apps (Device Control / Accessibility) \(AXIsProcessTrusted() ? "granted" : "not granted")")
         // Also used in press mode: on-device recognition tells when a dictation has ended.
         SFSpeechRecognizer.requestAuthorization { status in
             Log.info("permission: speech recognition \(status.rawValue == 3 ? "granted" : "status \(status.rawValue)")")

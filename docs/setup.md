@@ -33,7 +33,7 @@ open build/Ion.app          # a waveform icon appears in the menu bar
 
 On first launch, macOS asks for microphone and speech recognition access. It asks for motion access the first time Ion waits for a nod, and for Accessibility the first time you dictate.
 
-The app is signed ad hoc, so macOS may ask for these permissions again after each rebuild. Set `ION_SIGN_IDENTITY` to a real signing identity to avoid that.
+macOS ties these permissions to the app's signature. Run `ion-ear/scripts/make-signing-cert.sh` once before the first build: it adds a self-signed "Ion Local Signing" certificate to your login keychain, and `bundle.sh` signs with it, so the permissions survive rebuilds. Without it the app is signed ad hoc, and macOS forgets the permissions, Accessibility included, after each rebuild. `ION_SIGN_IDENTITY` picks another signing identity.
 
 ## 4. Talk
 

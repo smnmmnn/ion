@@ -36,7 +36,7 @@ In testing, text appeared 1.3–2.2 s after you stopped speaking. gpt-4o-transcr
 
 Ion puts the text on the clipboard, presses ⌘V, then puts your clipboard back. It marks the text as temporary, so clipboard managers skip it.
 
-Pasting needs Accessibility permission for Ion (System Settings → Privacy & Security → Accessibility). macOS asks on the first dictation. Until you allow it, the text stays on the clipboard for you to paste. The menu also has **Copy last dictation**.
+Pasting needs Accessibility permission for Ion (System Settings → Privacy & Security → Accessibility, called Device Control and Data Access on newer macOS). If the switch is on but Ion still only copies, the permission belongs to an older build: remove Ion there with −, then allow it again. `ear.log` says at startup whether pasting is allowed. The signing certificate from [setup](setup.md) stops this from happening after rebuilds. macOS asks on the first dictation. Until you allow it, the text stays on the clipboard for you to paste. The menu also has **Copy last dictation**.
 
 ## Privacy
 

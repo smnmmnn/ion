@@ -17,7 +17,7 @@ Ion is in Phase 0: it works on one Mac, with you nearby.
 ## Known limits
 
 - Bluetooth range, and the laptop must stay awake.
-- With the ad hoc signature, macOS may ask for permissions again after each rebuild. Set `ION_SIGN_IDENTITY` to fix that.
+- Without the local signing certificate (`ion-ear/scripts/make-signing-cert.sh`), the app is signed ad hoc and macOS forgets its permissions after each rebuild.
 - Taking over "now playing" for stem presses can clash with music apps.
 - The wake phrase uses Apple's general speech recognizer, biased toward "Ion", so it can still miss. It's only tested on synthetic voices so far. Tune `wakePhrases` from what `ear.log` shows it heard.
 
