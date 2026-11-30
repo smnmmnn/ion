@@ -93,6 +93,12 @@ final class WakeWordDetector {
             Log.info("wake: heard \"\(text)\"")
             return fire()
         }
+        // SpeechAnalyzer often hears "Hey Ion, what's…" as "Hey I am what's…". Accept that, but only at
+        // the start of an utterance, so "…and then hey, I am…" mid-sentence doesn't wake Ion.
+        if startsUtteranceWithHeyIon(words) {
+            Log.info("wake: heard \"\(text)\" at the start of an utterance")
+            return fire()
+        }
         if endsAtPausePhrase(text) {
             // "Hey I" counts only if no more words arrive in the next moment.
             let current = session
@@ -133,6 +139,22 @@ final class WakeWordDetector {
     private func gapBefore(_ i: Int, in words: [HeardWord]) -> Double? {
         guard i > 0, words[i].start >= 0, words[i - 1].start >= 0, words.contains(where: { $0.start > 0 }) else { return nil }
         return words[i].start - (words[i - 1].start + words[i - 1].duration)
+    }
+
+    /// A greeting and a mishearing of "Ion" at the start of an utterance (first word heard, or after
+    /// 0.8 s of quiet): "hey I am", "hi eye", "okay Ian"… Plain "hey I" followed by anything else
+    /// ("hey, I think…") doesn't count; "hey I" alone is left to the pause rule.
+    private func startsUtteranceWithHeyIon(_ words: [HeardWord]) -> Bool {
+        let greetings: Set<String> = ["hey", "hi", "okay"]
+        let names: Set<String> = ["eye", "ion", "ian", "eon", "aion"]
+        let w = words.map { normalized($0.text) }
+        for i in 0..<max(0, w.count - 1) where greetings.contains(w[i]) {
+            let next = w[i + 1]
+            guard names.contains(next) || (next == "i" && i + 2 < w.count && w[i + 2] == "am") else { continue }
+            if i == 0 { return true }
+            if let gap = gapBefore(i, in: words), gap >= 0.8 { return true }
+        }
+        return false
     }
 
     /// "Dictate …" at the start of an utterance (first word heard, or after 0.8 s of quiet).

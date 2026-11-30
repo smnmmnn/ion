@@ -33,6 +33,7 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
 
 - `wakePhrases`: what wakes Ion, comma-separated. Misheard versions like "hey ian" are on purpose.
 - `wakePhrasesAtPause`: phrases the recognizer often stops at, like "Hey I" for "Hey Ion". They wake Ion if you pause after them.
+- The recognizer often hears "Hey Ion" as "Hey I am". That wakes Ion too, but only when you start speaking with it (first words, or after a short silence), so "hey, I am…" mid-sentence doesn't.
 - `wakeLocale`: the language of the wake recognizer.
 - Recognition is Apple's SpeechAnalyzer, on device, biased toward "Ion" with hint words and a small custom language model. The model is built once into `~/.ion/wake-model`. The speech model downloads on first use; until it's ready, use the stem or the talk shortcut. The same recognizer shows your words while you dictate.
 - On 24 synthetic clips in three macOS voices, it woke on 11 of 12 wake phrases, started 3 of 3 dictations, and ignored all 9 near misses. On a later set of 10 (one voice), it got all 10 right.
