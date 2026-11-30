@@ -1,0 +1,67 @@
+name: README review
+
+# After code changes land on main, Claude checks whether README.md still describes Ion
+# correctly and, if something user-facing changed, opens a pull request with the edits.
+# It never pushes to main. Needs the CLAUDE_CODE_OAUTH_TOKEN secret (`claude setup-token`)
+# and the Claude GitHub app; without the secret the job does nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ion-core/src/**"
+      - "ion-core/scripts/**"
+      - "ion-core/package.json"
+      - "ion-ear/Sources/**"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: readme-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    env:
+      HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - name: Skip without a token
+        if: env.HAS_TOKEN != 'true'
+        run: echo "CLAUDE_CODE_OAUTH_TOKEN isn't set; skipping the README review."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          fetch-depth: 0
+
+      - uses: anthropics/claude-code-action@v1
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            You maintain README.md for this repository (Ion, a voice-first layer for AI agents).
+            Code was just pushed to main. The pushed range is ${{ github.event.before }}..${{ github.sha }}
+            (if the first SHA is all zeros or missing, use the last 10 commits instead).
+
+            1. Look at what changed: `git log --oneline` and `git diff --stat` for that range, then read the diffs that matter.
+            2. Read README.md.
+            3. Decide whether a reader would now be misled or miss something important: a new or removed capability,
+               voice tool, setting, script, setup step, or a change in behaviour or safety rules. Internal refactors,
+               tests and small fixes don't count.
+            4. If nothing user-facing is missing or wrong, change nothing and stop.
+            5. Otherwise edit README.md only, with the smallest accurate change, in its existing plain style.
+               Then: `git checkout -b readme/update-${{ github.sha }}`, `git add README.md`,
+               commit with the message "Update README for recent changes", `git push origin readme/update-${{ github.sha }}`,
+               and open a pull request against main with `gh pr create` whose body lists what changed and why.
+            Never push to main and never edit any file other than README.md.
+          claude_args: |
+            --max-turns 30
+            --permission-mode default
+            --allowedTools "Read,Edit,Glob,Grep,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git checkout -b readme/*),Bash(git add README.md),Bash(git commit:*),Bash(git push origin readme/*),Bash(gh pr create:*)"

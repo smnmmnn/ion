@@ -18,7 +18,9 @@ AirPods ──► ion-ear (Swift menu-bar app)
 - **ion-ear** handles everything to do with sound. It watches CoreAudio for a Bluetooth device named "AirPods", then makes it the default input and output. It listens for the wake phrase with on-device speech recognition, and keeps the last 2.5 s of audio so the words right after "hey Ion" aren't lost. It runs a conversation window that closes after 10 s of quiet. It streams audio to the realtime model and plays the replies, and you can interrupt mid-sentence. Stem presses and head nods are handled here too.
 - **ion-core** holds the OpenAI key and gives ion-ear a 10-minute token for each realtime session. It runs the voice model's tools:
   - **quick answers:** `lookup` answers a question in the same turn: one read-only Claude call (Haiku by default, `ION_LOOKUP_MODEL`) using your Claude Code connectors, such as Gmail and meeting notes, plus files and the web. In testing it took 8–11 s and cost about $0.005, against 30 s and $0.51 through a task. A soft tick plays while it runs.
-  - **tasks:** `dispatch_task`, `list_tasks`, `get_task`, `message_task`, `cancel_task`, `answer_decision`, `whats_new`, `list_projects`
+  - **time:** `current_time` gives the local date, time and time zone (the Mac's, or `ION_TIMEZONE`). Each conversation also starts with today's date in the instructions.
+  - **memory:** `remember` saves a lasting fact (names and spellings, people, preferences, corrections) to `~/.ion/memory.md`, a plain list you can edit. Every conversation starts with it, plus a recap of recently finished tasks.
+  - **tasks:** `dispatch_task`, `list_tasks`, `get_task`, `message_task`, `cancel_task`, `answer_decision`, `whats_new`, `list_projects`. Tasks can also **browse in your own Chrome** (Claude in Chrome), signed in as you, for sites without an API such as LinkedIn: reading pages, messages and notifications runs without asking; anything that acts as you there (sending, posting, connecting, liking, commenting, buying) always asks first, even in autonomous mode, and workers never sign in. `ION_WORKER_CHROME=0` turns it off.
   - **settings:** `set_autonomy` and `set_voice`, which switches the voice straight away in a fresh session
   - **the Mac:** `open_on_mac` (websites and apps), plus `list_shortcuts` and `run_shortcut` (Apple Shortcuts, which can call, message or control the home; Ion asks you first)
   - `end_conversation`, called when you say goodbye
@@ -38,7 +40,7 @@ AirPods ──► ion-ear (Swift menu-bar app)
 - **Permission policy** (`ion-core/src/policy.ts`): reading, edits inside the task's project and local build or test commands run without asking. These become a spoken decision first: `git push`, `rm -rf`, publishing, deploying, edits outside the project, and connector actions like send, create or delete. You answer by voice, or by nodding or shaking your head. Each decision is answered once: a repeat (a double nod, or the voice model echoing a nod) is ignored. Shell commands are split with quotes respected, so `grep 'a|b' file | tail`, loops and subshells made only of read-only commands run without asking. Writing flags such as `find -delete` or `sed -i` still ask. Run `npm test` in `ion-core` to check the policy and decision handling.
 - **Connectors** (`ion-core/src/services.ts`): Ion reaches outside services such as Gmail, Notion or Slack only through Claude connectors. Ion has no connectors of its own: no bot tokens, no custom MCP servers, no scripts that call a service's API. You add a connector at claude.ai under Settings → Connectors. ion-core reads them with `claude mcp list` every 30 minutes and tells the voice model which ones are signed in. Sign-in and the scopes it grants belong to Claude's connector framework. On top of that, Ion's permission policy decides per tool call: lookups only get the read tools, and a task asks you first before a connector action that sends, posts, schedules or changes something. If you ask Ion to add one ("can you add a Slack connector?"), it tells you where to add it and doesn't start a task. The eval rule `connector_dispatched` flags a task started for this.
 
-- **Improvement loop** (`ion-core/src/feedback.ts`, spec in `docs/feedback-loop.md`): tell Ion what to do better, a skill it should have, or what bugged you. `give_feedback` stores and ranks it (score = 2×impact + frequency + urgency − effort), preferences go straight to memory, and "build it" starts a worker on its own branch in `~/.ion/worktrees`. ion-core runs the tests on the branch itself, tells you when it's ready, and merges into `main` only after you say "merge it" and confirm. Never pushes. Protected files (`policy.ts`, `feedback.ts`, `workers.ts`) always ask first. `set_improve_mode`: `off`, `ask` (default) or `auto_small` (small, safe fixes build straight away). `npm run feedback` shows the list on screen.
+- **Improvement loop** (`ion-core/src/feedback.ts`, spec in `docs/feedback-loop.md`): tell Ion what to do better, a skill it should have, or what bugged you. `give_feedback` stores and ranks it, `feedback_status` lists what's open, and `act_on_feedback` builds, merges, parks, discards or re-rates an item. It (score = 2×impact + frequency + urgency − effort), preferences go straight to memory, and "build it" starts a worker on its own branch in `~/.ion/worktrees`. ion-core runs the tests on the branch itself, tells you when it's ready, and merges into `main` only after you say "merge it" and confirm. Never pushes. Protected files (`policy.ts`, `feedback.ts`, `workers.ts`) always ask first. `set_improve_mode`: `off`, `ask` (default) or `auto_small` (small, safe fixes build straight away). `npm run feedback` shows the list on screen.
 
 ## Run it
 
@@ -84,6 +86,16 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 | `ION_PROJECTS_ROOT` | `~/Dev` | Where "in the X project" is looked up |
 | `ION_DEFAULT_CWD` | `~` | Working folder for tasks without a project |
 | `ION_WORKER_MODEL` | your Claude Code default | Model for workers |
+| `ION_WORKER_CHROME` | on | `0` stops tasks from using your Chrome |
+| `ION_LOOKUP_MODEL` | `claude-haiku-5-5` | Model for quick lookups |
+| `ION_LOOKUP_TIMEOUT_MS` | `25000` | When a lookup gives up |
+| `ION_LULL_MS` | `4000` | Quiet time before a "soon" update is spoken |
+| `ION_TIMEZONE` | the Mac's | Time zone for `current_time` |
+| `ION_IMPROVE_BUDGET_USD` | `3` | Spending cap per improvement build |
+| `ION_PORT` | `7811` | Port ion-core listens on (localhost only) |
+| `ION_HOME` | `~/.ion` | Where tasks, memory, settings and logs live |
+| `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
+| `ION_RELOAD_DEBOUNCE_MS`, `ION_RELOAD_BUSY_POLL_MS`, `ION_RELOAD_TYPECHECK` | see auto-restart | `npm run dev` only |
 
 **ion-ear** reads `~/.ion/ear.json`. All keys are optional:
 
@@ -93,9 +105,19 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
   "wakePhrases": "hey ion,hi ion,okay ion,hey ian,hey eon",
   "windowSeconds": 10,
   "headsetMatch": "AirPods",
-  "takeOverDefaults": true
+  "takeOverDefaults": true,
+  "wakePhrasesAtPause": "hey i,hi i,hey eye",
+  "wakeLocale": "en-US",
+  "coreURL": "http://127.0.0.1:7811",
+  "recordAudio": false,
+  "logWakeTranscripts": false
 }
 ```
+
+- `wakePhrasesAtPause`: phrases the recognizer often stops at ("Hey I" for "Hey Ion"). They wake Ion if you pause after them, or if they start an utterance.
+- `wakeLocale`: language of the on-device wake-phrase recognizer.
+- `coreURL`: where ion-core runs.
+- `logWakeTranscripts`: writes the last few words the wake recognizer hears to `~/.ion/ear.log`, for tuning. Off by default because it logs what people near you say.
 
 `"listenMode": "press"` keeps the mic closed until you press the stem. The AirPods then stay in their high-quality, low-drain mode until you start talking. With `"wake"` the mic is always open, so the AirPods are effectively on a call the whole time they're in.
 
@@ -109,6 +131,18 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 - `~/.ion/ear.log`: the ear's own log.
 - `GET /tasks` (with the token) returns the task list as JSON.
 - `GET /status` (with the token) returns `{ runningTasks, pendingDecisions, conversation }`. `npm run dev` uses it to decide when a restart is safe.
+
+## Development
+
+```bash
+cd ion-core
+npm run typecheck           # tsc --noEmit
+npm test                    # unit tests, including that this README is up to date
+```
+
+**Keeping this README current:**
+- `ion-core/test/readme.test.ts` fails when a voice tool, a setting, an npm script or an ion-ear setting isn't mentioned here. It runs with `npm test`, locally and on GitHub (`.github/workflows/ci.yml` runs the typecheck and tests on every push and pull request).
+- `.github/workflows/readme.yml` asks Claude to review the README after pushes to `main` that change code, and opens a pull request if something user-facing changed (new capabilities, setup, behaviour). It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (create it with `claude setup-token`) and the Claude GitHub app; without the secret it skips. It never pushes to `main` itself.
 
 ## Evals
 
