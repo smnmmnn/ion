@@ -45,9 +45,6 @@ enum Config {
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     /// Seconds of quiet after the last exchange before the conversation window closes.
     static let windowSeconds = Double(value("windowSeconds", env: "ION_WINDOW_SECONDS") ?? "") ?? 10
-    /// GPT-Live bills for every second a session is open, so it is closed this long after the
-    /// conversation window closes (Realtime sessions stay open while the AirPods are in).
-    static let liveIdleSeconds = Double(value("liveIdleSeconds", env: "ION_LIVE_IDLE_SECONDS") ?? "") ?? 60
     /// Words that start a dictation when said first after a pause ("Dictate. Hi John, …"). Needs the
     /// wake recognizer, so it works in wake mode; "hey Ion, dictate" works in both modes. "" turns it off.
     static let dictateWords: [String] = (value("dictateWords", env: "ION_DICTATE_WORDS") ?? "dictate")

@@ -1,9 +1,7 @@
 import Foundation
 
-/// A voice session from ion-core. backend is "live" (GPT-Live via ion-core's relay) or "realtime";
-/// an ion-core too old to say is Realtime.
+/// A Realtime voice session from ion-core: where to connect, a short-lived token and the first event to send.
 struct VoiceSessionInfo {
-    let backend: String
     let url: URL
     let token: String
     let sessionUpdate: String
@@ -77,7 +75,7 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
         }.resume()
     }
 
-    /// Ask ion-core for a fresh voice session: which backend, where to connect, a token and the first event to send.
+    /// Ask ion-core for a fresh voice session.
     func fetchRealtimeSession(_ completion: @escaping (Result<VoiceSessionInfo, Error>) -> Void) {
         var request = URLRequest(url: Config.coreURL.appendingPathComponent("realtime/session"))
         request.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
@@ -92,7 +90,7 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
                       let update = obj["sessionUpdate"],
                       let updateData = try? JSONSerialization.data(withJSONObject: update),
                       let updateText = String(data: updateData, encoding: .utf8) {
-                result = .success(VoiceSessionInfo(backend: obj["backend"] as? String ?? "realtime", url: url, token: token, sessionUpdate: updateText, sessionId: obj["sessionId"] as? String ?? "unknown"))
+                result = .success(VoiceSessionInfo(url: url, token: token, sessionUpdate: updateText, sessionId: obj["sessionId"] as? String ?? "unknown"))
             } else {
                 let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0

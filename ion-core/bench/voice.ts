@@ -1,12 +1,11 @@
 /**
- * Voice benchmark: Realtime (the app default) vs GPT-Live, both with Ion's real
- * instructions, context and tools. One spoken request per session, streamed at real-time pace
- * as synthetic speech; tools return eval stand-ins, so nothing real runs and nothing is sent.
+ * Voice benchmark: OpenAI Realtime with Ion's real instructions, context and tools.
+ * One spoken request per session, streamed at real-time pace as synthetic speech; tools
+ * return eval stand-ins, so nothing real runs and nothing is sent.
  *
- *   npm run bench:voice -- --backend realtime --case lookup
- *   npm run bench:voice -- --backend live --case lookup --barge chit
- *   npm run bench:voice -- --all --runs 3            # both backends, every case, plus barge-ins
- *   npm run bench:voice -- --all --backend realtime  # every case on one backend
+ *   npm run bench:voice -- --case lookup
+ *   npm run bench:voice -- --case lookup --barge chit
+ *   npm run bench:voice -- --all --runs 3            # every case, plus barge-ins
  *   npm run bench:voice -- --summary <results.jsonl>
  *
  * Audio is generated once with gpt-4o-mini-tts into ~/.ion/bench/audio. Results append to
@@ -24,7 +23,6 @@ const realHome = process.env.ION_HOME ?? join(homedir(), ".ion");
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-bench-"));
 const { config } = await import("../src/config.js");
 const { sessionUpdate } = await import("../src/realtime.js");
-const { liveSessionStart } = await import("../src/live.js");
 const { TaskStore } = await import("../src/store.js");
 const { Attention } = await import("../src/attention.js");
 const { Workers } = await import("../src/workers.js");
@@ -43,13 +41,10 @@ export const CASES: Record<string, { text: string; expect: string[] }> = {
 const PRICE = {
   realtime: { text: 4, cachedText: 0.4, audio: 32, cachedAudio: 0.4, textOut: 24, audioOut: 64 }, // $ per 1M, gpt-realtime-2.1
   transcribePerMin: 0.003, // gpt-4o-mini-transcribe
-  livePerMin: 0.05, // gpt-live-1.1 active, billed per second
-  luna: { input: 0.1, cached: 0.01, output: 0.5 }, // gpt-6-luna, per 1M
 };
 
 const { values } = parseArgs({
   options: {
-    backend: { type: "string" },
     case: { type: "string" },
     barge: { type: "string" },
     all: { type: "boolean" },
@@ -82,7 +77,7 @@ async function ensureAudio() {
 
 type Result = Record<string, any>;
 
-function runOne(backend: "realtime" | "live", key: string, barge?: string): Promise<Result> {
+function runOne(key: string, barge?: string): Promise<Result> {
   return new Promise((resolveRun) => {
     const audio = readFileSync(join(audioDir, `${key}.pcm`));
     const bargeAudio = barge ? readFileSync(join(audioDir, `${barge}.pcm`)) : null;
@@ -96,7 +91,7 @@ function runOne(backend: "realtime" | "live", key: string, barge?: string): Prom
     }
     const t0 = Date.now();
     const now = () => Date.now() - t0;
-    const R: Result = { backend, key, barge: barge ?? null, at: new Date().toISOString(), userTx: "", botTx: "", tools: [], errors: [], usage: [] };
+    const R: Result = { key, barge: barge ?? null, at: new Date().toISOString(), userTx: "", botTx: "", tools: [], errors: [], usage: [] };
     let speechEnd = 0, toolAt: number | null = null, done = false, pendingTool = false;
     let bargeAt: number | null = null, bargePos = 0;
     let playhead = 0, lastVoiced: number | null = null, voiced = 0;
@@ -170,101 +165,50 @@ function runOne(backend: "realtime" | "live", key: string, barge?: string): Prom
 
     const store = new TaskStore();
     const workers = new Workers(store, new Attention());
-    let ws: WebSocket;
-
-    if (backend === "realtime") {
-      ws = new WebSocket(`wss://api.openai.com/v1/realtime?model=${encodeURIComponent(config.realtimeModel)}`, {
-        headers: { Authorization: `Bearer ${config.openaiKey}` },
-      });
-      R.model = config.realtimeModel;
-      ws.on("open", () => ws.send(JSON.stringify(sessionUpdate(store, workers))));
-      ws.on("message", (raw) => {
-        const e = JSON.parse(String(raw));
-        if (e.type === "session.updated" && R.readyMs === undefined) {
-          R.readyMs = now();
-          stream((b) => ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: b.toString("base64") })));
+    const ws = new WebSocket(`wss://api.openai.com/v1/realtime?model=${encodeURIComponent(config.realtimeModel)}`, {
+      headers: { Authorization: `Bearer ${config.openaiKey}` },
+    });
+    R.model = config.realtimeModel;
+    ws.on("open", () => ws.send(JSON.stringify(sessionUpdate(store, workers))));
+    ws.on("message", (raw) => {
+      const e = JSON.parse(String(raw));
+      if (e.type === "session.updated" && R.readyMs === undefined) {
+        R.readyMs = now();
+        stream((b) => ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: b.toString("base64") })));
+      }
+      if (e.type === "input_audio_buffer.speech_started" && bargeAt !== null && R.bargeDetectMs === undefined) {
+        // ion-ear cuts local playback on speech_started, so audio stops here.
+        R.bargeDetectMs = now() - bargeAt;
+        R.bargeStopMs = R.bargeDetectMs;
+        playhead = now();
+        lastVoiced = now();
+      }
+      if (e.type === "response.output_audio.delta") onAudio(e.delta);
+      if (e.type === "conversation.item.input_audio_transcription.completed") R.userTx += e.transcript + " | ";
+      if (e.type === "response.output_audio_transcript.delta") {
+        if (toolAt !== null && R.answerTextMs === undefined) R.answerTextMs = now() - speechEnd;
+      }
+      if (e.type === "response.output_audio_transcript.done") {
+        R.botTx += e.transcript + " | ";
+        noteBotText();
+      }
+      if (e.type === "response.output_item.added" && e.item?.type === "function_call") pendingTool = true;
+      if (e.type === "response.function_call_arguments.done") {
+        const args = safeJson(e.arguments);
+        R.tools.push({ name: e.name, args, atMs: now() - speechEnd, afterBarge: bargeAt !== null });
+        ws.send(JSON.stringify({ type: "conversation.item.create", item: { type: "function_call_output", call_id: e.call_id, output: JSON.stringify(standIn(e.name, args)) } }));
+      }
+      if (e.type === "response.done") {
+        if (e.response?.usage) R.usage.push(e.response.usage);
+        if (e.response?.output?.some((o: any) => o.type === "function_call")) {
+          ws.send(JSON.stringify({ type: "response.create" }));
+          toolAt = now();
+          R.toolOutMs = toolAt - speechEnd;
+          pendingTool = false;
         }
-        if (e.type === "input_audio_buffer.speech_started" && bargeAt !== null && R.bargeDetectMs === undefined) {
-          // ion-ear cuts local playback on speech_started, so audio stops here.
-          R.bargeDetectMs = now() - bargeAt;
-          R.bargeStopMs = R.bargeDetectMs;
-          playhead = now();
-          lastVoiced = now();
-        }
-        if (e.type === "response.output_audio.delta") onAudio(e.delta);
-        if (e.type === "conversation.item.input_audio_transcription.completed") R.userTx += e.transcript + " | ";
-        if (e.type === "response.output_audio_transcript.delta") {
-          if (toolAt !== null && R.answerTextMs === undefined) R.answerTextMs = now() - speechEnd;
-        }
-        if (e.type === "response.output_audio_transcript.done") {
-          R.botTx += e.transcript + " | ";
-          noteBotText();
-        }
-        if (e.type === "response.output_item.added" && e.item?.type === "function_call") pendingTool = true;
-        if (e.type === "response.function_call_arguments.done") {
-          const args = safeJson(e.arguments);
-          R.tools.push({ name: e.name, args, atMs: now() - speechEnd, afterBarge: bargeAt !== null });
-          ws.send(JSON.stringify({ type: "conversation.item.create", item: { type: "function_call_output", call_id: e.call_id, output: JSON.stringify(standIn(e.name, args)) } }));
-        }
-        if (e.type === "response.done") {
-          if (e.response?.usage) R.usage.push(e.response.usage);
-          if (e.response?.output?.some((o: any) => o.type === "function_call")) {
-            ws.send(JSON.stringify({ type: "response.create" }));
-            toolAt = now();
-            R.toolOutMs = toolAt - speechEnd;
-            pendingTool = false;
-          }
-        }
-        if (e.type === "error") R.errors.push(e.error?.message);
-      });
-    } else {
-      ws = new WebSocket(config.liveURL, { headers: { Authorization: `Bearer ${config.openaiKey}` } });
-      R.model = `${config.liveModel}+${config.liveDelegateModel}`;
-      let calls = 0;
-      ws.on("open", () => ws.send(JSON.stringify(liveSessionStart(store, workers))));
-      ws.on("message", (raw) => {
-        const e = JSON.parse(String(raw));
-        const inner = e.type === "response.event" ? e.event : null;
-        if (e.type === "session.started" && R.readyMs === undefined) {
-          R.readyMs = now();
-          stream((b) => ws.send(JSON.stringify({ type: "session.input_audio.append", audio: b.toString("base64") })));
-        }
-        if (e.type === "session.output_audio.delta") onAudio(e.delta ?? e.audio);
-        if (e.type === "session.input_transcript.delta") R.userTx += e.delta;
-        if (e.type === "session.output_transcript.delta") {
-          R.botTx += e.delta;
-          noteBotText();
-          if (toolAt !== null && R.answerTextMs === undefined) R.answerTextMs = now() - speechEnd;
-        }
-        if (e.type === "session.delegation.created") {
-          pendingTool = true;
-          R.delegations = (R.delegations ?? 0) + 1;
-          if (R.delegationMs === undefined) R.delegationMs = now() - speechEnd;
-        }
-        if (inner?.type === "response.output_item.done" && inner.item?.type === "function_call") {
-          const it = inner.item;
-          const args = safeJson(it.arguments);
-          calls++;
-          R.tools.push({ name: it.name, args, atMs: now() - speechEnd, afterBarge: bargeAt !== null });
-          ws.send(JSON.stringify({ type: "response.item.create", item: { type: "function_call_output", call_id: it.call_id, output: JSON.stringify(standIn(it.name, args)) } }));
-        }
-        if (inner?.type === "response.completed") {
-          if (inner.response?.usage) R.usage.push(inner.response.usage);
-          if (calls) {
-            calls = 0;
-            ws.send(JSON.stringify({ type: "response.create" }));
-            toolAt = now();
-            R.toolOutMs = toolAt - speechEnd;
-          } else pendingTool = false;
-        }
-        if (e.type === "session.usage.updated") R.liveSeconds = e.usage?.seconds;
-        if (e.type === "session.closed") {
-          if (e.usage?.seconds) R.liveSeconds = e.usage.seconds;
-          finish(`closed:${e.reason}`);
-        }
-        if (e.type === "error") R.errors.push(e.error?.message ?? JSON.stringify(e));
-      });
-    }
+      }
+      if (e.type === "error") R.errors.push(e.error?.message);
+    });
     ws.on("error", (err) => { R.errors.push(String(err)); finish("ws error"); });
     ws.on("unexpected-response", (_q, res) => {
       let b = "";
@@ -283,24 +227,15 @@ function isCorrect(key: string, called: string[]) {
 }
 
 function cost(R: Result) {
-  if (R.backend === "realtime") {
-    const p = PRICE.realtime;
-    let usd = 0;
-    for (const u of R.usage) {
-      const i = u.input_token_details ?? {}, c = i.cached_tokens_details ?? {}, o = u.output_token_details ?? {};
-      usd += ((i.text_tokens ?? 0) - (c.text_tokens ?? 0)) * p.text + (c.text_tokens ?? 0) * p.cachedText;
-      usd += ((i.audio_tokens ?? 0) - (c.audio_tokens ?? 0)) * p.audio + (c.audio_tokens ?? 0) * p.cachedAudio;
-      usd += (o.text_tokens ?? 0) * p.textOut + (o.audio_tokens ?? 0) * p.audioOut;
-    }
-    return usd / 1e6 + (R.totalMs / 60000) * PRICE.transcribePerMin;
-  }
-  const seconds = R.liveSeconds ?? R.totalMs / 1000;
-  let usd = (seconds / 60) * PRICE.livePerMin;
+  const p = PRICE.realtime;
+  let usd = 0;
   for (const u of R.usage) {
-    const cached = u.input_tokens_details?.cached_tokens ?? 0;
-    usd += (((u.input_tokens ?? 0) - cached) * PRICE.luna.input + cached * PRICE.luna.cached + (u.output_tokens ?? 0) * PRICE.luna.output) / 1e6;
+    const i = u.input_token_details ?? {}, c = i.cached_tokens_details ?? {}, o = u.output_token_details ?? {};
+    usd += ((i.text_tokens ?? 0) - (c.text_tokens ?? 0)) * p.text + (c.text_tokens ?? 0) * p.cachedText;
+    usd += ((i.audio_tokens ?? 0) - (c.audio_tokens ?? 0)) * p.audio + (c.audio_tokens ?? 0) * p.cachedAudio;
+    usd += (o.text_tokens ?? 0) * p.textOut + (o.audio_tokens ?? 0) * p.audioOut;
   }
-  return usd;
+  return usd / 1e6 + (R.totalMs / 60000) * PRICE.transcribePerMin;
 }
 
 // ---------- Summary ----------
@@ -313,11 +248,11 @@ const fmt = (ms?: number) => (ms === undefined ? "–" : `${(ms / 1000).toFixed(
 
 export function summarize(rows: Result[]) {
   const out: string[] = [];
-  for (const backend of ["realtime", "live"]) {
-    const rs = rows.filter((r) => r.backend === backend && !r.barge);
-    const bs = rows.filter((r) => r.backend === backend && r.barge);
-    if (!rs.length && !bs.length) continue;
-    out.push(`\n## ${backend} (${rs[0]?.model ?? bs[0]?.model})`);
+  {
+    // Older result files also hold GPT-Live runs; only Realtime ones are summarised.
+    const rs = rows.filter((r) => (r.backend ?? "realtime") === "realtime" && !r.barge);
+    const bs = rows.filter((r) => (r.backend ?? "realtime") === "realtime" && r.barge);
+    out.push(`\n## realtime (${rs[0]?.model ?? bs[0]?.model})`);
     out.push(`requests: ${rs.length}, failed connections: ${rs.filter((r) => r.errors.some((e: string) => /^\d{3} |ws error/.test(e))).length}`);
     out.push(`right tool: ${rs.filter((r) => r.correct).length}/${rs.length}`);
     for (const key of Object.keys(CASES)) {
@@ -355,24 +290,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await ensureAudio();
   mkdirSync(benchDir, { recursive: true });
   const out = values.out ?? join(benchDir, `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.jsonl`);
-  const jobs: [string, string, string | undefined][] = [];
+  const jobs: [string, string | undefined][] = [];
   if (values.all) {
-    const backends = values.backend ? [values.backend] : ["realtime", "live"];
-    for (let r = 0; r < Number(values.runs); r++)
-      for (const key of Object.keys(CASES)) for (const b of backends) jobs.push([b, key, undefined]);
-    for (let r = 0; r < Number(values.runs); r++) for (const b of backends) jobs.push([b, "lookup", "chit"]);
+    for (let r = 0; r < Number(values.runs); r++) for (const key of Object.keys(CASES)) jobs.push([key, undefined]);
+    for (let r = 0; r < Number(values.runs); r++) jobs.push(["lookup", "chit"]);
   } else {
-    if (!values.case) throw new Error("pass --case (and optionally --backend), or --all");
-    // With no --backend, use the app's backend (ION_VOICE_BACKEND, Realtime by default).
-    jobs.push([values.backend ?? config.voiceBackend, values.case, values.barge]);
+    if (!values.case) throw new Error("pass --case, or --all");
+    jobs.push([values.case, values.barge]);
   }
   let next = 0;
   const worker = async () => {
     while (next < jobs.length) {
-      const [b, k, barge] = jobs[next++];
-      const r = await runOne(b as "realtime" | "live", k, barge);
+      const [k, barge] = jobs[next++];
+      const r = await runOne(k, barge);
       appendFileSync(out, JSON.stringify(r) + "\n");
-      console.error(`${b.padEnd(8)} ${k}${barge ? "+" + barge : ""}: ${r.tools.map((t: any) => t.name).join("+") || "no tool"} | ${r.botTx.slice(0, 90)} | ${r.end}`);
+      console.error(`${k}${barge ? "+" + barge : ""}: ${r.tools.map((t: any) => t.name).join("+") || "no tool"} | ${r.botTx.slice(0, 90)} | ${r.end}`);
     }
   };
   await Promise.all(Array.from({ length: Number(values.parallel) }, worker));

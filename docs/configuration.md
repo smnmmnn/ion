@@ -7,12 +7,8 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | Setting | Default | What it does |
 |---|---|---|
 | `OPENAI_API_KEY` | — | Needed for voice |
-| `ION_VOICE_BACKEND` | `realtime` | `realtime` (OpenAI Realtime) or `live` (GPT-Live, experimental). Applies from the next voice session. Also the default for `npm run bench:voice` |
 | `ION_REALTIME_MODEL` | `gpt-realtime-2.1` | Realtime model |
 | `ION_VOICE` | `marin` | Voice |
-| `ION_LIVE_MODEL` | `gpt-live-1.1` | GPT-Live voice model |
-| `ION_LIVE_DELEGATE_MODEL` | `gpt-6-luna` | The model GPT-Live hands Ion's tools to |
-| `ION_LIVE_URL` | `wss://api.openai.com/v1/live/sessions` | GPT-Live address ion-core connects to |
 | `ION_PROJECTS_ROOT` | `~/Dev` | Where "in the X project" is looked up |
 | `ION_DEFAULT_CWD` | `~` | Working folder for tasks without a project |
 | `ION_WORKER_MODEL` | your Claude Code default | Model for workers |

@@ -15,7 +15,6 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
   "coreURL": "http://127.0.0.1:7811",
   "recordAudio": false,
   "logWakeTranscripts": false,
-  "liveIdleSeconds": 60,
   "notch": true,
   "hotkey": "option+space",
   "dictateWords": "dictate",
@@ -65,10 +64,6 @@ Nod to say yes and shake to say no when Ion asks you something. macOS asks for m
 Hover over it to see the state, the last thing said, and the shortcut. Click it to talk. On Macs without a notch it's a pill at the top of the screen. It sits above all windows, on every Space and over full-screen apps, and only takes the mouse while you hover.
 
 `.build/debug/IonEar --notch-demo` (after `swift build`) runs the overlay alone, cycling through the states with made-up audio, for working on the design.
-
-## GPT-Live sessions
-
-GPT-Live bills for every second a session is open. So ion-ear ends the session `liveIdleSeconds` after the conversation closes. The next conversation starts a fresh one: it takes about a second to connect, and the model no longer remembers the earlier conversation. Realtime sessions stay open while the AirPods are in.
 
 ## Recording
 

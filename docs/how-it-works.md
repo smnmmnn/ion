@@ -8,8 +8,7 @@ AirPods ──► ion-ear (Swift menu-bar app)
               │  audio                             │ tool calls, transcripts, voice state
               ▼                                    ▼
           OpenAI Realtime  ◄── token from ───────── ion-core (TypeScript, 127.0.0.1:7811)
-          (speech to speech, direct;                tools · task list · attention manager
-           or GPT-Live, relayed by ion-core, when ION_VOICE_BACKEND=live)
+          (speech to speech, direct)                tools · task list · attention manager
                                                     │
                                                     ▼
                                          Claude Code workers (Agent SDK)
@@ -31,7 +30,7 @@ More in [The ear](ear.md) and [Dictation](dictation.md).
 
 ion-core holds the OpenAI key and starts each voice session.
 
-**Voice backends.** OpenAI Realtime is the default. ion-core gives ion-ear a 10-minute token, and ion-ear talks to OpenAI directly, so audio never passes through ion-core. GPT-Live is experimental: set `ION_VOICE_BACKEND=live` in `ion-core/.env` and restart ion-core. GPT-Live has no short-lived tokens, so ion-ear connects to `ws://127.0.0.1:7811/live` with a one-time ticket, and ion-core passes the traffic on to OpenAI. On GPT-Live, a second model (`ION_LIVE_DELEGATE_MODEL`) calls Ion's tools, and ion-core answers them the same way. See `ion-core/src/live.ts`.
+**Voice.** Ion speaks through OpenAI Realtime. ion-core gives ion-ear a 10-minute token, and ion-ear talks to OpenAI directly, so audio never passes through ion-core.
 
 **Tools.** ion-core runs the tools the voice model calls: quick lookups, tasks, memory, settings and more. See [Voice tools](voice-tools.md).
 

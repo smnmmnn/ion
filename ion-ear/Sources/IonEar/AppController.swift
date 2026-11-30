@@ -4,14 +4,13 @@ import Speech
 
 /// Wires the pieces together:
 /// headset in → listen (wake phrase or stem press) → open a conversation window →
-/// stream audio to the voice model (GPT-Live or Realtime) → forward its tool calls to ion-core →
+/// stream audio to OpenAI Realtime → forward its tool calls to ion-core →
 /// play its voice → close the window after a quiet spell.
 final class AppController: NSObject, NSApplicationDelegate {
     private let headsetMonitor = HeadsetMonitor()
     private let mic = MicCapture()
     private let player = SpeechPlayer()
-    /// The voice connection: GPT-Live or Realtime, whichever ion-core picks per session.
-    private let realtime = VoiceSession()
+    private let realtime = RealtimeClient()
     private let core = CoreLink()
     private let wake = WakeWordDetector()
     private let stem = StemControls()
@@ -30,7 +29,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var userSpeaking = false
     private var currentItemId = ""
     private var fetchingSession = false
-    private var liveIdleTimer: Timer?
     /// The user has finished a turn (or Ion was asked to speak) and no reply audio has arrived yet.
     private var awaitingReply = false
 
@@ -312,7 +310,6 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func openGate(reason: String) {
         guard !paused, dictation == nil, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
-        liveIdleTimer?.invalidate()
         if !gateOpen {
             gateOpen = true
             wake.stop()
@@ -346,7 +343,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         afterReply = .none
         afterReplyArmed = false
         realtime.clearInputBuffer()
-        scheduleLiveIdleClose()
         if dictation != nil {
             // The conversation handed over to a dictation, which keeps the mic.
         } else if Config.listenMode == .press || headset == nil {
@@ -373,19 +369,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             } else {
                 self.closeGate(reason: "quiet")
             }
-        }
-    }
-
-    /// GPT-Live bills per open second: end its session a while after the window closes, once
-    /// nothing is playing or running. The next window starts a fresh one.
-    private func scheduleLiveIdleClose() {
-        liveIdleTimer?.invalidate()
-        guard realtime.isLive, realtime.state != .closed else { return }
-        liveIdleTimer = Timer.scheduledTimer(withTimeInterval: Config.liveIdleSeconds, repeats: false) { [weak self] _ in
-            guard let self, !self.gateOpen, self.realtime.isLive, self.realtime.state != .closed else { return }
-            if self.player.isPlaying || !self.pendingCalls.isEmpty { return self.scheduleLiveIdleClose() }
-            Log.info("live: closing the idle session")
-            self.realtime.close()
         }
     }
 
@@ -440,7 +423,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             switch result {
             case .success(let s):
                 self.startRecording(sessionId: s.sessionId)
-                self.realtime.connect(backend: s.backend, url: s.url, token: s.token, sessionUpdate: s.sessionUpdate)
+                self.realtime.connect(url: s.url, token: s.token, sessionUpdate: s.sessionUpdate)
             case .failure(let error):
                 Log.info("realtime: could not get a session: \(error.localizedDescription)")
                 Earcon.error.play()

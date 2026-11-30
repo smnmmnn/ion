@@ -5,7 +5,7 @@ After each conversation, Ion reviews its own recording and proposes fixes for wh
 ## What it looks for
 
 - **What Ion said**, checked with the [eval rules](evals.md). Most rules need two hits in one conversation. Serious ones count after one: saying an id out loud, a goodbye without `end_conversation`, sending a plain question off as a task, and a few more.
-- **Voice errors**, three or more of the same kind, such as GPT-Live rejecting a message Ion sends.
+- **Voice errors**, three or more of the same kind, such as Realtime replies failing.
 - **Voice tools that returned an error.**
 - **Slow replies**: a typical reply slower than `ION_RETRO_SLOW_MS`.
 
