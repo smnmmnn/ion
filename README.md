@@ -48,7 +48,18 @@ cd ion-core
 cp .env.example .env        # set OPENAI_API_KEY
 npm install
 npm start                   # listens on 127.0.0.1:7811, writes ~/.ion/token
+# or
+npm run dev                 # same, and restarts itself after code changes (see below)
 ```
+
+**Auto-restart (`npm run dev`, `ion-core/scripts/dev.ts`, rules in `src/reload.ts`):** watches `ion-core/src`, `.env` and `package.json`, so Ion comes back online on its own after you or a worker edit it. It is careful about when:
+- A burst of edits gives one restart, 1.5 s after the last change.
+- The new code must pass `tsc --noEmit` first. If it doesn't, the old server keeps running and the errors go to the log (`reload.blocked`). The next edit tries again.
+- While a task is running, a decision is waiting or a conversation is open, the restart waits (`reload.waiting`), checking `GET /status` every 5 s, and goes ahead once Ion is idle. So a worker editing Ion never kills itself mid-task, and you're never cut off mid-sentence. ion-ear reconnects on its own.
+- Type `rs` and Enter in the terminal to restart now. That skips the wait but not the typecheck, and in-flight tasks are marked failed, as with any restart.
+- If the server crashes, it stays down until the next file change.
+
+It only ever restarts the process: no git, no network. Permission rules and protected files are unchanged. Settings: `ION_RELOAD_DEBOUNCE_MS` (1500), `ION_RELOAD_BUSY_POLL_MS` (5000), `ION_RELOAD_TYPECHECK=0` to skip the typecheck. `npm start` still runs without a watcher.
 
 ```bash
 # 2. Ear (separate terminal)
@@ -97,6 +108,7 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 - `~/.ion/core.log.jsonl`: everything, across all conversations.
 - `~/.ion/ear.log`: the ear's own log.
 - `GET /tasks` (with the token) returns the task list as JSON.
+- `GET /status` (with the token) returns `{ runningTasks, pendingDecisions, conversation }`. `npm run dev` uses it to decide when a restart is safe.
 
 ## Evals
 
@@ -126,7 +138,7 @@ The replay is text only, and tools return what they returned in the recording. I
 
 **Verified:**
 - The live voice loop with AirPods Pro: workers, spoken decisions and nods.
-- 34 unit tests in `ion-core` (`npm test`), including the improvement loop against a throwaway git repo.
+- 59 unit tests in `ion-core` (`npm test`), including the improvement loop against a throwaway git repo and the auto-restart rules.
 - The eval replay of the first session.
 
 **Not yet verified on hardware:**

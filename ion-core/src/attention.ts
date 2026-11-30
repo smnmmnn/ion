@@ -69,6 +69,11 @@ export class Attention {
     return all;
   }
 
+  /** True while the conversation window is open or someone is talking. */
+  get inConversation() {
+    return this.voiceState !== "idle";
+  }
+
   pendingCount() {
     return this.queue.length;
   }

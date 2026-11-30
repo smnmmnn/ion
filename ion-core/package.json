@@ -6,7 +6,7 @@
   "description": "Ion core: tools, task registry, attention manager and Claude Code workers behind the voice agent.",
   "scripts": {
     "start": "tsx src/server.ts",
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx scripts/dev.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "eval": "tsx eval/run.ts",
