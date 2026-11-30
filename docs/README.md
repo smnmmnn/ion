@@ -1,0 +1,21 @@
+# Ion docs
+
+One page per topic. When something user-facing changes, update the page it belongs to. For something new, add a page here and link it from this list and the main README.
+
+**Using Ion**
+- [Setup](setup.md): install and start both parts.
+- [How Ion works](how-it-works.md): the two parts, voice backends, when Ion speaks up.
+- [Voice tools](voice-tools.md): everything Ion can do when you talk to it.
+- [Safety](safety.md): autonomy, what workers may do without asking, connectors.
+- [The ear](ear.md): wake phrase, stem press, talk shortcut, notch, ear settings.
+- [Dictation](dictation.md): "Dictate …" and the text appears where you're typing.
+- [Configuration](configuration.md): every ion-core setting, and the files in `~/.ion`.
+
+**Improving Ion**
+- [The improvement loop](feedback-loop.md): tell Ion what to do better and it builds the change.
+- [Self-review](self-review.md): Ion reviews its own conversations and proposes fixes.
+- [Evals](evals.md): replay past conversations against new instructions, and compare voice backends.
+
+**Working on Ion**
+- [Development](development.md): checks, auto-restart, logs, keeping the docs current.
+- [Status](status.md): what's tested, known limits, what's next.

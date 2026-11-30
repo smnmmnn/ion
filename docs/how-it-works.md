@@ -1,0 +1,61 @@
+# How Ion works
+
+Ion has two parts that run on your Mac:
+
+```
+AirPods ──► ion-ear (Swift menu-bar app)
+              finds the AirPods · wake phrase / stem press · nod & shake · plays voice
+              │  audio                             │ tool calls, transcripts, voice state
+              ▼                                    ▼
+          OpenAI Realtime  ◄── token from ───────── ion-core (TypeScript, 127.0.0.1:7811)
+          (speech to speech, direct;                tools · task list · attention manager
+           or GPT-Live, relayed by ion-core, when ION_VOICE_BACKEND=live)
+                                                    │
+                                                    ▼
+                                         Claude Code workers (Agent SDK)
+                                         one session per task, risky steps → spoken decision
+```
+
+## ion-ear: the sound
+
+ion-ear handles everything you hear and say:
+- It waits for a Bluetooth device named "AirPods" and makes it the Mac's input and output.
+- It listens for "hey Ion" on the device. It keeps the last 2.5 s of audio, so the words right after "hey Ion" aren't lost.
+- It opens a conversation window that closes after 10 s of quiet.
+- It sends your audio to the voice model and plays the replies. You can talk over Ion to interrupt it.
+- It handles stem presses, head nods and shakes, the talk shortcut (⌥Space), dictation, and Ion's look in the notch.
+
+More in [The ear](ear.md) and [Dictation](dictation.md).
+
+## ion-core: the brain behind the voice
+
+ion-core holds the OpenAI key and starts each voice session.
+
+**Voice backends.** OpenAI Realtime is the default. ion-core gives ion-ear a 10-minute token, and ion-ear talks to OpenAI directly, so audio never passes through ion-core. GPT-Live is experimental: set `ION_VOICE_BACKEND=live` in `ion-core/.env` and restart ion-core. GPT-Live has no short-lived tokens, so ion-ear connects to `ws://127.0.0.1:7811/live` with a one-time ticket, and ion-core passes the traffic on to OpenAI. On GPT-Live, a second model (`ION_LIVE_DELEGATE_MODEL`) calls Ion's tools, and ion-core answers them the same way. See `ion-core/src/live.ts`.
+
+**Tools.** ion-core runs the tools the voice model calls: quick lookups, tasks, memory, settings and more. See [Voice tools](voice-tools.md).
+
+**Tasks.** Each task is its own Claude Code session. ion-core keeps the list in `~/.ion/tasks.json`. Workers use your normal Claude Code setup: its login, settings, MCP servers and CLAUDE.md files. When a worker wants to do something risky, you get a spoken question first. See [Safety](safety.md).
+
+## When Ion speaks up
+
+ion-core decides when to interrupt you:
+- **now:** decisions and failures, as soon as nobody is talking.
+- **soon:** finished tasks, after 4 s of quiet (`ION_LULL_MS`).
+- **digest:** held until you ask "what's new?".
+
+If you don't answer a decision, Ion asks again after a minute, up to three times.
+
+## How Ion talks about tasks
+
+Ion names tasks, decisions and improvements by what they do ("the login fix"), never by their id ("t12"). The messages ion-core sends the voice model end with a tag like `[ref: task t3]`, which the model uses for tool calls and never reads out. Task tools also accept words from a task's title. The eval rule `spoken_id` flags any id Ion says out loud.
+
+## Phrasing templates
+
+Everything ion-core tells the voice model to say comes from templates in `ion-core/src/phrasing.ts`, and so do the example phrases in its instructions. You can override any of them in `~/.ion/phrasing.json`, for example:
+
+```json
+{ "taskDone": "Finished {title}. {result}" }
+```
+
+New wording for messages applies straight away. New wording for the examples applies from the next conversation.

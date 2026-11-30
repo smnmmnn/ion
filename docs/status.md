@@ -1,0 +1,27 @@
+# Status
+
+Ion is in Phase 0: it works on one Mac, with you nearby.
+
+## Tested
+
+- The live voice loop with AirPods Pro: workers, spoken questions, and nods.
+- The unit tests in `ion-core` (`npm test`), including the improvement loop against a throwaway git repo, the auto-restart rules, and the self-review.
+- Replaying the first session as an eval.
+
+## Not yet tested on hardware
+
+- The newer ear behaviour: ending the conversation, switching voices, recording, the timing events, and ignoring the stem event when the AirPods connect.
+- How far you have to nod or shake. The thresholds still need tuning.
+- The improvement loop end to end, with a real worker build and a live voice session. So far it's only tested with a fake worker.
+
+## Known limits
+
+- Bluetooth range, and the laptop must stay awake.
+- With the ad hoc signature, macOS may ask for permissions again after each rebuild. Set `ION_SIGN_IDENTITY` to fix that.
+- Taking over "now playing" for stem presses can clash with music apps.
+- The wake phrase uses Apple's general speech recognizer, biased toward "Ion", so it can still miss. It's only tested on synthetic voices so far. Tune `wakePhrases` from what `ear.log` shows it heard.
+
+## Next
+
+- **Phase 1:** keep running with the lid closed, and start both parts at login (launchd).
+- **Phase 2:** an iPhone app for the audio (AirPods → iPhone → WebRTC), with ion-core as its server. ion-ear's audio and session code is meant to move to iOS.

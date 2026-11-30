@@ -1,0 +1,47 @@
+# Voice tools
+
+These are the tools the voice model can call. ion-core runs them (`ion-core/src/tools.ts`).
+
+## Quick answers
+
+`lookup` answers a question in the same turn. It makes one read-only Claude call (Haiku by default, `ION_LOOKUP_MODEL`) that can use your Claude connectors, such as Gmail and meeting notes, plus files and the web. In testing it took 8–11 s and cost about $0.005. The same question as a task took 30 s and cost $0.51. You hear a soft tick while it runs. It gives up after `ION_LOOKUP_TIMEOUT_MS`.
+
+## Time
+
+`current_time` gives the local date, time and time zone (the Mac's, or `ION_TIMEZONE`). Each conversation also starts with today's date.
+
+## Memory
+
+`remember` saves a lasting fact to `~/.ion/memory.md`: names and how to spell them, people, preferences, corrections. It's a plain list you can edit. Every conversation starts with it, plus a short recap of recently finished tasks.
+
+## Tasks
+
+- `dispatch_task` starts a task.
+- `list_tasks`, `get_task` and `whats_new` say how things are going.
+- `message_task` sends a running task more instructions. `cancel_task` stops one.
+- `answer_decision` answers a worker's question.
+- `list_projects` lists the folders in `ION_PROJECTS_ROOT`, so "in the ion project" works. Tasks without a project run in `ION_DEFAULT_CWD`.
+
+Tasks can also **browse in your own Chrome** (Claude in Chrome), signed in as you, for sites without an API such as LinkedIn. Reading pages, messages and notifications doesn't ask. Anything that acts as you (sending, posting, connecting, liking, commenting, buying) always asks first, even in autonomous mode. Workers never sign in. `ION_WORKER_CHROME=0` turns Chrome off for tasks.
+
+## Settings
+
+- `set_autonomy` changes how often workers ask you first. See [Safety](safety.md).
+- `set_voice` changes Ion's voice straight away, in a fresh session.
+
+## The Mac
+
+- `open_on_mac` opens a website or app.
+- `list_shortcuts` and `run_shortcut` run your Apple Shortcuts, which can call or message people or control your home. Ion asks you before running one.
+
+## Dictation
+
+`dictate` handles "hey Ion, dictate …" during a conversation. The conversation closes and the ear's dictation takes over. See [Dictation](dictation.md).
+
+## Improving Ion
+
+`give_feedback`, `feedback_status`, `act_on_feedback` and `set_improve_mode` let you improve Ion by voice. See [The improvement loop](feedback-loop.md).
+
+## Ending
+
+`end_conversation` closes the conversation when you say goodbye.

@@ -132,7 +132,7 @@ Feedback, in the user's words: "${f.what}"
 Summary: ${f.summary}
 Kind: ${f.kind}. Area: ${f.area}. Priority: P${f.priority}.
 ${f.source === "self" ? `\nIon found this itself, reviewing its own recorded conversations; the user hasn't said it but asked for it to be built. Evidence:\n${(f.evidence ?? []).map((e) => `- ${e}`).join("\n")}\nEval cases live in ~/.ion/eval-cases (read them, don't copy them into the repo). When one is named, check your fix with \`npm run eval -- <case> --no-judge\` in ion-core.\n` : ""}
-Where you are: a dedicated git worktree of the Ion repo on branch ${f.branch}, made from main. README.md explains the architecture (ion-core is TypeScript, ion-ear is Swift). ion-core/node_modules is linked in already.
+Where you are: a dedicated git worktree of the Ion repo on branch ${f.branch}, made from main. docs/how-it-works.md explains the architecture (ion-core is TypeScript, ion-ear is Swift); docs/README.md lists the other pages. ion-core/node_modules is linked in already.
 
 Scope:
 - Make the smallest change that addresses this feedback. No refactors, upgrades or new dependencies unless there is no other way; say so if you add one.
@@ -148,6 +148,7 @@ Safety:
 
 Done means:
 - A test covers the change when it's code. In ion-core, \`npm test\` and \`npm run typecheck\` both pass.
+- If you changed something user-facing, update the page in docs/ it belongs to, in plain words. Keep README.md short: it only links to docs/.
 - All work committed on ${f.branch} with a message starting "${f.id}: ".
 - Your SPOKEN SUMMARY says what changed in user terms, not file names.`;
 }

@@ -23,5 +23,5 @@ jobs:
           cache-dependency-path: ion-core/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      # Includes test/readme.test.ts: fails if a tool, setting or script isn't in README.md.
+      # Includes test/docs.test.ts: fails if a tool, setting or script is missing from docs/, a link is broken, or the README grows past 60 lines.
       - run: npm test
