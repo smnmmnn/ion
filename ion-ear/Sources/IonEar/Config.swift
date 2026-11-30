@@ -43,6 +43,9 @@ enum Config {
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     /// Seconds of quiet after the last exchange before the conversation window closes.
     static let windowSeconds = Double(value("windowSeconds", env: "ION_WINDOW_SECONDS") ?? "") ?? 10
+    /// GPT-Live bills for every second a session is open, so it is closed this long after the
+    /// conversation window closes (Realtime sessions stay open while the AirPods are in).
+    static let liveIdleSeconds = Double(value("liveIdleSeconds", env: "ION_LIVE_IDLE_SECONDS") ?? "") ?? 60
     /// Make the AirPods the system's default input and output when they connect.
     static let takeOverDefaults = flag("takeOverDefaults", env: "ION_TAKE_OVER_DEFAULTS", default: true)
 

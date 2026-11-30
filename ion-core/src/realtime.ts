@@ -148,9 +148,14 @@ export async function mintRealtimeSession(store: TaskStore, workers: Workers) {
   const body = (await res.json()) as { value?: string; client_secret?: { value: string } };
   const token = body.value ?? body.client_secret?.value;
   if (!token) throw new Error("OpenAI client_secrets returned no token");
+  const update = sessionUpdate(store, workers);
   return {
+    backend: "realtime" as const,
+    model: config.realtimeModel,
     url: `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(config.realtimeModel)}`,
     token,
-    sessionUpdate: sessionUpdate(store, workers),
+    sessionUpdate: update,
+    instructions: update.session.instructions,
+    toolNames: update.session.tools.map((t) => t.name),
   };
 }

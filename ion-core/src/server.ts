@@ -7,6 +7,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { endSession, log, startSession } from "./log.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
+import { mintLiveSession, redeemTicket, relayLive } from "./live.js";
 import { mintRealtimeSession, promptVersion } from "./realtime.js";
 import { settings } from "./settings.js";
 import { startServiceRefresh } from "./services.js";
@@ -110,18 +111,21 @@ const server = createServer(async (req, res) => {
     res.writeHead(401).end();
     return;
   }
+  // The route keeps its old name; it now serves whichever voice backend is configured.
   if (req.method === "GET" && req.url === "/realtime/session") {
     try {
-      const session = await mintRealtimeSession(store, workers);
+      const { instructions, toolNames, ...session } =
+        config.voiceBackend === "realtime" ? await mintRealtimeSession(store, workers) : mintLiveSession(store, workers);
       const sessionId = startSession({
-        model: config.realtimeModel,
+        backend: session.backend,
+        model: session.model,
         voice: settings.voice,
         autonomy: settings.autonomy,
         promptVersion,
-        instructions: session.sessionUpdate.session.instructions,
-        tools: session.sessionUpdate.session.tools.map((t) => t.name),
+        instructions,
+        tools: toolNames,
       });
-      log("realtime.session.minted", { model: config.realtimeModel, sessionId, promptVersion });
+      log("realtime.session.minted", { backend: session.backend, model: session.model, sessionId, promptVersion });
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ...session, sessionId }));
     } catch (err) {
       log("realtime.session.error", { error: String(err) });
@@ -150,6 +154,15 @@ const server = createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
+  if (req.url === "/live") {
+    // GPT-Live voice socket: one-time ticket from /realtime/session, relayed to OpenAI.
+    if (!redeemTicket((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""))) {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => relayLive(ws));
+    return;
+  }
   if (req.url !== "/ear" || !authorized(req)) {
     socket.destroy();
     return;
@@ -180,6 +193,6 @@ server.on("upgrade", (req, socket, head) => {
 startServiceRefresh();
 
 server.listen(config.port, "127.0.0.1", () => {
-  log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice });
+  log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice, voiceBackend: config.voiceBackend });
   if (!config.openaiKey) log("core.warning", { message: "OPENAI_API_KEY missing: copy .env.example to .env and set it" });
 });

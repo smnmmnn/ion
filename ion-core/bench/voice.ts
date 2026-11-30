@@ -1,5 +1,5 @@
 /**
- * EXPERIMENTAL voice benchmark: Realtime (default) vs GPT-Live, both with Ion's real
+ * Voice benchmark: GPT-Live (the app default) vs Realtime, both with Ion's real
  * instructions, context and tools. One spoken request per session, streamed at real-time pace
  * as synthetic speech; tools return eval stand-ins, so nothing real runs and nothing is sent.
  *
@@ -217,7 +217,7 @@ function runOne(backend: "realtime" | "live", key: string, barge?: string): Prom
         if (e.type === "error") R.errors.push(e.error?.message);
       });
     } else {
-      ws = new WebSocket("wss://api.openai.com/v1/live/sessions", { headers: { Authorization: `Bearer ${config.openaiKey}` } });
+      ws = new WebSocket(config.liveURL, { headers: { Authorization: `Bearer ${config.openaiKey}` } });
       R.model = `${config.liveModel}+${config.liveDelegateModel}`;
       let calls = 0;
       ws.on("open", () => ws.send(JSON.stringify(liveSessionStart(store, workers))));
@@ -360,8 +360,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       for (const key of Object.keys(CASES)) for (const b of ["realtime", "live"]) jobs.push([b, key, undefined]);
     for (let r = 0; r < Number(values.runs); r++) for (const b of ["realtime", "live"]) jobs.push([b, "lookup", "chit"]);
   } else {
-    if (!values.backend || !values.case) throw new Error("pass --backend and --case, or --all");
-    jobs.push([values.backend, values.case, values.barge]);
+    if (!values.case) throw new Error("pass --case (and optionally --backend), or --all");
+    // With no --backend, use the app's backend (ION_VOICE_BACKEND, GPT-Live by default).
+    jobs.push([values.backend ?? config.voiceBackend, values.case, values.barge]);
   }
   let next = 0;
   const worker = async () => {

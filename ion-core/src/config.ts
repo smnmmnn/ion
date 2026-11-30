@@ -7,6 +7,16 @@ try {
   // no .env file: fall back to the process environment
 }
 
+export type VoiceBackend = "live" | "realtime";
+
+/** "realtime" (any case) selects Realtime; empty or anything else is GPT-Live, the default. */
+export function parseVoiceBackend(value: string | undefined): VoiceBackend {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "realtime") return "realtime";
+  if (v && v !== "live") console.error(`ION_VOICE_BACKEND="${value}" is not "live" or "realtime"; using live`);
+  return "live";
+}
+
 const expand = (p: string) => (p.startsWith("~") ? join(homedir(), p.slice(1)) : p);
 
 export const config = {
@@ -15,10 +25,13 @@ export const config = {
   openaiKey: process.env.OPENAI_API_KEY ?? "",
   realtimeModel: process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1",
   /**
-   * Experimental GPT-Live test path (branch exp/gpt-live). Only bench/voice.ts uses these;
-   * ion-ear and /realtime/session always use Realtime above, whatever is set here.
+   * Voice backend ion-ear talks to: "live" (GPT-Live, the default) or "realtime" (OpenAI Realtime).
+   * Set ION_VOICE_BACKEND=realtime to switch back. Also the default for npm run bench:voice.
    */
+  voiceBackend: parseVoiceBackend(process.env.ION_VOICE_BACKEND),
   liveModel: process.env.ION_LIVE_MODEL || "gpt-live-1.1",
+  /** GPT-Live WebSocket; ion-core relays ion-ear to it (Live has no short-lived client tokens). */
+  liveURL: process.env.ION_LIVE_URL || "wss://api.openai.com/v1/live/sessions",
   /** Backend model GPT-Live delegates Ion's tools to (Responses delegation). */
   liveDelegateModel: process.env.ION_LIVE_DELEGATE_MODEL || "gpt-6-luna",
   voice: process.env.ION_VOICE ?? "marin",
