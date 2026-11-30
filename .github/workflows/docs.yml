@@ -1,10 +1,13 @@
 name: Docs review
 
 # After code changes land on main, Claude checks whether docs/ still describes Ion correctly.
-# If something user-facing changed, it opens a pull request that updates docs/ (and the
-# README's list of pages, if it adds one). It never pushes to main. Needs the
-# CLAUDE_CODE_OAUTH_TOKEN secret (`claude setup-token`) and the Claude GitHub app;
-# without the secret the job does nothing.
+# If something user-facing changed, Claude edits docs/ (and the README's list of pages, if it
+# adds one), and the job pushes that to a docs/update-* branch and opens a pull request.
+# It never pushes to main.
+#
+# It runs the Claude Code CLI directly, because claude-code-action doesn't accept push events.
+# Needs the CLAUDE_CODE_OAUTH_TOKEN repository secret (make one with `claude setup-token`);
+# without it the job does nothing.
 on:
   push:
     branches: [main]
@@ -25,8 +28,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      issues: write
-      id-token: write
     env:
       HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
     steps:
@@ -39,37 +40,76 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: anthropics/claude-code-action@v1
+      - uses: actions/setup-node@v7
+        if: env.HAS_TOKEN == 'true'
+        with:
+          node-version: 22
+
+      - name: Install Claude Code
+        if: env.HAS_TOKEN == 'true'
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Review the docs
         if: env.HAS_TOKEN == 'true'
         env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          prompt: |
-            You keep the docs of this repository (Ion, a voice-first layer for AI agents) up to date.
-            Code was just pushed to main. The pushed range is ${{ github.event.before }}..${{ github.sha }}
-            (if the first SHA is all zeros or missing, use the last 10 commits instead).
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-            How the docs are laid out:
-            - README.md is short on purpose: what Ion is, how to start it, and a list of links into docs/.
-              Keep it under 60 lines. Don't put details there.
-            - docs/ has one page per topic. docs/README.md lists them all with one line each.
+          # A manual run or a new branch has no usable "before": review the last 10 commits.
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            BEFORE=$(git rev-list --max-count=11 "$AFTER" | tail -1)
+          fi
+          BRANCH="docs/update-${AFTER:0:12}"
 
-            1. Look at what changed: `git log --oneline` and `git diff --stat` for that range, then read the diffs that matter.
-            2. Read docs/README.md, then the pages the change touches.
-            3. Decide whether a reader would now be misled or miss something important: a new or removed capability,
-               voice tool, setting, script, setup step, or a change in behaviour or safety rules. Internal refactors,
-               tests and small fixes don't count.
-            4. If nothing user-facing is missing or wrong, change nothing and stop.
-            5. Otherwise update the page the change belongs to, with the smallest accurate edit.
-               A big new topic gets its own page in docs/; then also add it to docs/README.md and to the README's list.
-               Write plainly: the words you'd use to explain it to a friend, short sentences, active voice, an example
-               rather than a definition. No grand words ("leverage", "seamless", "robust").
-            6. Run nothing else. Then: `git checkout -b docs/update-${{ github.sha }}`, `git add docs README.md`,
-               commit with the message "Update docs for recent changes", `git push origin docs/update-${{ github.sha }}`,
-               and open a pull request against main with `gh pr create` whose body lists what changed and why.
-            Never push to main, and never edit files outside docs/ and README.md.
-          claude_args: |
-            --max-turns 40
-            --permission-mode default
-            --allowedTools "Read,Write(docs/**),Edit(docs/**),Edit(README.md),Glob,Grep,Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(git checkout -b docs/*),Bash(git add docs README.md),Bash(git commit:*),Bash(git push origin docs/*),Bash(gh pr create:*)"
+          cat > /tmp/prompt.md <<EOF
+          You keep the docs of this repository (Ion, a voice-first layer for AI agents) up to date.
+          Code was just pushed to main. Review the range $BEFORE..$AFTER.
+
+          How the docs are laid out:
+          - README.md is short on purpose: what Ion is, how to start it, and a list of links into docs/.
+            Keep it under 60 lines. Don't put details there.
+          - docs/ has one page per topic. docs/README.md lists them all with one line each.
+
+          1. Look at what changed: \`git log --oneline $BEFORE..$AFTER\` and \`git diff --stat $BEFORE..$AFTER\`,
+             then read the diffs that matter.
+          2. Read docs/README.md, then the pages the change touches.
+          3. Decide whether a reader would now be misled or miss something important: a new or removed capability,
+             voice tool, setting, script, setup step, or a change in behaviour or safety rules. Internal refactors,
+             tests and small fixes don't count.
+          4. If nothing user-facing is missing or wrong, change nothing.
+          5. Otherwise update the page the change belongs to, with the smallest accurate edit.
+             A big new topic gets its own page in docs/; then also add it to docs/README.md and to the README's list.
+             Write plainly: the words you'd use to explain it to a friend, short sentences, active voice, an example
+             rather than a definition. No grand words ("leverage", "seamless", "robust").
+          Only edit files in docs/ and README.md. Don't commit; the workflow does that.
+          Your final message becomes the pull request description: say what you changed and why, in a few bullets,
+          or "No docs changes needed." and why.
+          EOF
+
+          claude -p "$(cat /tmp/prompt.md)" \
+            --max-turns 40 \
+            --allowedTools "Read,Glob,Grep,Write(docs/**),Edit(docs/**),Edit(README.md),Bash(git log:*),Bash(git diff:*),Bash(git show:*)" \
+            > /tmp/summary.md
+          cat /tmp/summary.md
+
+          # Only docs/ and README.md are committed, whatever else changed.
+          if [ -z "$(git status --porcelain -- docs README.md)" ]; then
+            echo "No docs changes needed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git checkout -b "$BRANCH"
+          git add -- docs README.md
+          git commit -m "Update docs for recent changes"
+          git push origin "$BRANCH"
+
+          # Opening a pull request needs "Allow GitHub Actions to create and approve pull requests"
+          # (Settings → Actions → General). Without it, leave a link to open one by hand.
+          if ! gh pr create --base main --head "$BRANCH" --title "Update docs for recent changes" --body-file /tmp/summary.md; then
+            echo "Docs updated on branch \`$BRANCH\`. [Open a pull request]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
