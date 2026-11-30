@@ -7,9 +7,9 @@ AirPods ──► ion-ear (Swift menu-bar app)
               finds the AirPods · wake phrase / stem press · nod & shake · plays voice
               │  audio                             │ tool calls, transcripts, voice state
               ▼                                    ▼
-          OpenAI GPT-Live  ◄── relayed by ───────── ion-core (TypeScript, 127.0.0.1:7811)
-          (speech to speech;                        tools · task list · attention manager
-           or Realtime, direct with a short-lived token, when ION_VOICE_BACKEND=realtime)
+          OpenAI Realtime  ◄── token from ───────── ion-core (TypeScript, 127.0.0.1:7811)
+          (speech to speech, direct;                tools · task list · attention manager
+           or GPT-Live, relayed by ion-core, when ION_VOICE_BACKEND=live)
                                                     │
                                                     ▼
                                          Claude Code workers (Agent SDK)
@@ -17,7 +17,7 @@ AirPods ──► ion-ear (Swift menu-bar app)
 ```
 
 - **ion-ear** handles everything to do with sound. It watches CoreAudio for a Bluetooth device named "AirPods", then makes it the default input and output. It listens for the wake phrase with on-device speech recognition, and keeps the last 2.5 s of audio so the words right after "hey Ion" aren't lost. It runs a conversation window that closes after 10 s of quiet. It streams audio to the voice model and plays the replies, and you can interrupt mid-sentence. Stem presses and head nods are handled here too. It also draws Ion's activity in the MacBook notch, owns the talk shortcut (⌥Space) and records dictations ("Dictate …"), which it pastes into the focused text field.
-- **ion-core** holds the OpenAI key and starts each voice session. The voice backend is **GPT-Live** by default: GPT-Live has no short-lived client tokens, so ion-ear connects to `ws://127.0.0.1:7811/live` with a one-time ticket and ion-core relays the socket to OpenAI. Ion's tools run on GPT-Live's Responses backend (`ION_LIVE_DELEGATE_MODEL`) through delegation, and ion-core answers the calls as before. Set `ION_VOICE_BACKEND=realtime` in `ion-core/.env` and restart ion-core to go back to OpenAI Realtime, where ion-ear connects directly with a 10-minute token. It runs the voice model's tools:
+- **ion-core** holds the OpenAI key and starts each voice session. The voice backend is **OpenAI Realtime** by default: ion-core mints a 10-minute token and ion-ear connects to OpenAI directly, so audio never passes through ion-core. GPT-Live is experimental: set `ION_VOICE_BACKEND=live` in `ion-core/.env` and restart ion-core. GPT-Live has no short-lived client tokens, so ion-ear then connects to `ws://127.0.0.1:7811/live` with a one-time ticket and ion-core relays the socket to OpenAI. Ion's tools run on GPT-Live's Responses backend (`ION_LIVE_DELEGATE_MODEL`) through delegation, and ion-core answers the calls the same way. It runs the voice model's tools:
   - **quick answers:** `lookup` answers a question in the same turn: one read-only Claude call (Haiku by default, `ION_LOOKUP_MODEL`) using your Claude Code connectors, such as Gmail and meeting notes, plus files and the web. In testing it took 8–11 s and cost about $0.005, against 30 s and $0.51 through a task. A soft tick plays while it runs.
   - **time:** `current_time` gives the local date, time and time zone (the Mac's, or `ION_TIMEZONE`). Each conversation also starts with today's date in the instructions.
   - **memory:** `remember` saves a lasting fact (names and spellings, people, preferences, corrections) to `~/.ion/memory.md`, a plain list you can edit. Every conversation starts with it, plus a recap of recently finished tasks.
@@ -83,8 +83,8 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 | Setting | Default | Meaning |
 |---|---|---|
 | `OPENAI_API_KEY` | — | Needed for voice |
-| `ION_VOICE_BACKEND` | `live` | Voice backend: `live` (GPT-Live) or `realtime` (OpenAI Realtime). Applies from the next voice session; also the default backend for `npm run bench:voice` |
-| `ION_REALTIME_MODEL` | `gpt-realtime-2.1` | Realtime model (when `ION_VOICE_BACKEND=realtime`) |
+| `ION_VOICE_BACKEND` | `realtime` | Voice backend: `realtime` (OpenAI Realtime) or `live` (GPT-Live, experimental). Applies from the next voice session; also the default backend for `npm run bench:voice` |
+| `ION_REALTIME_MODEL` | `gpt-realtime-2.1` | Realtime model |
 | `ION_VOICE` | `marin` | Voice |
 | `ION_PROJECTS_ROOT` | `~/Dev` | Where "in the X project" is looked up |
 | `ION_DEFAULT_CWD` | `~` | Working folder for tasks without a project |
@@ -102,7 +102,7 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 | `ION_HOME` | `~/.ion` | Where tasks, memory, settings and logs live |
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
-| `ION_LIVE_MODEL`, `ION_LIVE_DELEGATE_MODEL` | `gpt-live-1.1`, `gpt-6-luna` | GPT-Live voice model, and the Responses model it delegates Ion's tools to |
+| `ION_LIVE_MODEL`, `ION_LIVE_DELEGATE_MODEL` | `gpt-live-1.1`, `gpt-6-luna` | GPT-Live voice model, and the Responses model it delegates Ion's tools to (when `ION_VOICE_BACKEND=live`) |
 | `ION_LIVE_URL` | `wss://api.openai.com/v1/live/sessions` | GPT-Live endpoint ion-core relays to |
 | `ION_RELOAD_DEBOUNCE_MS`, `ION_RELOAD_BUSY_POLL_MS`, `ION_RELOAD_TYPECHECK` | see auto-restart | `npm run dev` only |
 
@@ -194,6 +194,7 @@ npm run eval -- first-run --no-judge                                   # one cas
 - goodbye without `end_conversation`
 - talking about task status without checking first
 - replies over 45 words
+- closing offers and sign-offs nobody asked for ("If you want, I can…", "Have a great day")
 - two replies to one input
 
 A Claude judge, running on your Claude Code login, also checks for wrong claims about what Ion can do, needless confirmations, the wrong language and unclear approval questions. Results go to `~/.ion/evals/`.
@@ -202,13 +203,14 @@ The replay is text only, and tools return what they returned in the recording. I
 
 ## Voice benchmark (GPT-Live vs Realtime)
 
-GPT-Live is ion-ear's default voice backend and Realtime the fallback. `npm run bench:voice` compares the two, both given Ion's real instructions, context and tools. Each run speaks one synthetic request (generated once into `~/.ion/bench/audio`) at real-time pace. Tools return the eval stand-ins, so nothing real runs and nothing is sent. It records tool choice, latency, barge-in handling and cost to `~/.ion/bench/`.
+Realtime is ion-ear's default voice backend and GPT-Live an experimental alternative. `npm run bench:voice` compares the two, both given Ion's real instructions, context and tools. Each run speaks one synthetic request (generated once into `~/.ion/bench/audio`) at real-time pace. Tools return the eval stand-ins, so nothing real runs and nothing is sent. It records tool choice, latency, barge-in handling and cost to `~/.ion/bench/`.
 
 ```bash
-npm run bench:voice -- --case lookup                               # one request, on ION_VOICE_BACKEND (live)
-npm run bench:voice -- --backend realtime --case lookup            # the same on Realtime
+npm run bench:voice -- --case lookup                               # one request, on ION_VOICE_BACKEND (realtime)
+npm run bench:voice -- --backend live --case lookup                # the same on GPT-Live
 npm run bench:voice -- --backend live --case lookup --barge chit   # interrupt the reply with another question
 npm run bench:voice -- --all --runs 3                              # both backends, every case, plus barge-ins
+npm run bench:voice -- --all --backend realtime                    # every case on one backend
 npm run bench:voice -- --summary ~/.ion/bench/<file>.jsonl         # re-print a summary
 ```
 

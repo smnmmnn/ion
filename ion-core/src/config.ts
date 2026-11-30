@@ -9,12 +9,12 @@ try {
 
 export type VoiceBackend = "live" | "realtime";
 
-/** "realtime" (any case) selects Realtime; empty or anything else is GPT-Live, the default. */
+/** "live" (any case) selects GPT-Live; empty or anything else is Realtime, the default. */
 export function parseVoiceBackend(value: string | undefined): VoiceBackend {
   const v = (value ?? "").trim().toLowerCase();
-  if (v === "realtime") return "realtime";
-  if (v && v !== "live") console.error(`ION_VOICE_BACKEND="${value}" is not "live" or "realtime"; using live`);
-  return "live";
+  if (v === "live") return "live";
+  if (v && v !== "realtime") console.error(`ION_VOICE_BACKEND="${value}" is not "live" or "realtime"; using realtime`);
+  return "realtime";
 }
 
 const expand = (p: string) => (p.startsWith("~") ? join(homedir(), p.slice(1)) : p);
@@ -25,8 +25,8 @@ export const config = {
   openaiKey: process.env.OPENAI_API_KEY ?? "",
   realtimeModel: process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1",
   /**
-   * Voice backend ion-ear talks to: "live" (GPT-Live, the default) or "realtime" (OpenAI Realtime).
-   * Set ION_VOICE_BACKEND=realtime to switch back. Also the default for npm run bench:voice.
+   * Voice backend ion-ear talks to: "realtime" (OpenAI Realtime, the default) or "live" (GPT-Live,
+   * experimental). Set ION_VOICE_BACKEND=live to try GPT-Live. Also the default for npm run bench:voice.
    */
   voiceBackend: parseVoiceBackend(process.env.ION_VOICE_BACKEND),
   liveModel: process.env.ION_LIVE_MODEL || "gpt-live-1.1",

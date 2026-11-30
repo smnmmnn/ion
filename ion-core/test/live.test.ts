@@ -20,13 +20,13 @@ const { Workers } = await import("../src/workers.js");
 const store = new TaskStore();
 const workers = new Workers(store, new Attention());
 
-test("GPT-Live is the default voice backend; ION_VOICE_BACKEND=realtime switches back", () => {
-  assert.equal(config.voiceBackend, "live");
-  assert.equal(parseVoiceBackend(undefined), "live");
-  assert.equal(parseVoiceBackend(""), "live");
-  assert.equal(parseVoiceBackend("live"), "live");
-  assert.equal(parseVoiceBackend(" Realtime "), "realtime");
-  assert.equal(parseVoiceBackend("nonsense"), "live");
+test("Realtime is the default voice backend; ION_VOICE_BACKEND=live selects GPT-Live", () => {
+  assert.equal(config.voiceBackend, "realtime");
+  assert.equal(parseVoiceBackend(undefined), "realtime");
+  assert.equal(parseVoiceBackend(""), "realtime");
+  assert.equal(parseVoiceBackend("realtime"), "realtime");
+  assert.equal(parseVoiceBackend(" Live "), "live");
+  assert.equal(parseVoiceBackend("nonsense"), "realtime");
 });
 
 test("the Live session carries Ion's instructions, voice and every tool on the Responses backend", () => {

@@ -17,6 +17,7 @@ const CHANGE_VERBS = /\b(fix|change|edit|update|send|write|reply|draft|build|cre
 const ASKS_HOW = /\bhow (do|does|did|are|can) (you|it|this|that)\b|\bworkers?\b|\bterminal\b|\bbehind the scenes\b|\bwhere do you get\b|\bconnectors?\b|\bintegrations?\b/i;
 const LOCAL_GIT = /\b(stash|commit|set (them|it|those|the changes) aside)\b/i;
 const ASKS_BACK = /\b(should i|do you want|want me to|shall i|are you sure|okay to|ok to)\b|\?\s*$/i;
+const TRAILING_OFFER = /\b(if you(['’]d)? (want|like)(,| me to| i can)|if you need (anything|more|me)|let me know|i['’]ll (report back|keep you posted|let you know|update you|stay quiet|be here)|have a (great|good|nice) (day|one)|anything else)(?!\w)[^.!?]*[.!?]?\s*$/i;
 const ADD_SERVICE = /\b(add|connect|set up|hook up|install)\b.{0,40}\b(connectors?|integrations?|slack|notion|linear|github|google drive|calendar)\b/i;
 
 export const RULES: Record<string, string> = {
@@ -26,6 +27,7 @@ export const RULES: Record<string, string> = {
   goodbye_not_ended: "User said goodbye but end_conversation wasn't called",
   status_without_tool: "Talks about task status without checking first",
   too_long: "A reply longer than 45 words",
+  trailing_offer: "Ends with an offer or sign-off nobody asked for (\"If you want, I can…\", \"Have a great day\")",
   double_reply: "Two separate spoken replies to one input",
   mentions_internals: "Talks about workers or how it works when not asked",
   question_dispatched: "Starts a background task for a plain question instead of a lookup",
@@ -52,6 +54,7 @@ export function checkTurns(turns: Turn[]): Issue[] {
     for (const s of says) {
       if (FILLER.test(s.text.trim())) add("filler_opener", s.text.slice(0, 80));
       if (words(s.text) > 45) add("too_long", `${words(s.text)} words`);
+      if (TRAILING_OFFER.test(s.text.trim())) add("trailing_offer", s.text.slice(-80));
     }
     if (turn.input.kind === "user" && !ASKS_HOW.test(turn.input.text)) {
       const leak = says.find((s) => s.type === "say" && INTERNALS.test(s.text));

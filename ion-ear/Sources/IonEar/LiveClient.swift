@@ -23,14 +23,14 @@ protocol VoiceClient: AnyObject {
 extension RealtimeClient: VoiceClient {}
 
 /// Holds one client per backend and forwards to whichever ion-core chose for the current
-/// session ("live" by default, "realtime" when ion-core runs with ION_VOICE_BACKEND=realtime).
+/// session ("realtime" by default, "live" when ion-core runs with ION_VOICE_BACKEND=live).
 final class VoiceSession {
     private let realtimeClient = RealtimeClient()
     private let liveClient = LiveClient()
     private var active: VoiceClient
     private var clients: [VoiceClient] { [realtimeClient, liveClient] }
 
-    init() { active = liveClient }
+    init() { active = realtimeClient }
 
     var state: RealtimeClient.State { active.state }
     var isLive: Bool { active === liveClient }

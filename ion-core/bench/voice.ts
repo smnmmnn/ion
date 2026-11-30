@@ -1,11 +1,12 @@
 /**
- * Voice benchmark: GPT-Live (the app default) vs Realtime, both with Ion's real
+ * Voice benchmark: Realtime (the app default) vs GPT-Live, both with Ion's real
  * instructions, context and tools. One spoken request per session, streamed at real-time pace
  * as synthetic speech; tools return eval stand-ins, so nothing real runs and nothing is sent.
  *
  *   npm run bench:voice -- --backend realtime --case lookup
  *   npm run bench:voice -- --backend live --case lookup --barge chit
  *   npm run bench:voice -- --all --runs 3            # both backends, every case, plus barge-ins
+ *   npm run bench:voice -- --all --backend realtime  # every case on one backend
  *   npm run bench:voice -- --summary <results.jsonl>
  *
  * Audio is generated once with gpt-4o-mini-tts into ~/.ion/bench/audio. Results append to
@@ -356,12 +357,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = values.out ?? join(benchDir, `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.jsonl`);
   const jobs: [string, string, string | undefined][] = [];
   if (values.all) {
+    const backends = values.backend ? [values.backend] : ["realtime", "live"];
     for (let r = 0; r < Number(values.runs); r++)
-      for (const key of Object.keys(CASES)) for (const b of ["realtime", "live"]) jobs.push([b, key, undefined]);
-    for (let r = 0; r < Number(values.runs); r++) for (const b of ["realtime", "live"]) jobs.push([b, "lookup", "chit"]);
+      for (const key of Object.keys(CASES)) for (const b of backends) jobs.push([b, key, undefined]);
+    for (let r = 0; r < Number(values.runs); r++) for (const b of backends) jobs.push([b, "lookup", "chit"]);
   } else {
     if (!values.case) throw new Error("pass --case (and optionally --backend), or --all");
-    // With no --backend, use the app's backend (ION_VOICE_BACKEND, GPT-Live by default).
+    // With no --backend, use the app's backend (ION_VOICE_BACKEND, Realtime by default).
     jobs.push([values.backend ?? config.voiceBackend, values.case, values.barge]);
   }
   let next = 0;

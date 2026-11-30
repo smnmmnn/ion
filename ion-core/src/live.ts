@@ -1,5 +1,5 @@
 /**
- * GPT-Live voice backend (the default; ION_VOICE_BACKEND=realtime switches back to Realtime).
+ * GPT-Live voice backend (experimental; ION_VOICE_BACKEND=live selects it, Realtime is the default).
  * The session is built from the same instructions, context and tools as the Realtime one.
  *
  * Mapping: GPT-Live does the talking and turn-taking; Ion's tools go to a Responses backend
