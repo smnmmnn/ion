@@ -74,6 +74,10 @@ export interface Feedback extends Rating {
   /** Files the build changed that are on the protected list. */
   protectedTouched?: string[];
   costUsd?: number;
+  /** "self": Ion found it in its own post-conversation review (src/retro.ts), not the user. */
+  source?: "user" | "self";
+  /** Where it was seen: conversations, counts, eval cases. Newest last. */
+  evidence?: string[];
   notes: string[];
   history: { at: string; status: FeedbackStatus; note?: string }[];
 }
@@ -85,6 +89,8 @@ export interface FeedbackInput extends Partial<Rating> {
   area?: string;
   summary?: string;
   touches_safety?: boolean;
+  source?: "user" | "self";
+  evidence?: string;
 }
 
 // --- Rubric ---------------------------------------------------------------------------
@@ -125,7 +131,7 @@ export function workerBrief(f: Feedback): string {
 Feedback, in the user's words: "${f.what}"
 Summary: ${f.summary}
 Kind: ${f.kind}. Area: ${f.area}. Priority: P${f.priority}.
-
+${f.source === "self" ? `\nIon found this itself, reviewing its own recorded conversations; the user hasn't said it but asked for it to be built. Evidence:\n${(f.evidence ?? []).map((e) => `- ${e}`).join("\n")}\nEval cases live in ~/.ion/eval-cases (read them, don't copy them into the repo). When one is named, check your fix with \`npm run eval -- <case> --no-judge\` in ion-core.\n` : ""}
 Where you are: a dedicated git worktree of the Ion repo on branch ${f.branch}, made from main. README.md explains the architecture (ion-core is TypeScript, ion-ear is Swift). ion-core/node_modules is linked in already.
 
 Scope:
@@ -282,6 +288,7 @@ export class FeedbackLoop {
       ...rating,
       ...score(rating, kind),
       status: "proposed",
+      ...(input.source === "self" ? { source: "self" as const, evidence: input.evidence ? [input.evidence] : [] } : {}),
       createdAt: at,
       updatedAt: at,
       notes: [],
@@ -300,6 +307,8 @@ export class FeedbackLoop {
       return { item, next: "Logged. Thank them in two or three words." };
     }
     this.setStatus(item, "proposed");
+    // What Ion finds about itself is only ever proposed: the user decides what gets built.
+    if (item.source === "self") return { item, next: "Proposed from Ion's own review; waiting for the user." };
     if (this.mode === "auto_small" && autoBuildable(item)) {
       const started = await this.build(item.id);
       return { item, next: `Small and safe, so building it now (${started.status}). Say so and that you'll report back.` };
@@ -473,6 +482,16 @@ export class FeedbackLoop {
     return f;
   }
 
+  /** The retro saw an open item's problem again: keep the evidence, and rate it as frequent once it keeps coming back. */
+  addEvidence(id: string, line: string) {
+    const f = this.must(id);
+    f.evidence = [...(f.evidence ?? []), line].slice(-10);
+    if (f.evidence.length >= 3 && f.frequency < 3) Object.assign(f, { frequency: 3 }, score({ ...f, frequency: 3 }, f.kind));
+    f.updatedAt = this.now().toISOString();
+    this.save();
+    log("feedback.evidence", { id: f.id, seen: f.evidence.length });
+  }
+
   rerate(id: string, patch: Partial<Rating>): Feedback {
     const f = this.must(id);
     for (const k of ["impact", "frequency", "urgency", "effort"] as const) if (patch[k] !== undefined) f[k] = clamp(patch[k]);
@@ -496,6 +515,8 @@ export class FeedbackLoop {
       kind: f.kind,
       priority: `P${f.priority}`,
       status: f.status,
+      found_by: f.source === "self" ? "Ion, reviewing its own conversations" : undefined,
+      seen: f.evidence?.length ? `${f.evidence.length} time${f.evidence.length > 1 ? "s" : ""}` : undefined,
       task_id: f.taskId,
       outcome: f.outcome?.slice(0, 400),
       protected_files_changed: f.protectedTouched?.length ? f.protectedTouched : undefined,
@@ -505,7 +526,7 @@ export class FeedbackLoop {
   status(id?: string) {
     if (id) {
       const f = this.get(id);
-      return f ? { ...this.brief(f), what: f.what, score: f.score, cost_usd: f.costUsd } : { error: `No feedback ${id}.` };
+      return f ? { ...this.brief(f), what: f.what, score: f.score, cost_usd: f.costUsd, evidence: f.evidence?.slice(-3) } : { error: `No feedback ${id}.` };
     }
     const open = this.open();
     return {

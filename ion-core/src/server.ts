@@ -6,7 +6,8 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { dictate } from "./dictation.js";
-import { endSession, log, startSession } from "./log.js";
+import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
+import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
 import { mintLiveSession, redeemTicket, relayLive } from "./live.js";
 import { mintRealtimeSession, promptVersion } from "./realtime.js";
@@ -35,6 +36,15 @@ const attention = new Attention();
 const workers = new Workers(store, attention);
 const feedback = new FeedbackLoop(workers, { notify: (text, urgency) => attention.push(text, urgency) });
 workers.onFinished = (task) => feedback.onTaskFinished(task);
+const retro = new Retro(feedback, { notify: (text, urgency) => attention.push(text, urgency) });
+if (config.retro) {
+  onSessionEnded((sessionId, file) => {
+    retro.review(file).catch((err) => log("retro.error", { sessionId, error: String(err) }));
+  });
+  setTimeout(() => {
+    retro.catchUp(sessionsDir, { skip: currentSessionId() }).catch((err) => log("retro.error", { error: String(err) }));
+  }, 10_000).unref();
+}
 const tools = new ToolHandler(store, workers, attention, (msg) => sendToEar(msg), feedback);
 workers.onDecisionClosed = (decisionId) => sendToEar({ type: "decision_closed", decisionId });
 
@@ -179,6 +189,26 @@ const server = createServer(async (req, res) => {
     } catch (err) {
       log("dictation.failed", { error: String(err instanceof Error ? err.message : err) });
       res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err instanceof Error ? err.message : err) }));
+    }
+    return;
+  }
+  if (req.method === "POST" && req.url === "/retro") {
+    // `npm run retro -- --apply`: review past conversations here, so feedback.json has one writer.
+    try {
+      const body = JSON.parse((await readBody(req, 64 * 1024)).toString("utf8") || "{}") as { sessions?: string[]; all?: boolean };
+      const results = body.all
+        ? await retro.catchUp(sessionsDir, { withinMs: Infinity, skip: currentSessionId() })
+        : (await Promise.all((body.sessions ?? []).map((s) => retro.review(s.includes("/") ? s : join(sessionsDir, `${s.replace(/\.jsonl$/, "")}.jsonl`), { force: true })))).filter(Boolean);
+      const brief = (f: { id: string; summary: string; priority: number }) => ({ id: f.id, summary: f.summary, priority: f.priority });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(
+        JSON.stringify(
+          results.map((r) => ({ session: r!.sessionId, created: r!.created.map(brief), updated: r!.updated.map(brief), skipped: r!.skipped.map((s) => `${s.finding.summary}: ${s.reason}`), evalCase: r!.evalCase })),
+          null,
+          2,
+        ),
+      );
+    } catch (err) {
+      res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
     }
     return;
   }

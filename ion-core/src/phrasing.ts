@@ -25,6 +25,7 @@ export const DEFAULT_PHRASES = {
   improvementNoChange: "The improvement {summary} ended without any change. {result}",
   improvementCancelled: "The improvement {summary} was cancelled and parked.",
   improvementError: "The improvement {summary} hit an error while checking: {error}.",
+  retroFound: "Looking back at {when}, I logged {count} to fix in myself. The main one: {summary}. Build it?",
 
   // How the voice model itself speaks about tasks. Used as examples in its instructions.
   dispatched: "On it, {doing}.",

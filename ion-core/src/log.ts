@@ -35,11 +35,27 @@ export function startSession(meta: Record<string, unknown>): string {
   return sessionId;
 }
 
+type SessionEndedListener = (sessionId: string, file: string) => void;
+const endedListeners: SessionEndedListener[] = [];
+
+/** Called after each conversation's session file is closed (the retro reviews it). */
+export function onSessionEnded(fn: SessionEndedListener) {
+  endedListeners.push(fn);
+}
+
 export function endSession(reason: string) {
-  if (!sessionId) return;
+  if (!sessionId || !sessionFile) return;
   log("session.ended", { sessionId, reason });
+  const ended = { id: sessionId, file: sessionFile };
   sessionId = undefined;
   sessionFile = undefined;
+  for (const fn of endedListeners) {
+    try {
+      fn(ended.id, ended.file);
+    } catch (err) {
+      log("session.ended_listener_error", { error: String(err) });
+    }
+  }
 }
 
 export function currentSessionId() {

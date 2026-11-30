@@ -33,6 +33,15 @@ Things you can say:
 Ids (f1, f2, …) are internal. Ion names items by their summary, and the tools match your words against summaries.
 - "Just fix small stuff yourself." · "Stop changing yourself."
 
+### Found by Ion itself
+
+After each conversation, the self-review (`ion-core/src/retro.ts`, see the README's Self-review section) files what it found as items with `source: "self"` and an `evidence` list: which conversation, how often, and an eval case for speech problems. They go through the same rubric and workflow, with three differences:
+- Never auto-built, in any mode: Ion proposes, the user decides.
+- Seen again while open: the evidence grows instead of a new item; after three sightings, frequency becomes 3.
+- Parked or declined: never raised again. Merged and seen again: filed anew as "…, again".
+
+`feedback_status` marks them `found_by`, and the voice model presents them as its own findings.
+
 ## 2. Routing
 
 | Kind | What happens |

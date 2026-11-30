@@ -44,6 +44,8 @@ AirPods ──► ion-ear (Swift menu-bar app)
 
 - **Improvement loop** (`ion-core/src/feedback.ts`, spec in `docs/feedback-loop.md`): tell Ion what to do better, a skill it should have, or what bugged you. `give_feedback` stores and ranks it, `feedback_status` lists what's open, and `act_on_feedback` builds, merges, parks, discards or re-rates an item. It (score = 2×impact + frequency + urgency − effort), preferences go straight to memory, and "build it" starts a worker on its own branch in `~/.ion/worktrees`. ion-core runs the tests on the branch itself, tells you when it's ready, and merges into `main` only after you say "merge it" and confirm. Never pushes. Protected files (`policy.ts`, `feedback.ts`, `workers.ts`) always ask first. `set_improve_mode`: `off`, `ask` (default) or `auto_small` (small, safe fixes build straight away). `npm run feedback` shows the list on screen.
 
+- **Self-review** (`ion-core/src/retro.ts`): after each conversation, Ion reviews its own recording and proposes fixes for what went wrong, so you don't have to notice and report everything yourself. See [Self-review](#self-review).
+
 ## Run it
 
 ```bash
@@ -98,6 +100,9 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 | `ION_LULL_MS` | `4000` | Quiet time before a "soon" update is spoken |
 | `ION_TIMEZONE` | the Mac's | Time zone for `current_time` |
 | `ION_IMPROVE_BUDGET_USD` | `3` | Spending cap per improvement build |
+| `ION_RETRO` | on | `0` stops Ion from reviewing its own conversations (see [Self-review](#self-review)) |
+| `ION_RETRO_MAX_PER_DAY` | `3` | Most new items the self-review adds to the improvement list per day |
+| `ION_RETRO_SLOW_MS` | `2500` | Typical reply time above which the self-review flags slow replies |
 | `ION_PORT` | `7811` | Port ion-core listens on (localhost only) |
 | `ION_HOME` | `~/.ion` | Where tasks, memory, settings and logs live |
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
@@ -201,6 +206,32 @@ A Claude judge, running on your Claude Code login, also checks for wrong claims 
 
 The replay is text only, and tools return what they returned in the recording. It tests what Ion says and which tools it calls, not how it sounds or its timing. Cases are transcripts of your real conversations, so they live in `~/.ion/eval-cases` on your Mac (or `ION_EVAL_CASES`) and never in the repo. On the first live session (case `first-run`), the problem count dropped from 111 in the recording to 11 in the replay.
 
+## Self-review
+
+When a conversation ends, ion-core reviews its recording (`ion-core/src/retro.ts`). If ion-core restarted mid-conversation, it reviews the missed ones from the last day when it starts. It looks for:
+- the eval rules above, on what Ion actually said. Most need two hits in one conversation; serious ones (an id said out loud, a goodbye without `end_conversation`, a question sent off as a task…) count once.
+- voice backend errors, three or more of the same kind, such as GPT-Live rejecting a message Ion sends.
+- voice tools that returned an error.
+- slow replies: a typical reply time over `ION_RETRO_SLOW_MS`.
+
+Each problem becomes an item on the improvement list, marked as found by Ion, with where it happened as evidence. For speech problems, the conversation is also saved as an eval case (`retro-<session>`), so a fix can be checked with `npm run eval -- retro-<session> --no-judge`. The build worker is told about it.
+
+You stay in charge:
+- Ion only proposes. Its own findings are never built without your "build it", even in `auto_small` mode.
+- The same problem again adds evidence to the open item rather than a new one. After three sightings it's rated as frequent.
+- A problem you parked or dropped is not raised again. One that comes back after its fix was merged is filed again, as "…, again".
+- At most `ION_RETRO_MAX_PER_DAY` new items a day, worst first. What doesn't fit waits and is filed first on a later day.
+- You hear about new findings through "what's new?", never as an interruption.
+
+Each conversation's numbers (reply times, interruptions, errors, rule hits, prompt version) go to `~/.ion/retro.jsonl`, and the state to `~/.ion/retro.json`.
+
+```bash
+cd ion-core
+npm run retro                        # the last 5 conversations: numbers and what Ion would file (writes nothing)
+npm run retro -- --all               # every conversation in ~/.ion/sessions
+npm run retro -- --apply --all       # file the findings through the running ion-core (daily cap applies)
+```
+
 ## Voice benchmark (GPT-Live vs Realtime)
 
 Realtime is ion-ear's default voice backend and GPT-Live an experimental alternative. `npm run bench:voice` compares the two, both given Ion's real instructions, context and tools. Each run speaks one synthetic request (generated once into `~/.ion/bench/audio`) at real-time pace. Tools return the eval stand-ins, so nothing real runs and nothing is sent. It records tool choice, latency, barge-in handling and cost to `~/.ion/bench/`.
@@ -220,7 +251,7 @@ On GPT-Live, Ion's tools go to a Responses backend (`ION_LIVE_DELEGATE_MODEL`) t
 
 **Verified:**
 - The live voice loop with AirPods Pro: workers, spoken decisions and nods.
-- 69 unit tests in `ion-core` (`npm test`), including the improvement loop against a throwaway git repo and the auto-restart rules.
+- 83 unit tests in `ion-core` (`npm test`), including the improvement loop against a throwaway git repo and the auto-restart rules.
 - The eval replay of the first session.
 
 **Not yet verified on hardware:**

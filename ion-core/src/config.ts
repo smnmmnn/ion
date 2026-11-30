@@ -52,4 +52,6 @@ export const config = {
   dictateTimeoutMs: Number(process.env.ION_DICTATE_TIMEOUT_MS ?? 6000),
   /** How long the user must be quiet before a "soon" notice is spoken. */
   lullMs: Number(process.env.ION_LULL_MS ?? 4000),
+  /** Review each finished conversation and propose fixes (src/retro.ts). ION_RETRO=0 turns it off. */
+  retro: process.env.ION_RETRO !== "0",
 };
