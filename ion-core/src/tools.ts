@@ -183,7 +183,7 @@ export const realtimeTools = [
     type: "function",
     name: "act_on_feedback",
     description:
-      "Act on a feedback item. build: start building it on its own branch (the user said 'build it', 'do it', 'go'). merge: put a built, tested improvement into Ion (needs a clear yes; say it changes Ion's code and, if it adds skills, installs them for workers). discard: drop it and delete its branch (needs a yes). park: keep it for later. rerate: change impact, frequency, urgency or effort.",
+      "Act on a feedback item. build: start building it on its own branch (the user said 'build it', 'do it', 'go'). merge: put a built, tested improvement into Ion (needs a clear yes; say it changes Ion's code and, if it adds skills, installs them for workers). If the Ion repo has uncommitted changes, merge sets them aside and puts them back by itself; don't ask about them, just relay its set_aside note. discard: drop it and delete its branch (needs a yes). park: keep it for later. rerate: change impact, frequency, urgency or effort.",
     parameters: {
       type: "object",
       properties: {
@@ -221,6 +221,50 @@ export const realtimeTools = [
 ] as const;
 
 const run = promisify(execFile);
+
+const git = async (cwd: string, args: string[]) => (await run("git", ["-C", cwd, ...args])).stdout;
+
+/**
+ * Merge a ready improvement even when the Ion repo has uncommitted changes, so a busy repo
+ * doesn't need a round trip: set them aside in a named stash, merge, and put them back.
+ * Nothing is lost: if the changes touch the same files as the merge, or can't be put back,
+ * the stash is kept under its name for the user to restore on screen.
+ */
+export async function mergeSettingAside(loop: FeedbackLoop, id: string) {
+  const repo = loop.repo;
+  const dirty = (await git(repo, ["diff", "--name-only", "HEAD"])).split("\n").filter(Boolean);
+  if (!dirty.length) return loop.merge(id);
+  const tag = `ion: set aside to merge ${id} at ${new Date().toISOString()}`;
+  await git(repo, ["stash", "push", "-m", tag]);
+  // The stash stack is shared with other checkouts: always find ours by its name, never by position.
+  const ours = async () =>
+    (await git(repo, ["stash", "list", "--format=%gd %gs"]))
+      .split("\n")
+      .find((l) => l.endsWith(tag))
+      ?.split(" ")[0];
+  const sha = (await git(repo, ["rev-parse", (await ours()) ?? "stash@{0}"])).trim();
+  const putBack = async () => {
+    await git(repo, ["stash", "apply", "--index", sha]);
+    const ref = await ours();
+    if (ref) await git(repo, ["stash", "drop", ref]);
+  };
+  let result: Awaited<ReturnType<FeedbackLoop["merge"]>>;
+  try {
+    result = await loop.merge(id);
+  } catch (err) {
+    await putBack().catch(() => {});
+    throw err;
+  }
+  const kept = `They're kept in a stash named "${tag}" to restore on screen.`;
+  const overlap = dirty.filter((f) => result.files.includes(f));
+  if (overlap.length) return { ...result, set_aside: `Your uncommitted changes to ${overlap.join(", ")} overlap this merge, so I didn't put them back. ${kept}` };
+  try {
+    await putBack();
+  } catch {
+    return { ...result, set_aside: `Your uncommitted changes couldn't be put back cleanly. ${kept}` };
+  }
+  return { ...result, set_aside: `Your uncommitted changes (${dirty.length} file${dirty.length === 1 ? "" : "s"}) were set aside for the merge and put back.` };
+}
 
 export function listProjects(): string[] {
   try {
@@ -393,7 +437,7 @@ export class ToolHandler {
           }
           case "merge":
             if (!confirmed) return { error: "Say what merging does (changes Ion's own code; installs any new skills for workers) and get a clear yes, then call again with user_confirmed true." };
-            return await loop.merge(id);
+            return await mergeSettingAside(loop, id);
           case "discard":
             if (!confirmed) return { error: "Get a clear yes to drop it and delete its branch, then call again with user_confirmed true." };
             return loop.brief(await loop.discard(id, "declined"));
