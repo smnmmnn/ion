@@ -10,6 +10,12 @@ These are the tools the voice model can call. ion-core runs them (`ion-core/src/
 
 `current_time` gives the local date, time and time zone (the Mac's, or `ION_TIMEZONE`). Each conversation also starts with today's date.
 
+## Costs
+
+`spending` tells you what Ion has cost today, in the last 7 days, the last 30 days (the default) or ever. Ask "what is Ion costing me?". It adds up the Claude cost of each task Ion ran, and names the priciest ones. Quick lookups and self-reviews aren't counted yet.
+
+OpenAI costs (the voice and dictation) are only included if you set `OPENAI_ADMIN_KEY`, because OpenAI's billing data needs an admin key, not the normal API key. Make one under Admin keys in the OpenAI dashboard. It covers your whole OpenAI account, so other apps on the same account show up too.
+
 ## Memory
 
 `remember` saves a lasting fact to `~/.ion/memory.md`: names and how to spell them, people, preferences, corrections. It's a plain list you can edit. Every conversation starts with it, plus a short recap of recently finished tasks.

@@ -7,6 +7,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | Setting | Default | What it does |
 |---|---|---|
 | `OPENAI_API_KEY` | — | Needed for voice |
+| `OPENAI_ADMIN_KEY` | — | Optional. Lets `spending` include OpenAI costs |
 | `ION_REALTIME_MODEL` | `gpt-realtime-2.1` | Realtime model |
 | `ION_VOICE` | `marin` | Voice |
 | `ION_PROJECTS_ROOT` | `~/Dev` | Where "in the X project" is looked up |

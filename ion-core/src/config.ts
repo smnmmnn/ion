@@ -13,6 +13,8 @@ export const config = {
   port: Number(process.env.ION_PORT ?? 7811),
   home: expand(process.env.ION_HOME ?? "~/.ion"),
   openaiKey: process.env.OPENAI_API_KEY ?? "",
+  /** Optional OpenAI admin key, only used to read what Ion spends (the `spending` tool). */
+  openaiAdminKey: process.env.OPENAI_ADMIN_KEY ?? "",
   realtimeModel: process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1",
   voice: process.env.ION_VOICE ?? "marin",
   projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
