@@ -16,7 +16,7 @@ AirPods ──► ion-ear (Swift menu-bar app)
                                          one session per task, risky steps → spoken decision
 ```
 
-- **ion-ear** handles everything to do with sound. It watches CoreAudio for a Bluetooth device named "AirPods", then makes it the default input and output. It listens for the wake phrase with on-device speech recognition, and keeps the last 2.5 s of audio so the words right after "hey Ion" aren't lost. It runs a conversation window that closes after 10 s of quiet. It streams audio to the voice model and plays the replies, and you can interrupt mid-sentence. Stem presses and head nods are handled here too.
+- **ion-ear** handles everything to do with sound. It watches CoreAudio for a Bluetooth device named "AirPods", then makes it the default input and output. It listens for the wake phrase with on-device speech recognition, and keeps the last 2.5 s of audio so the words right after "hey Ion" aren't lost. It runs a conversation window that closes after 10 s of quiet. It streams audio to the voice model and plays the replies, and you can interrupt mid-sentence. Stem presses and head nods are handled here too. It also draws Ion's activity in the MacBook notch and owns the talk shortcut (⌥Space).
 - **ion-core** holds the OpenAI key and starts each voice session. The voice backend is **GPT-Live** by default: GPT-Live has no short-lived client tokens, so ion-ear connects to `ws://127.0.0.1:7811/live` with a one-time ticket and ion-core relays the socket to OpenAI. Ion's tools run on GPT-Live's Responses backend (`ION_LIVE_DELEGATE_MODEL`) through delegation, and ion-core answers the calls as before. Set `ION_VOICE_BACKEND=realtime` in `ion-core/.env` and restart ion-core to go back to OpenAI Realtime, where ion-ear connects directly with a 10-minute token. It runs the voice model's tools:
   - **quick answers:** `lookup` answers a question in the same turn: one read-only Claude call (Haiku by default, `ION_LOOKUP_MODEL`) using your Claude Code connectors, such as Gmail and meeting notes, plus files and the web. In testing it took 8–11 s and cost about $0.005, against 30 s and $0.51 through a task. A soft tick plays while it runs.
   - **time:** `current_time` gives the local date, time and time zone (the Mac's, or `ION_TIMEZONE`). Each conversation also starts with today's date in the instructions.
@@ -116,7 +116,9 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
   "coreURL": "http://127.0.0.1:7811",
   "recordAudio": false,
   "logWakeTranscripts": false,
-  "liveIdleSeconds": 60
+  "liveIdleSeconds": 60,
+  "notch": true,
+  "hotkey": "option+space"
 }
 ```
 
@@ -129,6 +131,10 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 `"listenMode": "press"` keeps the mic closed until you press the stem. The AirPods then stay in their high-quality, low-drain mode until you start talking. With `"wake"` the mic is always open, so the AirPods are effectively on a call the whole time they're in.
 
 **Stem press:** opens or closes the conversation window, and stops Ion if it is talking.
+
+**Talk shortcut (`hotkey`, default ⌥Space):** does the same as a stem press, from any app. It also works without AirPods: Ion then uses the Mac's own mic and speakers, takes turns instead of letting you talk over it (press the shortcut to cut it off), and closes the mic when the conversation ends. Write it like `"ctrl+shift+i"` or `"cmd+f5"`; `"off"` disables it. It's a Carbon hot key, so it needs no Accessibility permission, but it fails (see `ear.log`) if another app already owns that combination. Wispr Flow's Fn key is untouched.
+
+**Notch (`notch`, default on):** while a conversation is open, the notch grows straight down, at its own width, and a silk ribbon of fine lines moves in that strip (after ElevenLabs' motion identity). Silver means you: the ribbon swells with your voice. Blue means Ion: a slow, folding twist while it works (waiting for the reply or running a tool), then the ribbon follows its voice. With nobody talking it rests in a gentle swell. When idle it's hidden and the notch looks normal. Hover over the notch to see the state, the last thing said and the shortcut. Click it to talk. On Macs without a notch it's a pill at the top of the screen. It sits above all windows, on every Space and over full-screen apps, and only takes the mouse while you hover over it. `.build/debug/IonEar --notch-demo` (after `swift build`) runs the overlay alone, cycling through the states with made-up audio levels, for working on the design.
 
 `"recordAudio": true` also saves each conversation's audio, your side and Ion's, as WAV files next to its session log. It's off by default because it records the people around you too.
 

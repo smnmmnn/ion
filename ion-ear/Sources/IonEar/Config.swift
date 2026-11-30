@@ -56,6 +56,11 @@ enum Config {
     /// Log what the wake-phrase recognizer hears (last few words) to tune wakePhrases. Off by default.
     static let logWakeTranscripts = flag("logWakeTranscripts", env: "ION_LOG_WAKE", default: false)
 
+    /// Show Ion's activity in the MacBook notch (a small pill in the menu bar on Macs without one).
+    static let notch = flag("notch", env: "ION_NOTCH", default: true)
+    /// System-wide shortcut that opens or closes a conversation, like a stem press. "off" disables it.
+    static let hotkey = value("hotkey", env: "ION_HOTKEY") ?? "option+space"
+
     static var token: String {
         (try? String(contentsOfFile: ionHome + "/token", encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

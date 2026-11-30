@@ -18,6 +18,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let gestures = HeadGestures()
 
     private var statusItem: NSStatusItem!
+    private var notch: NotchOverlay?
+    private var hotkey: GlobalHotkey?
     private var headset: Headset?
     private var paused = false
 
@@ -29,6 +31,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var currentItemId = ""
     private var fetchingSession = false
     private var liveIdleTimer: Timer?
+    /// The user has finished a turn (or Ion was asked to speak) and no reply audio has arrived yet.
+    private var awaitingReply = false
 
     // Tool calls in flight for the current response
     private var pendingCalls = Set<String>()
@@ -59,6 +63,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        setUpNotchAndHotkey()
         requestPermissions()
         wireCallbacks()
         core.connect()
@@ -66,6 +71,28 @@ final class AppController: NSObject, NSApplicationDelegate {
         headsetMonitor.start()
         refreshMenu()
         Log.info("ion-ear started (mode: \(Config.listenMode.rawValue), core: \(Config.coreURL.absoluteString), recordAudio: \(Config.recordAudio))")
+    }
+
+    private func setUpNotchAndHotkey() {
+        if Config.hotkey.lowercased() != "off" {
+            if let key = GlobalHotkey(Config.hotkey) {
+                key.onPress = { [weak self] in self?.talkKeyPressed(source: "hotkey") }
+                if key.register() { hotkey = key }
+            } else {
+                Log.info("hotkey: could not read \"\(Config.hotkey)\"; use something like \"option+space\"")
+            }
+        }
+        guard Config.notch else { return }
+        let overlay = NotchOverlay()
+        overlay.model.hotkeyHint = hotkey?.display ?? "Click"
+        overlay.model.onClick = { [weak self] in self?.talkKeyPressed(source: "notch") }
+        notch = overlay
+        mic.onLevel = { [weak overlay] level in
+            DispatchQueue.main.async { overlay?.model.micLevel = level }
+        }
+        player.onLevel = { [weak overlay] level in
+            DispatchQueue.main.async { overlay?.model.outLevel = level }
+        }
     }
 
     private func requestPermissions() {
@@ -120,6 +147,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self.player.beginItem()
                 self.recordFirstAudio()
             }
+            self.awaitingReply = false
             self.player.enqueue(pcm)
             self.ionTrack?.write(pcm)
             self.closeTimer?.invalidate()
@@ -128,6 +156,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         realtime.onSpeechStarted = { [weak self] in
             guard let self else { return }
             self.userSpeaking = true
+            self.awaitingReply = false
             // Speaking is the clearer answer: drop a gesture that hasn't been sent yet, and stop watching.
             if let held = self.heldGesture {
                 held.timer.invalidate()
@@ -151,6 +180,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         realtime.onSpeechStopped = { [weak self] in
             self?.userSpeaking = false
+            self?.awaitingReply = true
             self?.speechStoppedAt = Date()
             self?.reportVoiceState()
         }
@@ -164,6 +194,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             if !calls.isEmpty { self.startWorkingSound() }
             if calls.isEmpty {
+                self.awaitingReply = false
                 if self.afterReply != .none { self.afterReplyArmed = true }
                 self.runAfterReplyIfDone()
                 self.scheduleClose()
@@ -171,6 +202,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.reportVoiceState()
         }
         realtime.onTranscript = { [weak self] role, text, status in
+            self?.notch?.setTranscript(role: role, text: text)
             self?.core.send(["type": "transcript", "role": role, "text": text, "status": status])
         }
         realtime.onClosed = { [weak self] in
@@ -180,6 +212,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.callStarted.removeAll()
             self.stopWorkingSound()
             self.stopRecording()
+            self.awaitingReply = false
+            self.reportVoiceState()
             self.core.event("realtime_closed")
         }
 
@@ -248,7 +282,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: Conversation window
 
     private func openGate(reason: String) {
-        guard !paused, headset != nil || reason == "menu" else { return }
+        guard !paused, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
         liveIdleTimer?.invalidate()
         if !gateOpen {
             gateOpen = true
@@ -277,13 +311,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard gateOpen else { return }
         gateOpen = false
         userSpeaking = false
+        awaitingReply = false
         afterReply = .none
         afterReplyArmed = false
         realtime.clearInputBuffer()
         scheduleLiveIdleClose()
-        if Config.listenMode == .press {
+        if Config.listenMode == .press || headset == nil {
+            // No AirPods (a hotkey conversation on the Mac's own mic): never leave the mic open.
             mic.stop()
-        } else if headset != nil && !paused {
+        } else if !paused {
             wake.start()
         }
         if !silent { Earcon.close.play() }
@@ -339,6 +375,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func micAudio(_ pcm: Data) {
+        // Without AirPods Ion speaks through the Mac's speakers and the mic would hear it and
+        // interrupt itself, so talk in turns: press the hotkey to cut Ion off instead.
+        if gateOpen && headset == nil && player.isPlaying { return }
         if gateOpen {
             realtime.appendAudio(pcm)
             userTrack?.write(pcm)
@@ -415,6 +454,13 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func stemPressed() {
         Log.info("stem: press")
+        talkKeyPressed(source: "press")
+    }
+
+    /// Stem press, hotkey and a click on the notch all do the same: stop Ion if it's talking,
+    /// otherwise open or close the conversation.
+    private func talkKeyPressed(source: String) {
+        if source != "press" { Log.info("\(source): press") }
         if player.isPlaying {
             // Press while Ion talks = stop talking.
             realtime.cancelResponse()
@@ -423,9 +469,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             reportVoiceState()
             scheduleClose()
         } else if gateOpen {
-            closeGate(reason: "press")
+            closeGate(reason: source)
         } else {
-            openGate(reason: "press")
+            openGate(reason: source)
         }
     }
 
@@ -452,6 +498,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             openGate(reason: "announce")
             announcedAt = Date()
             speechStoppedAt = nil
+            awaitingReply = true
             realtime.inject(text)
             if msg["decisionId"] is String { armGesturesAfterSpeech = true }
         case "decision_closed":
@@ -475,6 +522,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func reportVoiceState() {
+        updateNotch()
         let state: String
         if userSpeaking { state = "user_speaking" }
         else if player.isPlaying || !pendingCalls.isEmpty { state = "agent_speaking" }
@@ -485,16 +533,31 @@ final class AppController: NSObject, NSApplicationDelegate {
         core.send(["type": "voice_state", "state": state])
     }
 
+    private func updateNotch() {
+        guard let notch else { return }
+        if userSpeaking { notch.setState(.userSpeaking) }
+        else if player.isPlaying { notch.setState(.ionSpeaking) }
+        else if !pendingCalls.isEmpty || awaitingReply { notch.setState(.thinking) }
+        else if gateOpen { notch.setState(.listening) }
+        else { notch.setState(.idle) }
+    }
+
     // MARK: Menu bar
 
     private func refreshMenu() {
         let symbol = paused ? "pause.circle" : gateOpen ? "waveform.circle.fill" : headset != nil ? "waveform" : "waveform.slash"
         statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Ion")
+        notch?.model.detail = [
+            paused ? "Paused" : nil,
+            headset?.name ?? "Mac microphone",
+            core.connected ? nil : "ion-core not running",
+        ].compactMap { $0 }.joined(separator: " · ")
 
         let menu = NSMenu()
         menu.addItem(withTitle: "Headset: \(headset?.name ?? "not connected")", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "Core: \(core.connected ? "connected" : "not running")", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "Listening: \(Config.listenMode == .wake ? "wake phrase" : "stem press")", action: nil, keyEquivalent: "")
+        if let hotkey { menu.addItem(withTitle: "Talk shortcut: \(hotkey.display)", action: nil, keyEquivalent: "") }
         if Config.recordAudio { menu.addItem(withTitle: "Recording audio", action: nil, keyEquivalent: "") }
         menu.addItem(.separator())
         menu.addItem(item(gateOpen ? "End conversation" : "Talk now", #selector(toggleTalk)))

@@ -12,6 +12,8 @@ final class MicCapture {
     var onPCM: ((Data) -> Void)?
     /// Called on the audio thread.
     var onBuffer: ((AVAudioPCMBuffer) -> Void)?
+    /// Loudness 0…1 of each captured chunk, for the notch waveform. Called on the audio thread.
+    var onLevel: ((Float) -> Void)?
     private(set) var running = false
 
     private var engine = AVAudioEngine()
@@ -77,6 +79,14 @@ final class MicCapture {
             return buffer
         }
         guard error == nil, out.frameLength > 0, let channel = out.int16ChannelData else { return }
+        if let onLevel {
+            var sum: Float = 0
+            for i in 0..<Int(out.frameLength) {
+                let v = Float(channel[0][i]) / 32768
+                sum += v * v
+            }
+            onLevel(loudness(rms: (sum / Float(out.frameLength)).squareRoot()))
+        }
         onPCM?(Data(bytes: channel[0], count: Int(out.frameLength) * MemoryLayout<Int16>.size))
     }
 }
@@ -85,6 +95,8 @@ final class MicCapture {
 final class SpeechPlayer {
     /// Called on the main thread when everything queued has played.
     var onIdle: (() -> Void)?
+    /// Loudness 0…1 of what is actually coming out of the speakers right now. Called on the audio thread.
+    var onLevel: ((Float) -> Void)?
 
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
@@ -99,6 +111,12 @@ final class SpeechPlayer {
     init() {
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
+        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
+            guard let self, let onLevel = self.onLevel, let data = buffer.floatChannelData, buffer.frameLength > 0 else { return }
+            var sum: Float = 0
+            for i in 0..<Int(buffer.frameLength) { sum += data[0][i] * data[0][i] }
+            onLevel(loudness(rms: (sum / Float(buffer.frameLength)).squareRoot()))
+        }
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             self?.flush()
             self?.ensureRunning()
@@ -160,6 +178,12 @@ final class SpeechPlayer {
         guard let nodeTime = node.lastRenderTime, let playerTime = node.playerTime(forNodeTime: nodeTime) else { return 0 }
         return playerTime.sampleTime
     }
+}
+
+/// Maps RMS to 0…1 on a -50…-10 dBFS scale, which is roughly where speech lives.
+func loudness(rms: Float) -> Float {
+    guard rms > 0 else { return 0 }
+    return min(1, max(0, (20 * log10(rms) + 50) / 40))
 }
 
 /// Bounded buffer of the last couple of seconds of mic audio, so the words right
