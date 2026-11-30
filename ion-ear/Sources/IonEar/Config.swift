@@ -34,6 +34,8 @@ enum Config {
     static let headsetMatch = value("headsetMatch", env: "ION_HEADSET_MATCH") ?? "AirPods"
     static let listenMode = ListenMode(rawValue: value("listenMode", env: "ION_LISTEN") ?? "wake") ?? .wake
     static let wakeLocale = value("wakeLocale", env: "ION_WAKE_LOCALE") ?? "en-US"
+    /// Wake-phrase engine: "auto" (SpeechAnalyzer on macOS 26+, else SFSpeechRecognizer), "analyzer" or "legacy".
+    static let wakeEngine = value("wakeEngine", env: "ION_WAKE_ENGINE") ?? "auto"
     static let wakePhrases: [String] = (value("wakePhrases", env: "ION_WAKE_PHRASES")
         ?? "hey ion,hi ion,okay ion,hey ian,hey eon,hey aeon,hey iron,hey ayan,hey i on,hey eye on,hey ions,hey eyon,hey aion,hey ein,hey ayn,hey ione,hey i an,hey eye in,hi eon,okay eon")
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }

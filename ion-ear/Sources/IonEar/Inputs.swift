@@ -5,10 +5,22 @@ import MediaPlayer
 import Speech
 
 /// Listens for the wake phrase on this Mac (on-device speech recognition, nothing is sent anywhere).
+/// On macOS 26 and later it uses SpeechAnalyzer, biased toward "Ion" (see WakeAnalyzer.swift); until
+/// that is ready, or with `"wakeEngine": "legacy"`, it uses the older SFSpeechRecognizer.
 final class WakeWordDetector {
+    enum Engine: String { case auto, analyzer, legacy }
+
     var onWake: (() -> Void)?
     /// "Dictate" said as the first word after a pause (see Config.dictateWords).
     var onDictate: (() -> Void)?
+
+    private let engineChoice: Engine
+    /// AnalyzerWakeEngine on macOS 26+, once its model is ready.
+    private var analyzerBox: AnyObject?
+    private var analyzerSession = 0
+    private var finalWords: [HeardWord] = []
+    private var volatileWords: [HeardWord] = []
+    private var usingAnalyzer = false
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: Config.wakeLocale))
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -25,6 +37,40 @@ final class WakeWordDetector {
     private var statsTimer: Timer?
     private var pauseTimer: Timer?
     private let lock = NSLock()
+
+    static let contextualStrings = ["Ion", "hey Ion", "hi Ion", "okay Ion"]
+
+    init(engine: Engine = Engine(rawValue: Config.wakeEngine) ?? .auto, onReady: (() -> Void)? = nil) {
+        engineChoice = engine
+        guard engine != .legacy else { onReady?(); return }
+        guard #available(macOS 26.0, *) else {
+            if engine == .analyzer { Log.info("wake: SpeechAnalyzer needs macOS 26; using SFSpeechRecognizer") }
+            onReady?()
+            return
+        }
+        let analyzer = AnalyzerWakeEngine(
+            locale: Locale(identifier: Config.wakeLocale),
+            contextualStrings: Self.contextualStrings + Config.dictateWords)
+        analyzer.onResult = { [weak self] words, isFinal, session in self?.analyzerResult(words, isFinal: isFinal, session: session) }
+        Task { @MainActor [weak self] in
+            let ok = await analyzer.prepare()
+            guard let self else { return }
+            if ok {
+                self.analyzerBox = analyzer
+                Log.info("wake: SpeechAnalyzer ready (\(Config.wakeLocale))")
+                // Switch over if we were already listening with the old recognizer.
+                if self.active && !self.usingAnalyzer {
+                    self.announcedListening = false
+                    self.lastBegin = .distantPast
+                    self.begin()
+                }
+            }
+            onReady?()
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private var analyzer: AnalyzerWakeEngine? { analyzerBox as? AnalyzerWakeEngine }
 
     func start() {
         active = true
@@ -54,13 +100,51 @@ final class WakeWordDetector {
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         let request = self.request
-        if request != nil { buffersFed += 1 }
+        let toAnalyzer = usingAnalyzer
+        if request != nil || toAnalyzer { buffersFed += 1 }
         lock.unlock()
-        request?.append(buffer)
+        if toAnalyzer {
+            if #available(macOS 26.0, *) { analyzer?.append(buffer) }
+        } else {
+            request?.append(buffer)
+        }
     }
 
     private func begin() {
         guard active else { return end() }
+        if #available(macOS 26.0, *), let analyzer, analyzer.ready {
+            end()
+            generation += 1
+            finalWords = []
+            volatileWords = []
+            analyzerSession = analyzer.start()
+            lock.lock()
+            usingAnalyzer = true
+            lock.unlock()
+            if !announcedListening {
+                announcedListening = true
+                Log.info("wake: listening for \"\(Config.wakePhrases.first ?? "")\" (SpeechAnalyzer, on device)")
+            }
+            return
+        }
+        beginLegacy()
+    }
+
+    private func analyzerResult(_ words: [HeardWord], isFinal: Bool, session: Int) {
+        guard active, usingAnalyzer, session == analyzerSession else { return }
+        results += 1
+        if isFinal {
+            finalWords += words
+            volatileWords = []
+            // Keep only the last stretch: matching looks at the start of an utterance and the last few words.
+            if finalWords.count > 40 { finalWords.removeFirst(finalWords.count - 40) }
+        } else {
+            volatileWords = words
+        }
+        heard(finalWords + volatileWords, gen: generation)
+    }
+
+    private func beginLegacy() {
         guard let recognizer, recognizer.isAvailable else {
             Log.info("wake: speech recognizer unavailable for \(Config.wakeLocale)")
             return
@@ -79,9 +163,9 @@ final class WakeWordDetector {
         if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
         if !announcedListening {
             announcedListening = true
-            Log.info("wake: listening for \"\(Config.wakePhrases.first ?? "")\" (on-device: \(recognizer.supportsOnDeviceRecognition), authorization: \(SFSpeechRecognizer.authorizationStatus().rawValue))")
+            Log.info("wake: listening for \"\(Config.wakePhrases.first ?? "")\" (SFSpeechRecognizer, on-device: \(recognizer.supportsOnDeviceRecognition), authorization: \(SFSpeechRecognizer.authorizationStatus().rawValue))")
         }
-        request.contextualStrings = ["Ion", "hey Ion"] + Config.dictateWords
+        request.contextualStrings = Self.contextualStrings + Config.dictateWords
         request.addsPunctuation = false
         lock.lock()
         self.request = request
@@ -92,38 +176,8 @@ final class WakeWordDetector {
                 guard let self, self.active, gen == self.generation else { return }
                 if result != nil { self.results += 1 }
                 if let transcription = result?.bestTranscription {
-                    let text = transcription.formattedString
-                    self.pauseTimer?.invalidate()
-                    if self.startsUtteranceWithDictate(transcription) {
-                        Log.info("wake: heard \"\(text)\", starting dictation")
-                        self.pauseTimer?.invalidate()
-                        self.end()
-                        self.onDictate?()
-                        return
-                    }
-                    if self.matches(text) {
-                        Log.info("wake: heard \"\(text)\"")
-                        self.fire()
-                        return
-                    }
-                    if self.startsUtteranceWithHeyI(transcription) {
-                        Log.info("wake: heard \"\(text)\" at the start of an utterance")
-                        self.fire()
-                        return
-                    }
-                    if self.endsAtPausePhrase(text) {
-                        // "Hey I" counts only if no more words arrive in the next moment.
-                        self.pauseTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
-                            guard let self, self.active, gen == self.generation else { return }
-                            Log.info("wake: heard \"\(text)\" then a pause")
-                            self.fire()
-                        }
-                    }
-                    // Only the last few words, and only when asked for: this is everything said near you.
-                    if Config.logWakeTranscripts {
-                        let tail = text.split(separator: " ").suffix(6).joined(separator: " ")
-                        if tail != self.lastHeard { self.lastHeard = tail; Log.info("wake: heard (no match) \"\(tail)\"") }
-                    }
+                    let words = transcription.segments.map { HeardWord(text: $0.substring, start: $0.timestamp, duration: $0.duration) }
+                    if self.heard(words, gen: gen) { return }
                 }
                 if let error {
                     let description = "\((error as NSError).domain) \((error as NSError).code): \(error.localizedDescription)"
@@ -137,6 +191,45 @@ final class WakeWordDetector {
         }
         // Recognition tasks degrade on very long input; start fresh regularly.
         restartTimer = Timer.scheduledTimer(withTimeInterval: 40, repeats: false) { [weak self] _ in self?.begin() }
+    }
+
+    /// Checks what has been heard so far for the wake phrase or "dictate". Returns true when it fired.
+    @discardableResult
+    private func heard(_ words: [HeardWord], gen: Int) -> Bool {
+        let text = words.map(\.text).joined(separator: " ")
+        pauseTimer?.invalidate()
+        if startsUtteranceWithDictate(words) {
+            Log.info("wake: heard \"\(text)\", starting dictation")
+            end()
+            onDictate?()
+            return true
+        }
+        if matches(text) {
+            Log.info("wake: heard \"\(text)\"")
+            fire()
+            return true
+        }
+        // The old recognizer hears "Hey Ion, what's…" as "Hey I what's…", so it also accepts "Hey I" at the
+        // start of an utterance. SpeechAnalyzer hears "Ion", and the rule would wake on "Hey, I think…".
+        if !usingAnalyzer && startsUtteranceWithHeyI(words) {
+            Log.info("wake: heard \"\(text)\" at the start of an utterance")
+            fire()
+            return true
+        }
+        if endsAtPausePhrase(text) {
+            // "Hey I" counts only if no more words arrive in the next moment.
+            pauseTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
+                guard let self, self.active, gen == self.generation else { return }
+                Log.info("wake: heard \"\(text)\" then a pause")
+                self.fire()
+            }
+        }
+        // Only the last few words, and only when asked for: this is everything said near you.
+        if Config.logWakeTranscripts {
+            let tail = text.split(separator: " ").suffix(6).joined(separator: " ")
+            if tail != lastHeard { lastHeard = tail; Log.info("wake: heard (no match) \"\(tail)\"") }
+        }
+        return false
     }
 
     private func fire() {
@@ -154,12 +247,15 @@ final class WakeWordDetector {
         lock.lock()
         request?.endAudio()
         request = nil
+        let wasAnalyzer = usingAnalyzer
+        usingAnalyzer = false
         lock.unlock()
+        if wasAnalyzer, #available(macOS 26.0, *) { analyzer?.stop() }
     }
 
     private func normalized(_ text: String) -> String {
         text.lowercased().replacingOccurrences(of: "[^a-z ]", with: " ", options: .regularExpression)
-            .split(separator: " ").joined(separator: " ")
+            .split(separator: " ").map { $0 == "ok" ? "okay" : String($0) }.joined(separator: " ")
     }
 
     private func matches(_ text: String) -> Bool {
@@ -167,37 +263,33 @@ final class WakeWordDetector {
         return Config.wakePhrases.contains { words.contains(" " + $0 + " ") }
     }
 
+    /// Gap in seconds between a word and the one before it, when both are timed.
+    private func gapBefore(_ i: Int, in words: [HeardWord]) -> Double? {
+        guard i > 0, words[i].start >= 0, words[i - 1].start >= 0, words.contains(where: { $0.start > 0 }) else { return nil }
+        return words[i].start - (words[i - 1].start + words[i - 1].duration)
+    }
+
     /// "Hey I …" right after a moment of quiet: how the recognizer hears "Hey Ion, what's…" said in one breath.
     /// Mid-conversation "hey, I think…" doesn't count because it isn't preceded by silence.
-    private func startsUtteranceWithHeyI(_ t: SFTranscription) -> Bool {
-        let segments = t.segments
-        guard segments.count >= 3 else { return false } // "Hey I" alone is left to the pause rule
+    private func startsUtteranceWithHeyI(_ words: [HeardWord]) -> Bool {
+        guard words.count >= 3 else { return false } // "Hey I" alone is left to the pause rule
         let greetings: Set<String> = ["hey", "hi", "okay"]
         let names: Set<String> = ["i", "eye", "ion", "ian", "eon", "aion"]
-        let timed = segments.contains { $0.timestamp > 0 }
-        for i in 0..<(segments.count - 1) {
-            guard greetings.contains(normalized(segments[i].substring)), names.contains(normalized(segments[i + 1].substring)) else { continue }
+        for i in 0..<(words.count - 1) {
+            guard greetings.contains(normalized(words[i].text)), names.contains(normalized(words[i + 1].text)) else { continue }
             if i == 0 { return true }
-            if timed {
-                let prev = segments[i - 1]
-                if segments[i].timestamp - (prev.timestamp + prev.duration) >= 0.8 { return true }
-            }
+            if let gap = gapBefore(i, in: words), gap >= 0.8 { return true }
         }
         return false
     }
 
     /// "Dictate …" at the start of an utterance (first word heard, or after 0.8 s of quiet).
     /// Mid-sentence ("we shouldn't let them dictate the terms") it doesn't count.
-    private func startsUtteranceWithDictate(_ t: SFTranscription) -> Bool {
+    private func startsUtteranceWithDictate(_ words: [HeardWord]) -> Bool {
         guard onDictate != nil, !Config.dictateWords.isEmpty else { return false }
-        let segments = t.segments
-        let timed = segments.contains { $0.timestamp > 0 }
-        for (i, segment) in segments.enumerated() where Config.dictateWords.contains(normalized(segment.substring)) {
+        for (i, word) in words.enumerated() where Config.dictateWords.contains(normalized(word.text)) {
             if i == 0 { return true }
-            if timed {
-                let prev = segments[i - 1]
-                if segment.timestamp - (prev.timestamp + prev.duration) >= 0.8 { return true }
-            }
+            if let gap = gapBefore(i, in: words), gap >= 0.8 { return true }
         }
         return false
     }

@@ -7,6 +7,12 @@ if CommandLine.arguments.contains("--notch-demo") {
     let demo = NotchDemo()
     _ = demo
     app.run()
+} else if CommandLine.arguments.contains("--wake-test") {
+    // Plays recorded clips through the wake detector and reports what fired.
+    app.setActivationPolicy(.prohibited)
+    let test = WakeTest(arguments: CommandLine.arguments)
+    test.run()
+    app.run()
 } else {
     let controller = AppController()
     app.delegate = controller

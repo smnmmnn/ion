@@ -117,6 +117,7 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
   "takeOverDefaults": true,
   "wakePhrasesAtPause": "hey i,hi i,hey eye",
   "wakeLocale": "en-US",
+  "wakeEngine": "auto",
   "coreURL": "http://127.0.0.1:7811",
   "recordAudio": false,
   "logWakeTranscripts": false,
@@ -128,8 +129,9 @@ Workers use your normal Claude Code setup: its login, settings, MCP servers and 
 }
 ```
 
-- `wakePhrasesAtPause`: phrases the recognizer often stops at ("Hey I" for "Hey Ion"). They wake Ion if you pause after them, or if they start an utterance.
+- `wakePhrasesAtPause`: phrases the recognizer often stops at ("Hey I" for "Hey Ion"). They wake Ion if you pause after them. With the older recognizer they also wake it when they start an utterance; SpeechAnalyzer hears "Ion" well enough that it skips that rule, which used to wake on "Hey, I think…".
 - `wakeLocale`: language of the on-device wake-phrase recognizer.
+- `wakeEngine`: `auto` (default) uses Apple's SpeechAnalyzer on macOS 26 and later, biased toward "Ion" with contextual strings and a small custom language model (built once into `~/.ion/wake-model`; the speech model downloads on first use). Until it is ready, and on older macOS, it uses SFSpeechRecognizer. `legacy` always uses SFSpeechRecognizer; `analyzer` asks for SpeechAnalyzer. On 24 synthetic clips (three macOS voices) SpeechAnalyzer woke on 11 of 12 wake phrases, started 3 of 3 dictations and ignored all 9 near misses. `.build/debug/IonEar --wake-test <folder>` replays your own `.wav` clips through the detector (name them `neg_*` for clips that shouldn't wake Ion, `dictate_*` for dictations).
 - `coreURL`: where ion-core runs.
 - `liveIdleSeconds`: GPT-Live bills for every second a session is open, so ion-ear ends it this long after the conversation window closes; the next window starts a fresh session (about a second to connect, and the earlier conversation is no longer in the model's context). Realtime sessions stay open while the AirPods are in.
 - `logWakeTranscripts`: writes the last few words the wake recognizer hears to `~/.ion/ear.log`, for tuning. Off by default because it logs what people near you say.
@@ -228,7 +230,7 @@ On GPT-Live, Ion's tools go to a Responses backend (`ION_LIVE_DELEGATE_MODEL`) t
 - Bluetooth range, and the laptop must stay awake.
 - With an ad-hoc signature, macOS may ask for permissions again after each rebuild. Set `ION_SIGN_IDENTITY` to a real signing identity to avoid that.
 - Claiming "now playing" for stem presses can conflict with music apps.
-- The wake phrase uses Apple's general speech recognizer, so it misses sometimes. Tune `wakePhrases` from what `ear.log` shows it heard.
+- The wake phrase uses Apple's general speech recognizer, biased toward "Ion", so it can still miss. It is only tested on synthetic voices so far. Tune `wakePhrases` from what `ear.log` shows it heard.
 
 ## Next
 
