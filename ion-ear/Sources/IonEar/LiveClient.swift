@@ -91,7 +91,25 @@ final class LiveClient: NSObject, URLSessionWebSocketDelegate, VoiceClient {
     private var newTurnPending = true
     private var turnAudioStartedAt: Date?
     private var dropOutput = false
+    /// Ion is mid-utterance (voiced audio recently), so short silences are part of its speech.
+    private var speakingSpan = false
+    private var silentMsInSpan = 0.0
     private var muted = false
+
+    /// Silence longer than this ends Ion's utterance; shorter pauses are played as they are.
+    static let pauseKeptMs = 600.0
+    /// RMS (16-bit) above which a chunk is speech. GPT-Live's filler audio is digital silence (0); quiet speech onsets measured about 280.
+    static let voicedRMS = 200.0
+
+    static func isVoiced(_ pcm16: Data) -> Bool {
+        let n = pcm16.count / 2
+        guard n > 0 else { return false }
+        var sum = 0.0
+        pcm16.withUnsafeBytes { raw in
+            for s in raw.bindMemory(to: Int16.self) { sum += Double(s) * Double(s) }
+        }
+        return (sum / Double(n)).squareRoot() > voicedRMS
+    }
     private var calls: [FunctionCall] = []
     private var quietDone: (status: String, timer: Timer)?
 
@@ -161,6 +179,7 @@ final class LiveClient: NSObject, URLSessionWebSocketDelegate, VoiceClient {
         guard state == .open else { return }
         dropOutput = true
         flushBotText(status: "cancelled")
+        speakingSpan = false
     }
 
     /// No truncate in GPT-Live; it tracks what was heard itself.
@@ -201,6 +220,24 @@ final class LiveClient: NSObject, URLSessionWebSocketDelegate, VoiceClient {
         switch type {
         case "session.output_audio.delta":
             guard !dropOutput, let b64 = (event["delta"] ?? event["audio"]) as? String, let pcm = Data(base64Encoded: b64) else { return }
+            // GPT-Live streams output audio nonstop, mostly digital silence. Only voiced audio
+            // (plus short pauses inside it) counts as Ion speaking; the rest is dropped so it
+            // doesn't end the user's turn, keep the player busy or hold off "response done".
+            let voiced = Self.isVoiced(pcm)
+            if voiced {
+                silentMsInSpan = 0
+                speakingSpan = true
+            } else {
+                guard speakingSpan else { return }
+                silentMsInSpan += Double(pcm.count / 2) / realtimeSampleRate * 1000
+                if silentMsInSpan > Self.pauseKeptMs {
+                    speakingSpan = false
+                    return
+                }
+                // A pause inside Ion's speech: play it so the timing stays natural.
+                onAudio?(pcm, "live-\(turn)")
+                return
+            }
             if userSpeaking { userStopped() }
             if newTurnPending {
                 newTurnPending = false
@@ -220,6 +257,7 @@ final class LiveClient: NSObject, URLSessionWebSocketDelegate, VoiceClient {
                 if !lateTail {
                     dropOutput = false
                     newTurnPending = true
+                    speakingSpan = false
                     flushBotText(status: "completed")
                     onSpeechStarted?()
                 }
@@ -338,6 +376,7 @@ final class LiveClient: NSObject, URLSessionWebSocketDelegate, VoiceClient {
         flushBotText(status: "incomplete")
         userSpeaking = false
         userText = ""
+        speakingSpan = false
         calls.removeAll()
         turnAudioStartedAt = nil
         newTurnPending = true

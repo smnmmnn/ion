@@ -23,7 +23,8 @@ export const LIVE_ADDENDUM = `Tools on this connection run in a backend you dele
 
 export function liveSessionStart(store: TaskStore, workers: Workers) {
   const { session } = sessionUpdate(store, workers);
-  const instructions = `${session.instructions}\n\n${LIVE_ADDENDUM}`;
+  const backend = `This conversation runs on OpenAI GPT-Live (${config.liveModel}), with tools on ${config.liveDelegateModel}. If asked which voice model or backend you run on, say so.`;
+  const instructions = `${session.instructions}\n\n${LIVE_ADDENDUM}\n\n${backend}`;
   return {
     type: "session.start",
     session: {

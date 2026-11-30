@@ -8,7 +8,7 @@ import { test } from "node:test";
 import WebSocket, { WebSocketServer } from "ws";
 
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
-delete process.env.ION_VOICE_BACKEND;
+process.env.ION_VOICE_BACKEND = ""; // set, not deleted, so a local .env can't fill it back in
 process.env.OPENAI_API_KEY ||= "sk-test";
 const { config, parseVoiceBackend } = await import("../src/config.js");
 const { liveSessionStart, mintLiveSession, issueTicket, redeemTicket, relayLive } = await import("../src/live.js");
