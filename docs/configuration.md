@@ -25,6 +25,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
 | `ION_RETRO` | on | `0` stops Ion from reviewing its own conversations. See [Self-review](self-review.md) |
 | `ION_RETRO_MAX_PER_DAY` | `3` | Most new items the self-review adds per day |
+| `ION_RETRO_FLOW_MIN` | `3` | Times a kind of task must come up, in two or more conversations, before the self-review proposes a skill for it |
 | `ION_RETRO_SLOW_MS` | `2500` | Typical reply time above which the self-review flags slow replies |
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
 | `ION_PORT` | `7811` | Port ion-core listens on (this Mac only) |
