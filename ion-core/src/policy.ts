@@ -44,7 +44,7 @@ const RISKY_PATTERNS: RegExp[] = [
   /^sed\b.*\s-i/, /^sort\b.*\s-o\b/,
 ];
 
-const OUTBOUND_MCP = /(send|create|delete|remove|update|post|reply|forward|trash|archive|write|label|move|publish|invite|cancel|pay|transfer|upload|edit|set_|draft)/i;
+const OUTBOUND_MCP = /(send|create|delete|remove|update|post|reply|forward|trash|archive|write|label|move|publish|invite|cancel|pay|transfer|upload|edit|set_|draft|schedule)/i;
 
 const SHELL_KEYWORD = /^(do|then|else|if|elif|while|until|!)\s+/;
 const SHELL_END = /^(done|fi|esac|then|do|else|\{|\}|\(|\))$/;

@@ -34,7 +34,7 @@ export const realtimeTools = [
     type: "function",
     name: "dispatch_task",
     description:
-      "Start a background task for real work: anything that changes something (code, files, sending, booking), takes many steps, or needs research longer than a quick lookup. Returns at once with a task id; the result is reported later. For a plain question, use lookup instead.",
+      "Start a background task for real work: anything that changes something (code, files, sending, booking), takes many steps, or needs research longer than a quick lookup. Returns at once with a task id; the result is reported later. For a plain question, use lookup instead. Never use it to add or build a connector to a service: connectors are Claude connectors the user adds at claude.ai.",
     parameters: {
       type: "object",
       properties: {
