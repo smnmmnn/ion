@@ -193,6 +193,27 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: "show_task",
+    description:
+      "Open a task's Claude Code session in a Terminal window on the Mac, so the user can watch it or take over. Use when they want to see, pull up or open a task or its terminal. Only useful if they will look at the screen.",
+    properties: { task_id: TASK_REF },
+    required: ["task_id"],
+    async run(a, { store }) {
+      const t = store.find(str(a.task_id));
+      if (!t) return { error: `No task matching "${str(a.task_id)}".`, tasks: store.list().slice(0, 5).map(brief) };
+      const cmd = sessionCommand(t);
+      if (!cmd) return { error: "That task hasn't started its session yet. Try again in a moment." };
+      try {
+        await sh("osascript", ["-e", `tell application "Terminal" to do script ${appleString(cmd)}`, "-e", 'tell application "Terminal" to activate'], { timeout: 10_000 });
+      } catch (err) {
+        return { error: `Could not open Terminal: ${firstLine(err)}` };
+      }
+      return isActive(t)
+        ? { opened: t.title, note: "It's still running, so this is a copy of the session up to now. Typing there won't change the task; use message_task for that." }
+        : { opened: t.title, note: "The session is open in Terminal; they can carry on from there." };
+    },
+  },
+  {
     name: "list_shortcuts",
     description: "List the user's Apple Shortcuts. Shortcuts can call people, send messages, control the home, and more.",
     async run() {
@@ -385,6 +406,19 @@ export const realtimeTools = TOOLS.map(({ name, description, properties = {}, re
   description,
   parameters: { type: "object", properties, ...(required ? { required } : {}) },
 }));
+
+const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+const appleString = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+/**
+ * The shell command that opens a task's Claude Code session. A running task gets a forked copy,
+ * so a second process never writes into the session the worker is using.
+ */
+export function sessionCommand(t: Pick<Task, "cwd" | "sessionId" | "status">): string | undefined {
+  if (!t.sessionId || !/^[\w-]+$/.test(t.sessionId)) return undefined;
+  const fork = isActive(t) ? " --fork-session" : "";
+  return `cd ${shellQuote(t.cwd)} && claude --resume ${t.sessionId}${fork}`;
+}
 
 /** Answers the voice model's tool calls. */
 export class ToolHandler {
