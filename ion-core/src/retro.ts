@@ -168,7 +168,7 @@ export function analyze(events: LogEvent[], sessionId: string): { metrics: Sessi
           : k.split(":")[2]
             ? `${backend} rejects messages Ion sends${k.split(":")[2].includes("...") ? "" : ` (${k.split(":")[2]})`}`
             : `${backend} errors: ${clip(shape(message), 50)}`,
-      what: `Ion's own review: the ${backend} voice backend reported ${list.length} errors in one conversation (${first.event}). First: ${message}. Find what sends or causes it (ion-core/src/live.ts, ion-core/src/realtime.ts, ion-ear/Sources/IonEar) and stop it.`,
+      what: `Ion's own review: the ${backend} voice backend reported ${list.length} errors in one conversation (${first.event}). First: ${message}. Find what sends or causes it (ion-core/src/realtime.ts, ion-ear/Sources/IonEar) and stop it.`,
       impact: 3,
       frequency: 3,
       urgency: 2,
