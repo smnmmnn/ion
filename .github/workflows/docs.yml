@@ -93,7 +93,7 @@ jobs:
 
           claude -p "$(cat /tmp/prompt.md)" \
             --max-turns 40 \
-            --allowedTools "Read,Glob,Grep,Write(docs/**),Edit(docs/**),Edit(README.md),Bash(git log:*),Bash(git diff:*),Bash(git show:*)" \
+            --allowedTools "Read,Glob,Grep,Edit(docs/**),Edit(README.md),Bash(git log:*),Bash(git diff:*),Bash(git show:*)" \
             > /tmp/summary.md
           cat /tmp/summary.md
 
