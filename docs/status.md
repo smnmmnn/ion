@@ -13,6 +13,7 @@ Ion is in Phase 0: it works on one Mac, with you nearby.
 - The newer ear behaviour: ending the conversation, switching voices, recording, the timing events, and ignoring the stem event when the AirPods connect.
 - How far you have to nod or shake. The thresholds still need tuning.
 - The improvement loop end to end, with a real worker build and a live voice session. So far it's only tested with a fake worker.
+- `./ion` beyond its first run: restarting the agent that's already running, launchd bringing ion-core back after a crash, and starting it at login after a reboot. The first run is tested: it stopped an ion-core running in a terminal, started the `dev.ion.core` agent, rebuilt and relaunched the ear, and the ear connected.
 
 ## Known limits
 
@@ -23,5 +24,5 @@ Ion is in Phase 0: it works on one Mac, with you nearby.
 
 ## Next
 
-- **Phase 1:** keep running with the lid closed, and start both parts at login (launchd).
+- **Phase 1:** keep running with the lid closed, and start the ear at login. ion-core already starts at login once you've run `./ion`; until the ear does too, run `./ion` or add Ion.app to your Login Items.
 - **Phase 2:** an iPhone app for the audio (AirPods → iPhone → WebRTC), with ion-core as its server. ion-ear's audio and session code is meant to move to iOS.
