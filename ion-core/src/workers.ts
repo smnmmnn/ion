@@ -3,7 +3,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { log } from "./log.js";
 import { notice } from "./phrasing.js";
-import { classify } from "./policy.js";
+import { classify, WORKER_PERMISSIONS } from "./policy.js";
 import { settings, type Autonomy } from "./settings.js";
 import path from "node:path";
 import { TaskStore, type Task, type TaskExtras } from "./store.js";
@@ -235,7 +235,7 @@ export class Workers {
   }
 
   private canUseTool(task: Task): CanUseTool {
-    return async (toolName, input, { signal }): Promise<PermissionResult> => {
+    return async (toolName, input, { signal, blockedPath }): Promise<PermissionResult> => {
       if (toolName === "AskUserQuestion") {
         const qs = (input.questions as { question: string; options?: { label: string }[] }[] | undefined) ?? [];
         const q = qs[0];
@@ -249,7 +249,7 @@ export class Workers {
         if (YES.test(answer.choice.trim())) return { behavior: "allow", updatedInput: input };
         return { behavior: "deny", message: `That file is protected and the user said no${answer.note ? `: ${answer.note}` : ""}. Leave it unchanged and say in your summary what would need to change there.` };
       }
-      const verdict = classify(toolName, input, task.cwd);
+      const verdict = classify(toolName, input, task.cwd, blockedPath);
       if (verdict.kind === "allow") return { behavior: "allow", updatedInput: input };
       if (verdict.kind === "deny") return { behavior: "deny", message: verdict.reason };
       // How much may run without asking: per task if set by voice, otherwise the global level.
@@ -278,7 +278,9 @@ export class Workers {
           cwd: task.cwd,
           abortController: abort,
           resume: task.sessionId,
+          // Claude Code runs what these rules allow; everything else comes to canUseTool.
           permissionMode: "default",
+          settings: { permissions: WORKER_PERMISSIONS },
           canUseTool: this.canUseTool(task),
           systemPrompt: { type: "preset", preset: "claude_code", append: WORKER_PROMPT },
           model: config.workerModel,

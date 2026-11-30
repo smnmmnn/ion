@@ -10,13 +10,10 @@ How often workers ask you first. Change it with `set_autonomy`, by saying "stop 
 
 ## The permission policy
 
-`ion-core/src/policy.ts` decides, step by step, what a worker may do.
+`ion-core/src/policy.ts` decides what a worker may do, in two layers:
 
-These run without asking: reading, edits inside the task's project, and local build or test commands.
-
-These become a spoken question first: `git push`, `rm -rf`, publishing, deploying, edits outside the project, and connector actions that send, create or delete.
-
-Shell commands are split up with their quotes kept intact. So `grep 'a|b' file | tail`, and loops or subshells made only of read-only commands, run without asking. Flags that write, such as `find -delete` or `sed -i`, still ask.
+1. **Claude Code's own permission rules** (`WORKER_PERMISSIONS`). Reading, edits inside the task's project, and local build or test commands run without asking. Claude Code parses each shell command itself (quotes, pipes, `&&`, subshells, `$(…)`, redirects), so `grep 'a|b' file | tail` runs, while `ls && rm -rf build`, a nested command, or a flag that writes, such as `find -delete`, doesn't get through on a read-only rule.
+2. **Ion's risk check** for everything else. A step is risky when it's outbound, destructive or outside the project: `git push`, `rm -rf`, publishing, deploying, writing outside the project, and connector actions that send, create or delete. In balanced mode only risky steps become a spoken question. In careful mode every step that isn't covered by a rule does, including commands that run code, like `npm run build`.
 
 ## Answering a question
 

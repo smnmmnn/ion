@@ -2,179 +2,76 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 /**
- * Decides which worker tool calls run silently and which become a spoken
- * decision. The rule of thumb: reading and local, reversible work runs;
- * anything outbound, destructive or outside the task's folder asks you first.
+ * What a worker may do without asking. Two layers:
+ *
+ * 1. Claude Code's own permission engine, given WORKER_PERMISSIONS below. It parses shell
+ *    commands (quotes, pipes, `&&`, subshells, `$(…)`, redirects, writing flags like
+ *    `find -delete`) and runs what the allow rules cover without asking anyone.
+ * 2. Everything else reaches `classify`, through the SDK's canUseTool. It only has to say how
+ *    risky the step is; workers.ts then asks you, or not, depending on the autonomy level.
+ *
+ * Rule of thumb: reading and local, reversible work runs; anything outbound, destructive or
+ * outside the task's folder asks you first.
  */
 /** `risky` asks: outbound, destructive or outside the project. Other asks are just unfamiliar local steps. */
 /** `always`: ask even in autonomous mode, because the step acts as the user in public (sending, posting, connecting). */
 export type Verdict = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "ask"; question: string; risky: boolean; always?: boolean };
 
-const ALWAYS_ALLOW = new Set([
-  "Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch", "TodoWrite", "NotebookRead",
-  "Task", "Agent", "ToolSearch", "BashOutput", "TaskOutput", "KillShell", "EnterPlanMode", "ExitPlanMode", "Skill",
-]);
+const prefix = (cmds: string[]) => cmds.map((c) => `Bash(${c}:*)`);
+
+/**
+ * Claude Code permission rules for workers (settings.permissions). Allow: reading and local
+ * build or test steps. Ask rules win over allow rules, so they carve the risky cases out of
+ * broad allows like `git branch`. Commands that run arbitrary code (`npm run`, `node`, `make`)
+ * are left out on purpose: they reach `classify`, which asks in careful mode.
+ */
+export const WORKER_PERMISSIONS = {
+  allow: prefix([
+    ...["ls", "cat", "head", "tail", "wc", "pwd", "echo", "printf", "which", "type", "file", "stat", "du", "df", "date", "tree"],
+    ...["sort", "uniq", "diff", "cmp", "comm", "grep", "egrep", "fgrep", "rg", "find", "jq", "cut", "tr", "nl", "column"],
+    ...["basename", "dirname", "realpath", "readlink", "shasum", "md5", "xxd", "od", "strings", "uname", "whoami", "id"],
+    ...["hostname", "sw_vers", "ps", "true", "false", "test", "command -v", "sed -n", "cd", "mkdir", "touch", "cp", "mv"],
+    ...["status", "diff", "log", "show", "branch", "rev-parse", "rev-list", "fetch", "stash", "add", "commit", "init"]
+      .concat(["checkout -b", "switch -c", "blame", "ls-files", "ls-tree", "cat-file", "describe", "shortlog", "reflog", "grep"])
+      .concat(["check-ignore", "count-objects", "config --get", "config --list", "worktree list", "remote -v", "remote show"])
+      .concat(["remote get-url", "tag -l", "tag --list"])
+      .map((sub) => `git ${sub}`),
+    ...["npm", "pnpm", "yarn", "bun"].flatMap((pm) => ["test", "install", "i", "ci", "ls", "outdated", "add"].map((sub) => `${pm} ${sub}`)),
+    ...["npx tsc", "npx vitest", "npx jest", "npx eslint", "npx prettier", "npx playwright test", "pytest"],
+    ...["swift build", "swift test", "go test", "go build", "go vet", "cargo build", "cargo test", "cargo check", "cargo clippy", "cargo fmt"],
+  ]),
+  ask: prefix(["git branch -D", "git branch -d", "git branch --delete", "git stash drop", "git stash clear", "git commit --amend"]),
+};
+
+const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch", "ToolSearch", "NotebookRead", "TodoWrite"]);
+const ALWAYS_ALLOW = new Set([...READ_TOOLS, "Task", "Agent", "BashOutput", "TaskOutput", "KillShell", "EnterPlanMode", "ExitPlanMode", "Skill"]);
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
-// Git global options that don't change what a subcommand does.
-const GIT = String.raw`git(?:\s+(?:-C\s+\S+|--no-pager|--no-optional-locks))*\s+`;
-
-const SAFE_COMMANDS: RegExp[] = [
-  /^(ls|cat|head|tail|wc|pwd|echo|printf|which|type|file|stat|du|df|date|tree|sort|uniq|diff|cmp|comm|grep|egrep|fgrep|rg|fd|find|awk|jq|cut|tr|nl|column|basename|dirname|realpath|readlink|shasum|md5|xxd|od|strings|uname|whoami|read|id|hostname|sw_vers|ps|true|false|test|\[|\[\[)(\s|$)/,
-  /^command -v\s/,
-  /^sed -n\s/,
-  new RegExp(
-    `^${GIT}(status|diff|log|show|branch|rev-parse|rev-list|fetch|stash|add|commit|init|checkout -b|switch -c|blame|ls-files|ls-tree|cat-file|describe|shortlog|reflog|grep|check-ignore|count-objects|config (--get|--list|-l)|worktree list)(\\s|$)`,
-  ),
-  new RegExp(`^${GIT}(remote(\\s+(-v|show|get-url)\\b.*)?|tag(\\s+(-l|--list)\\b.*)?)$`),
-  /^(npm|pnpm|yarn|bun) (test|run|install|i|ci|ls|outdated|exec|add)(\s|$)/,
-  /^(npx|bunx|pnpx) (tsc|vitest|jest|eslint|prettier|tsx|playwright test)(\s|$)/,
-  /^(node|tsx|deno|python3?|pytest|ruby|make|uv|swift (build|test|run)|go (test|build|vet|run|mod)|cargo (build|test|check|clippy|run|fmt))(\s|$)/,
-  /^(cd|mkdir|touch|cp|mv)(\s|$)/,
-];
-
+/** Checked against each part of a command (split at `;`, `&&`, `|`, `$(` and the like). */
 const RISKY_PATTERNS: RegExp[] = [
-  /\bgit\b.*\s(push|clean|rebase|merge)\b/, /\bgit\b.*\sreset\s+--hard\b/, /\bgit\b.*\sbranch\s+(-\w*\s+)*-\w*D/,
-  /\bgit\b.*\sstash\s+(drop|clear)\b/, /\bgit\b.*\scheckout\b.*\s--(\s|$)/, /\bgit\b.*\srestore\b/,
+  /\bgit\b.*\s(push|clean|rebase|merge)\b/, /\bgit\b.*\sreset\s+--hard\b/, /\bgit\b.*\sbranch\s+(-\w*\s+)*-\w*[dD]/,
+  /\bgit\b.*\sstash\s+(drop|clear)\b/, /\bgit\b.*\scheckout\b.*\s--(\s|$)/, /\bgit\b.*\srestore\b/, /\bgit\b.*\sremote\s+(add|remove|rm|set-url)\b/,
   /\brm\s+(-\w*\s+)*-\w*[rf]/, /\bsudo\b/, /\b(npm|pnpm|yarn)\s+publish\b/,
-  /\bcurl\b[^|]*\|\s*(sh|bash|zsh)/, /\bgh\s+(pr\s+(create|merge|close)|release|repo\s+(create|delete)|issue\s+(create|close))/,
+  /\bgh\s+(pr\s+(create|merge|close)|release|repo\s+(create|delete)|issue\s+(create|close))/,
   /\b(deploy|kubectl|terraform\s+apply|docker\s+push|fly\s+deploy|vercel)\b/, /\b(chmod|chown|killall|launchctl|defaults\s+write)\b/,
+  /\b(bash|sh|zsh)\s+-c\b/, /\bxargs\b.*\brm\b/,
   // Flags that turn read-only tools into ones that write, delete or run other commands.
   /^find\b.*\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b/, /^fd\b.*\s(-x|-X|--exec|--exec-batch)\b/,
   /^sed\b.*\s-i/, /^sort\b.*\s-o\b/,
 ];
 
-const OUTBOUND_MCP = /(send|create|delete|remove|update|post|reply|forward|trash|archive|write|label|move|publish|invite|cancel|pay|transfer|upload|edit|set_|draft|schedule)/i;
+/** A rough split, for risk only: Claude Code has already done the careful parsing. */
+const parts = (cmd: string) =>
+  cmd
+    .split(/\$\(|`|&&|\|\||[;|&\n()]/)
+    .map((p) => p.trim().replace(/^(do|then|else|if|elif|while|until|!)\s+/, "").replace(/^(\w+=\S*\s+)+/, ""))
+    .filter(Boolean);
 
-const SHELL_KEYWORD = /^(do|then|else|if|elif|while|until|!)\s+/;
-const SHELL_END = /^(done|fi|esac|then|do|else|\{|\}|\(|\))$/;
-const FOR_LOOP = /^for\s+\w+(\s+in\b.*)?$/;
-const SAFE_REDIRECT = /^(\/dev\/(null|stdout|stderr|tty))$/;
+/** Piping a download into a shell spans parts, so it's checked on the whole command. */
+const PIPE_TO_SHELL = /\bcurl\b.*\|\s*(sh|bash|zsh)\b/;
 
-interface Parsed {
-  /** Simple commands, with quoted text blanked out (`"a b"` becomes `""`). */
-  segments: string[];
-  /** Commands inside `$(...)`, backticks and process substitution; checked on their own. */
-  subs: string[];
-  /** Files written by `>` / `>>` redirects. */
-  redirects: string[];
-  ok: boolean;
-}
-
-/** A small, quote-aware split of a shell command. Anything it can't follow makes `ok` false, which means "ask". */
-export function parseShell(cmd: string): Parsed {
-  const segments: string[] = [];
-  const subs: string[] = [];
-  const redirects: string[] = [];
-  let cur = "";
-  let quote: "'" | '"' | null = null;
-  const flush = () => {
-    if (cur.trim()) segments.push(cur.trim());
-    cur = "";
-  };
-  // Returns the index of the `)` matching the `(` at `open`, or -1.
-  const matchParen = (open: number) => {
-    let depth = 0;
-    let q: string | null = null;
-    for (let j = open; j < cmd.length; j++) {
-      const c = cmd[j];
-      if (q) {
-        if (c === q) q = null;
-        else if (c === "\\" && q === '"') j++;
-        continue;
-      }
-      if (c === "'" || c === '"') q = c;
-      else if (c === "\\") j++;
-      else if (c === "(") depth++;
-      else if (c === ")" && --depth === 0) return j;
-    }
-    return -1;
-  };
-
-  for (let i = 0; i < cmd.length; i++) {
-    const ch = cmd[i];
-    const next = cmd[i + 1];
-
-    if (quote === "'") {
-      if (ch === "'") {
-        quote = null;
-        cur += "'";
-      }
-      continue;
-    }
-    if (ch === "\\") {
-      if (!quote) cur += ch + (next ?? "");
-      i++;
-      continue;
-    }
-    // Command substitution runs even inside double quotes.
-    if ((ch === "$" && next === "(") || (!quote && (ch === "<" || ch === ">") && next === "(")) {
-      const close = matchParen(i + 1);
-      if (close < 0) return { segments, subs, redirects, ok: false };
-      subs.push(cmd.slice(i + 2, close));
-      if (!quote) cur += "SUB";
-      i = close;
-      continue;
-    }
-    if (ch === "`") {
-      const close = cmd.indexOf("`", i + 1);
-      if (close < 0) return { segments, subs, redirects, ok: false };
-      subs.push(cmd.slice(i + 1, close));
-      if (!quote) cur += "SUB";
-      i = close;
-      continue;
-    }
-    if (quote === '"') {
-      if (ch === '"') {
-        quote = null;
-        cur += '"';
-      }
-      continue;
-    }
-
-    // Unquoted from here on.
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      cur += ch;
-    } else if (ch === ">") {
-      // `>&2`, `2>&1`: duplicating a descriptor writes nothing.
-      let j = i + 1;
-      if (cmd[j] === ">" || cmd[j] === "|") j++;
-      if (cmd[j] === "&") {
-        cur += cmd.slice(i, j + 1);
-        i = j;
-        continue;
-      }
-      while (cmd[j] === " " || cmd[j] === "\t") j++;
-      let target = "";
-      while (j < cmd.length && !/[\s;&|()<>]/.test(cmd[j])) target += cmd[j++];
-      redirects.push(target.replace(/^["']|["']$/g, ""));
-      cur += " ";
-      i = j - 1;
-    } else if (ch === "&" && next === ">") {
-      cur += "&";
-    } else if (ch === ";" || ch === "\n" || ch === "|" || ch === "&") {
-      flush();
-      if ((ch === "|" || ch === "&") && next === ch) i++;
-    } else {
-      cur += ch;
-    }
-  }
-  if (quote) return { segments, subs, redirects, ok: false };
-  flush();
-  return { segments, subs, redirects, ok: true };
-}
-
-/** Strip subshell parens, braces, `VAR=x` prefixes and control keywords, leaving the command itself. */
-function normalize(seg: string): string {
-  let s = seg.trim();
-  for (let prev = ""; prev !== s; ) {
-    prev = s;
-    s = s.replace(/^[({]\s*/, "").replace(/\s*[)}]$/, "").trim();
-    s = s.replace(SHELL_KEYWORD, "").trim();
-    s = s.replace(/^(\w+=\S*\s+)+/, "").trim();
-  }
-  return s;
+export function isRiskyCommand(cmd: string): boolean {
+  return PIPE_TO_SHELL.test(cmd) || parts(cmd).some((p) => RISKY_PATTERNS.some((r) => r.test(p)));
 }
 
 function expandHome(p: string) {
@@ -189,24 +86,7 @@ function short(s: string, n = 140) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
-function classifyBash(cmd: string, cwd: string, depth = 0): Verdict {
-  const parsed = parseShell(cmd);
-  const ask = (what = "run the command", risky = false): Verdict => ({ kind: "ask", question: `${what}: ${short(cmd)}`, risky });
-  if (!parsed.ok || depth > 3) return ask();
-
-  const commands = parsed.segments.map(normalize).filter((s) => s && !SHELL_END.test(s));
-  if (commands.some((c) => RISKY_PATTERNS.some((r) => r.test(c)))) return ask("run a risky command", true);
-  for (const sub of parsed.subs) {
-    const v = classifyBash(sub, cwd, depth + 1);
-    if (v.kind === "deny") return v;
-    if (v.kind === "ask") return v.risky ? ask("run a risky command", true) : ask();
-  }
-  for (const target of parsed.redirects) {
-    if (!target || !(SAFE_REDIRECT.test(target) || inside(cwd, target))) return ask("write to a file outside its project with", true);
-  }
-  if (commands.every((c) => FOR_LOOP.test(c) || SAFE_COMMANDS.some((r) => r.test(c)))) return { kind: "allow" };
-  return ask();
-}
+const OUTBOUND_MCP = /(send|create|delete|remove|update|post|reply|forward|trash|archive|write|label|move|publish|invite|cancel|pay|transfer|upload|edit|set_|draft|schedule)/i;
 
 // ---- Browser (Claude in Chrome): the user's own, signed-in Chrome ----
 
@@ -245,7 +125,11 @@ function browserStep(action: string, input: Record<string, unknown>): Verdict {
   return { kind: "ask", question: `use ${action.replace(/_/g, " ")} in your browser`, risky: true, always: true };
 }
 
-export function classify(tool: string, input: Record<string, unknown>, cwd: string): Verdict {
+/**
+ * How risky a step is that Claude Code's rules didn't already allow. `blockedPath` is the
+ * path Claude Code flagged, e.g. the target of a `>` redirect.
+ */
+export function classify(tool: string, input: Record<string, unknown>, cwd: string, blockedPath?: string): Verdict {
   if (tool.startsWith(CHROME)) return browserStep(tool.slice(CHROME.length), input);
   if (ALWAYS_ALLOW.has(tool)) return { kind: "allow" };
 
@@ -254,7 +138,12 @@ export function classify(tool: string, input: Record<string, unknown>, cwd: stri
     return file && inside(cwd, file) ? { kind: "allow" } : { kind: "ask", question: `edit a file outside its project: ${file}`, risky: true };
   }
 
-  if (tool === "Bash") return classifyBash(String(input.command ?? ""), cwd);
+  if (tool === "Bash") {
+    const cmd = String(input.command ?? "");
+    if (isRiskyCommand(cmd)) return { kind: "ask", question: `run a risky command: ${short(cmd)}`, risky: true };
+    if (blockedPath && !inside(cwd, blockedPath)) return { kind: "ask", question: `write to a file outside its project with: ${short(cmd)}`, risky: true };
+    return { kind: "ask", question: `run the command: ${short(cmd)}`, risky: false };
+  }
 
   if (tool.startsWith("mcp__")) {
     const action = tool.split("__").pop() ?? tool;
@@ -264,8 +153,6 @@ export function classify(tool: string, input: Record<string, unknown>, cwd: stri
 
   return { kind: "ask", question: `use the tool ${tool}`, risky: false };
 }
-
-const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch", "ToolSearch", "NotebookRead", "TodoWrite"]);
 
 /** For the quick `lookup` path: only reads, never anything that changes or sends. */
 export function isReadOnlyTool(tool: string): boolean {
