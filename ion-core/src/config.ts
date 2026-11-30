@@ -19,6 +19,8 @@ export const config = {
   defaultCwd: expand(process.env.ION_DEFAULT_CWD ?? "~"),
   /** Empty means: use whatever model your Claude Code setup defaults to. */
   workerModel: process.env.ION_WORKER_MODEL || undefined,
+  /** Give tasks the user's Chrome (Claude in Chrome) for sites without an API. ION_WORKER_CHROME=0 turns it off. */
+  workerChrome: process.env.ION_WORKER_CHROME !== "0",
   /** Model for the quick read-only `lookup` path. Picked for speed; any Claude Code model name works. */
   lookupModel: process.env.ION_LOOKUP_MODEL || "claude-haiku-5-5",
   lookupTimeoutMs: Number(process.env.ION_LOOKUP_TIMEOUT_MS ?? 25000),

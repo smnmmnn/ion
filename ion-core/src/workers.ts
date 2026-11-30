@@ -11,6 +11,7 @@ import { TaskStore, type Task, type TaskExtras } from "./store.js";
 const WORKER_PROMPT = `You are a background worker for Ion, a voice-first assistant. The user is away from the screen and hears about your work only through short spoken updates.
 - Work on your own. Do not stop to ask clarifying questions unless you are truly blocked; make sensible assumptions and state them at the end.
 - Risky or outbound actions (pushing, sending, deleting, publishing) go through a permission check that asks the user by voice. That is expected; just proceed and let the check do its job.
+- Websites without an API (LinkedIn and the like): use Claude in Chrome. It is the user's own Chrome, signed in as them. Open your own tab and leave their other tabs alone. Act like a careful person: few pages, normal pace, never bulk-visit profiles or scrape. Reading is fine; anything that acts as the user (sending, posting, connecting, liking, commenting, accepting, buying) is asked by voice first. Never enter passwords or codes: if a site needs a sign-in, stop and say so.
 - End your final message with a line that starts with "SPOKEN SUMMARY:" followed by one to three short, plain sentences that can be read aloud: what you did, the outcome, and anything the user must decide. No code, no long paths.`;
 
 export interface Decision {
@@ -253,7 +254,8 @@ export class Workers {
       if (verdict.kind === "deny") return { behavior: "deny", message: verdict.reason };
       // How much may run without asking: per task if set by voice, otherwise the global level.
       const level = this.store.get(task.id)?.autonomy ?? settings.autonomy;
-      if (level === "autonomous" || (level === "balanced" && !verdict.risky)) {
+      // Acting as the user in public (sending, posting, connecting in their browser) always asks.
+      if (!verdict.always && (level === "autonomous" || (level === "balanced" && !verdict.risky))) {
         log("permission.auto", { task: task.id, tool: toolName, level, risky: verdict.risky, question: verdict.question });
         return { behavior: "allow", updatedInput: input };
       }
@@ -281,6 +283,8 @@ export class Workers {
           systemPrompt: { type: "preset", preset: "claude_code", append: WORKER_PROMPT },
           model: config.workerModel,
           maxBudgetUsd: task.budgetUsd,
+          // The user's own Chrome via Claude in Chrome, for sites without an API.
+          extraArgs: config.workerChrome ? { chrome: null } : undefined,
           title: task.sessionId ? undefined : `[ion ${task.id}] ${task.title}`,
         },
       });

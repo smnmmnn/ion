@@ -7,7 +7,8 @@ import path from "node:path";
  * anything outbound, destructive or outside the task's folder asks you first.
  */
 /** `risky` asks: outbound, destructive or outside the project. Other asks are just unfamiliar local steps. */
-export type Verdict = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "ask"; question: string; risky: boolean };
+/** `always`: ask even in autonomous mode, because the step acts as the user in public (sending, posting, connecting). */
+export type Verdict = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "ask"; question: string; risky: boolean; always?: boolean };
 
 const ALWAYS_ALLOW = new Set([
   "Read", "Glob", "Grep", "LS", "WebSearch", "WebFetch", "TodoWrite", "NotebookRead",
@@ -207,7 +208,45 @@ function classifyBash(cmd: string, cwd: string, depth = 0): Verdict {
   return ask();
 }
 
+// ---- Browser (Claude in Chrome): the user's own, signed-in Chrome ----
+
+const CHROME = "mcp__claude-in-chrome__";
+/** Looking around: no effect on any site or account. */
+const BROWSER_READ = new Set([
+  "tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "navigate", "read_page", "get_page_text", "find",
+  "read_console_messages", "read_network_requests", "list_connected_browsers", "select_browser", "switch_browser",
+  "resize_window", "gif_creator",
+]);
+/** Workers never sign in; the user does that themselves. */
+const BROWSER_CREDENTIALS = new Set(["request_credentials", "autofill_credential", "enter_verification_code", "list_granted_credentials", "release_credentials"]);
+const BROWSER_LOOK = new Set(["screenshot", "scroll", "scroll_to", "zoom", "hover", "wait"]);
+/** Words in a click or typing step that mean it acts as the user. */
+const ACTS_AS_USER = /\b(send|sends|sent|submit|post|posts|publish|share|connect|connection request|follow|unfollow|like|react|comment|reply|replies|accept|decline|invite|message|endorse|recommend|apply|buy|purchase|pay|checkout|order|book|delete|remove|withdraw|unsubscribe|sign ?out|log ?out|save changes|update profile|confirm)\b/i;
+
+function browserStep(action: string, input: Record<string, unknown>): Verdict {
+  const describe = [input.action, input.action_summary, input.text, input.value, input.ref].filter((x) => typeof x === "string").join(" ");
+  const acts = () => ({ kind: "ask", question: `act as you in the browser: ${short(String(input.action_summary ?? describe), 160)}`, risky: true, always: true }) as const;
+  if (BROWSER_CREDENTIALS.has(action)) return { kind: "deny", reason: "Workers don't sign in. Stop and say which site needs the user to sign in." };
+  if (BROWSER_READ.has(action)) return { kind: "allow" };
+  if (action === "computer") {
+    if (BROWSER_LOOK.has(String(input.action))) return { kind: "allow" };
+    return ACTS_AS_USER.test(describe) ? acts() : { kind: "allow" };
+  }
+  if (action === "form_input") return ACTS_AS_USER.test(describe) ? acts() : { kind: "allow" };
+  if (action === "browser_batch") {
+    const steps = (input.actions as { name?: string; input?: Record<string, unknown> }[] | undefined) ?? [];
+    for (const step of steps) {
+      const v = browserStep(String(step.name ?? "").replace(CHROME, ""), step.input ?? {});
+      if (v.kind !== "allow") return v;
+    }
+    return { kind: "allow" };
+  }
+  // javascript_tool, file_upload, upload_image and anything new: can change things in ways a summary won't show.
+  return { kind: "ask", question: `use ${action.replace(/_/g, " ")} in your browser`, risky: true, always: true };
+}
+
 export function classify(tool: string, input: Record<string, unknown>, cwd: string): Verdict {
+  if (tool.startsWith(CHROME)) return browserStep(tool.slice(CHROME.length), input);
   if (ALWAYS_ALLOW.has(tool)) return { kind: "allow" };
 
   if (EDIT_TOOLS.has(tool)) {
