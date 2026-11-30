@@ -17,7 +17,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "claude docs": "Claude documents",
   tldraw: "whiteboard",
   figma: "designs",
-  slack: "Slack messages",
+  slack: "Slack messages, channels and DMs",
   linear: "issues",
   github: "code and pull requests",
 };
@@ -37,19 +37,30 @@ let services: Service[] = [];
 export async function refreshServices() {
   try {
     const { stdout } = await run("claude", ["mcp", "list"], { timeout: 30_000 });
-    const found: Service[] = [];
-    for (const line of stdout.split("\n")) {
-      const m = line.match(/^(?:claude\.ai\s+|plugin:[^:]+:)?([^:]+):\s+\S+.*-\s+(✔|!|✗)\s*(.*)$/);
-      if (!m) continue;
-      const name = m[1].trim();
-      if (found.some((s) => s.name.toLowerCase() === name.toLowerCase())) continue;
-      found.push({ name, about: DESCRIPTIONS[name.toLowerCase()], connected: m[2] === "✔" });
-    }
+    const found = parseServices(stdout);
     if (found.length) services = found;
     log("services.refreshed", { connected: services.filter((s) => s.connected).map((s) => s.name), needsSignIn: services.filter((s) => !s.connected).map((s) => s.name) });
   } catch (err) {
     log("services.error", { error: err instanceof Error ? err.message.split("\n")[0] : String(err) });
   }
+}
+
+/** Parses `claude mcp list` output into services, first entry per name wins. */
+export function parseServices(stdout: string): Service[] {
+  const found: Service[] = [];
+  for (const line of stdout.split("\n")) {
+    const m = line.match(/^(?:claude\.ai\s+|plugin:[^:]+:)?([^:]+):\s+\S+.*-\s+(✔|!|✗)\s*(.*)$/);
+    if (!m) continue;
+    const name = m[1].trim();
+    if (found.some((s) => s.name.toLowerCase() === name.toLowerCase())) continue;
+    found.push({ name, about: DESCRIPTIONS[name.toLowerCase()], connected: m[2] === "✔" });
+  }
+  return found;
+}
+
+/** For tests: set the known services directly. */
+export function setServicesForTest(list: Service[]) {
+  services = list;
 }
 
 export function startServiceRefresh() {

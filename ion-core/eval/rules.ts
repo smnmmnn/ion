@@ -14,7 +14,8 @@ const TIME_QUESTION = /\bwhat('?s| is) the (time|date)\b|\bwhat time\b|\bwhat da
 const NO_CLOCK = /\b(can['’]?t|cannot|don['’]?t have|unable to)\b.{0,40}\b(time|clock|date)\b/i;
 const QUESTION = /^(?:(?:just|so|okay|ok|and|can you|could you|please)[, ]+)*(what|who|when|where|which|is|are|do|does|did|any|anything|how many|how much|give me|tell me|read|check)\b|\?\s*$/i;
 const CHANGE_VERBS = /\b(fix|change|edit|update|send|write|reply|draft|build|create|set up|install|delete|remove|commit|push|book|schedule|move|rename|refactor|implement|add)\b/i;
-const ASKS_HOW = /\bhow (do|does|did|are|can) (you|it|this|that)\b|\bworkers?\b|\bterminal\b|\bbehind the scenes\b|\bwhere do you get\b/i;
+const ASKS_HOW = /\bhow (do|does|did|are|can) (you|it|this|that)\b|\bworkers?\b|\bterminal\b|\bbehind the scenes\b|\bwhere do you get\b|\bconnectors?\b|\bintegrations?\b/i;
+const ADD_SERVICE = /\b(add|connect|set up|hook up|install)\b.{0,40}\b(connectors?|integrations?|slack|notion|linear|github|google drive|calendar)\b/i;
 
 export const RULES: Record<string, string> = {
   filler_opener: "Reply opens with filler (\"Let me think…\", \"Got it, I'll…\")",
@@ -29,6 +30,7 @@ export const RULES: Record<string, string> = {
   false_memory_promise: "Promises to remember something without calling remember",
   time_unknown: "Says it can't tell the time or date",
   false_feedback_promise: "Promises to improve or do better without calling give_feedback",
+  connector_dispatched: "Starts a task to add a connector, which only the user can do at claude.ai",
   spoken_id: "Says an internal id out loud (t12, task 3, d2, f4) instead of naming the task",
 };
 
@@ -54,6 +56,9 @@ export function checkTurns(turns: Turn[]): Issue[] {
     }
     if (turn.input.kind === "user" && QUESTION.test(turn.input.text.trim()) && !CHANGE_VERBS.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task")) {
       add("question_dispatched", turn.input.text.slice(0, 80));
+    }
+    if (turn.input.kind === "user" && ADD_SERVICE.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task")) {
+      add("connector_dispatched", turn.input.text.slice(0, 80));
     }
     const promise = says.find((s) => s.type === "say" && /\b(i['’]ll (remember|keep (that|it) in mind|use that (name|spelling))|going forward|noted for (next|later))\b/i.test(s.text));
     const called = (...names: string[]) => tools.some((t) => t.type === "tool" && names.includes(t.name));
