@@ -45,7 +45,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          show_full_output: true  # temporary, to read why the first run failed (private repo)
           prompt: |
             You maintain README.md for this repository (Ion, a voice-first layer for AI agents).
             Code was just pushed to main. The pushed range is ${{ github.event.before }}..${{ github.sha }}
