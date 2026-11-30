@@ -1,7 +1,7 @@
 import Foundation
 
 /// A Realtime voice session from ion-core: where to connect, a short-lived token and the first event to send.
-struct VoiceSessionInfo {
+nonisolated struct VoiceSessionInfo: Sendable {
     let url: URL
     let token: String
     let sessionUpdate: String
@@ -10,6 +10,7 @@ struct VoiceSessionInfo {
 
 /// Connection to ion-core on this Mac: tool calls go out, results and
 /// announcements come back. Reconnects on its own.
+@MainActor
 final class CoreLink: NSObject, URLSessionWebSocketDelegate {
     var onMessage: (([String: Any]) -> Void)?
     var onConnectionChange: ((Bool) -> Void)?
@@ -48,7 +49,7 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
     }
 
     /// Send dictated audio (24 kHz PCM16) to ion-core; get back the cleaned-up text to paste.
-    func dictate(_ audio: Data, app: String?, _ completion: @escaping (Result<String, Error>) -> Void) {
+    func dictate(_ audio: Data, app: String?, _ completion: @escaping @MainActor (Result<String, Error>) -> Void) {
         var request = URLRequest(url: Config.coreURL.appendingPathComponent("dictate"))
         request.httpMethod = "POST"
         request.timeoutInterval = 90
@@ -76,7 +77,7 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
     }
 
     /// Ask ion-core for a fresh voice session.
-    func fetchRealtimeSession(_ completion: @escaping (Result<VoiceSessionInfo, Error>) -> Void) {
+    func fetchRealtimeSession(_ completion: @escaping @MainActor (Result<VoiceSessionInfo, Error>) -> Void) {
         var request = URLRequest(url: Config.coreURL.appendingPathComponent("realtime/session"))
         request.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
         session.dataTask(with: request) { data, response, error in
@@ -102,17 +103,19 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
 
     private func receive(_ task: URLSessionWebSocketTask) {
         task.receive { [weak self] result in
-            guard let self, task === self.task else { return }
-            switch result {
-            case .success(.string(let text)):
-                if let data = text.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    self.onMessage?(obj)
+            MainActor.assumeIsolated {
+                guard let self, task === self.task else { return }
+                switch result {
+                case .success(.string(let text)):
+                    if let data = text.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        self.onMessage?(obj)
+                    }
+                    self.receive(task)
+                case .success:
+                    self.receive(task)
+                case .failure:
+                    self.dropped()
                 }
-                self.receive(task)
-            case .success:
-                self.receive(task)
-            case .failure:
-                self.dropped()
             }
         }
     }
@@ -132,15 +135,21 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        guard webSocketTask === task else { return }
-        connected = true
-        Log.info("core: connected")
-        onConnectionChange?(true)
+    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        // The session delivers on .main.
+        MainActor.assumeIsolated {
+            guard webSocketTask === task else { return }
+            connected = true
+            Log.info("core: connected")
+            onConnectionChange?(true)
+        }
     }
 
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        guard webSocketTask === task else { return }
-        dropped()
+    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        // The session delivers on .main.
+        MainActor.assumeIsolated {
+            guard webSocketTask === task else { return }
+            dropped()
+        }
     }
 }

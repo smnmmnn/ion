@@ -25,7 +25,7 @@ final class NotchModel: ObservableObject {
 
     /// The notch grows straight down by this much, at its own width; the ribbon lives in that strip.
     static let drop: CGFloat = 24
-    static let flare: CGFloat = 6
+    nonisolated static let flare: CGFloat = 6
     /// On hover it widens into a card with the details below the ribbon.
     static let expandedWidth: CGFloat = 340
     static let detailsHeight: CGFloat = 50
@@ -55,9 +55,9 @@ final class NotchOverlay {
         panel.orderFrontRegardless()
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.layout()
+            MainActor.assumeIsolated { self?.layout() }
         }
-        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.trackHover() }
+        hoverTimer = Timer.onMain(after: 0.08, repeats: true) { [weak self] _ in self?.trackHover() }
     }
 
     /// The notch is the gap between the two menu-bar areas on either side of the camera.
@@ -353,7 +353,7 @@ final class NotchDemo {
         let start = Date()
         let seconds = Double(ProcessInfo.processInfo.environment["ION_NOTCH_DEMO_STEP"] ?? "") ?? 3
         let only = ProcessInfo.processInfo.environment["ION_NOTCH_DEMO_STATE"]
-        timer = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in
+        timer = Timer.onMain(after: 1 / 30, repeats: true) { [weak self] _ in
             guard let self else { return }
             let t = Date().timeIntervalSince(start)
             if only == nil, Int(t / seconds) % steps.count != index { index = Int(t / seconds) % steps.count }

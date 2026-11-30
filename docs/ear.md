@@ -11,7 +11,6 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
   "takeOverDefaults": true,
   "wakePhrasesAtPause": "hey i,hi i,hey eye",
   "wakeLocale": "en-US",
-  "wakeEngine": "auto",
   "coreURL": "http://127.0.0.1:7811",
   "recordAudio": false,
   "logWakeTranscripts": false,
@@ -33,12 +32,10 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
 ## The wake phrase
 
 - `wakePhrases`: what wakes Ion, comma-separated. Misheard versions like "hey ian" are on purpose.
-- `wakePhrasesAtPause`: phrases the recognizer often stops at, like "Hey I" for "Hey Ion". They wake Ion if you pause after them. The older recognizer also wakes when an utterance starts with one. SpeechAnalyzer hears "Ion" well enough to skip that rule, which used to wake on "Hey, I think…".
+- `wakePhrasesAtPause`: phrases the recognizer often stops at, like "Hey I" for "Hey Ion". They wake Ion if you pause after them.
 - `wakeLocale`: the language of the wake recognizer.
-- `wakeEngine`:
-  - `auto` (default) uses Apple's SpeechAnalyzer on macOS 26 and later, biased toward "Ion" with hint words and a small custom language model. The model is built once into `~/.ion/wake-model`, and the speech model downloads on first use. Until then, and on older macOS, it uses SFSpeechRecognizer.
-  - `legacy` always uses SFSpeechRecognizer. `analyzer` asks for SpeechAnalyzer.
-- On 24 synthetic clips in three macOS voices, SpeechAnalyzer woke on 11 of 12 wake phrases, started 3 of 3 dictations, and ignored all 9 near misses.
+- Recognition is Apple's SpeechAnalyzer, on device, biased toward "Ion" with hint words and a small custom language model. The model is built once into `~/.ion/wake-model`. The speech model downloads on first use; until it's ready, use the stem or the talk shortcut. The same recognizer shows your words while you dictate.
+- On 24 synthetic clips in three macOS voices, it woke on 11 of 12 wake phrases, started 3 of 3 dictations, and ignored all 9 near misses. On a later set of 10 (one voice), it got all 10 right.
 - `.build/debug/IonEar --wake-test <folder>` plays your own `.wav` clips through the detector. Name clips that shouldn't wake Ion `neg_*`, and dictations `dictate_*`.
 - `logWakeTranscripts` writes the last few words the wake recognizer heard to `~/.ion/ear.log`, to help you tune `wakePhrases`. It's off by default because it logs what people near you say.
 

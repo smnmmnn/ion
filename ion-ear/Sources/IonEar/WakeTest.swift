@@ -1,14 +1,12 @@
 import AVFAudio
 import Foundation
-import Speech
 
-/// `IonEar --wake-test <folder> [--engine analyzer|legacy|both] [--out file]`
+/// `IonEar --wake-test <folder> [--out file]`
 /// Plays every .wav in the folder through the real wake detector (padded with silence, at 4x speed)
-/// and reports for each engine whether it woke Ion, started dictation or did nothing.
+/// and reports whether it woke Ion, started dictation or did nothing.
 /// Name clips `neg_*` when they should not trigger, `dictate_*` when they should start dictation.
 final class WakeTest {
     private let clips: [URL]
-    private var engines: [WakeWordDetector.Engine]
     private let outPath: String?
     private var lines: [String] = []
     private var detector: WakeWordDetector?
@@ -21,34 +19,18 @@ final class WakeTest {
         let folder = URL(fileURLWithPath: arg("--wake-test") ?? ".")
         clips = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "wav" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-        switch arg("--engine") ?? "both" {
-        case "analyzer": engines = [.analyzer]
-        case "legacy": engines = [.legacy]
-        default: engines = [.analyzer, .legacy]
-        }
         outPath = arg("--out")
     }
 
     func run() {
-        if engines.contains(.legacy) && SFSpeechRecognizer.authorizationStatus() != .authorized {
-            say("legacy: skipped, speech recognition isn't authorized for this process")
-            engines.removeAll { $0 == .legacy }
-        }
-        nextEngine()
-    }
-
-    private func nextEngine() {
-        guard !engines.isEmpty else { return finish() }
-        let engine = engines.removeFirst()
         var outcomes: [(clip: String, got: String, ok: Bool)] = []
         var queue = clips
-        say("== \(engine.rawValue)")
 
         func runNext(_ detector: WakeWordDetector) {
             guard !queue.isEmpty else {
                 let ok = outcomes.filter(\.ok).count
-                say("\(engine.rawValue): \(ok)/\(outcomes.count) as expected")
-                return nextEngine()
+                say("\(ok)/\(outcomes.count) as expected")
+                return finish()
             }
             let clip = queue.removeFirst()
             playClip(clip, into: detector) { got in
@@ -60,8 +42,8 @@ final class WakeTest {
             }
         }
 
-        let detector = WakeWordDetector(engine: engine) {
-            // Ready: the analyzer has its model (or the legacy recognizer needs nothing).
+        let detector = WakeWordDetector {
+            // Ready: the speech model is loaded.
             DispatchQueue.main.async { runNext(self.detector!) }
         }
         self.detector = detector
@@ -102,7 +84,7 @@ final class WakeTest {
         detector.onDictate = { result = "dictate"; complete() }
         detector.start()
         var index = 0
-        Timer.scheduledTimer(withTimeInterval: 0.025, repeats: true) { timer in
+        Timer.onMain(after: 0.025, repeats: true) { timer in
             if finished { return timer.invalidate() }
             if index < buffers.count {
                 detector.append(buffers[index])

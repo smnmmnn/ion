@@ -1,6 +1,6 @@
 # Setup
 
-You need a Mac, AirPods (or the Mac's own mic and speakers), an OpenAI API key, and Claude Code signed in.
+You need a Mac with macOS 26 or later, AirPods (or the Mac's own mic and speakers), an OpenAI API key, and Claude Code signed in.
 
 ## 1. Check Claude Code
 

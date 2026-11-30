@@ -55,7 +55,7 @@ final class GlobalHotkey {
         return true
     }
 
-    deinit {
+    isolated deinit {
         if let ref { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
     }

@@ -14,6 +14,7 @@ Ion is in Phase 0: it works on one Mac, with you nearby.
 - How far you have to nod or shake. The thresholds still need tuning.
 - The improvement loop end to end, with a real worker build and a live voice session. So far it's only tested with a fake worker.
 - `./ion` beyond its first run: restarting the agent that's already running, launchd bringing ion-core back after a crash, and starting it at login after a reboot. The first run is tested: it stopped an ion-core running in a terminal, started the `dev.ion.core` agent, rebuilt and relaunched the ear, and the ear connected.
+- The ear on Swift 6 with SpeechAnalyzer only (no SFSpeechRecognizer fallback): it builds without warnings and the wake test passes on 10 synthetic clips, but a live conversation and a dictation haven't been run on it yet.
 
 ## Known limits
 

@@ -4,51 +4,71 @@ import Foundation
 import Speech
 
 /// One recognized word and where it sits in the audio, in seconds (start < 0 when unknown).
-struct HeardWord {
+nonisolated struct HeardWord: Sendable {
     let text: String
     let start: Double
     let duration: Double
 }
 
-/// Wake-phrase recognition with Apple's SpeechAnalyzer and DictationTranscriber (macOS 26), on device.
-/// It is biased toward "Ion" with contextual strings, which fix most mishearings ("Aion", "Zion",
-/// "Dion"), and a small custom language model built from the wake phrases.
-@available(macOS 26.0, *)
-final class AnalyzerWakeEngine: @unchecked Sendable {
-    /// Called on the main thread. Final results are settled; a volatile result replaces the previous volatile one.
-    var onResult: ((_ words: [HeardWord], _ isFinal: Bool, _ session: Int) -> Void)?
-    private(set) var ready = false
+/// On-device speech recognition with Apple's SpeechAnalyzer and DictationTranscriber. Nothing is
+/// sent anywhere. Used for the wake phrase and, while dictating, to show the words in the notch
+/// and tell when the user has stopped (the text that gets pasted comes from ion-core).
+///
+/// For the wake phrase it is biased toward "Ion" with contextual strings, which fix most
+/// mishearings ("Aion", "Zion", "Dion"), and a small custom language model built from the wake phrases.
+///
+/// Threads: `append` is called on the audio thread; everything else on the main thread. What
+/// `append` touches is behind `lock`.
+nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
+    enum Purpose { case wake, dictation }
 
-    private var locale: Locale
+    /// Called on the main thread with the session number `start` returned. Final results are
+    /// settled; a volatile result replaces the previous volatile one.
+    var onResult: (@MainActor (_ words: [HeardWord], _ isFinal: Bool, _ session: Int) -> Void)?
+
+    private let purpose: Purpose
     private let contextualStrings: [String]
+    private var locale: Locale
     private var languageModel: SFSpeechLanguageModel.Configuration?
-    private var analyzerFormat: AVAudioFormat?
-
-    private let lock = NSLock()
-    private var continuation: AsyncStream<AnalyzerInput>.Continuation?
-    private var converter: AVAudioConverter?
     private var analyzer: SpeechAnalyzer?
     private var resultsTask: Task<Void, Never>?
     private var session = 0
 
-    init(locale: Locale, contextualStrings: [String]) {
+    private let lock = NSLock()
+    private var _ready = false
+    private var analyzerFormat: AVAudioFormat?
+    private var continuation: AsyncStream<AnalyzerInput>.Continuation?
+    private var converter: AVAudioConverter?
+
+    var ready: Bool { lock.withLock { _ready } }
+
+    init(purpose: Purpose, locale: Locale, contextualStrings: [String] = []) {
+        self.purpose = purpose
         self.locale = locale
         self.contextualStrings = contextualStrings
     }
 
     private func makeTranscriber() -> DictationTranscriber {
-        var hints: Set<DictationTranscriber.ContentHint> = [.shortForm]
-        if let languageModel { hints.insert(.customizedLanguage(modelConfiguration: languageModel)) }
-        return DictationTranscriber(
-            locale: locale, contentHints: hints, transcriptionOptions: [],
-            reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange])
+        switch purpose {
+        case .wake:
+            var hints: Set<DictationTranscriber.ContentHint> = [.shortForm]
+            if let languageModel { hints.insert(.customizedLanguage(modelConfiguration: languageModel)) }
+            return DictationTranscriber(
+                locale: locale, contentHints: hints, transcriptionOptions: [],
+                reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange])
+        case .dictation:
+            return DictationTranscriber(
+                locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
+                reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [])
+        }
     }
 
-    /// Checks the language, downloads the speech model if needed and builds the custom language model.
-    /// Returns whether the engine can run.
+    /// Checks the language, downloads the speech model if needed and, for the wake phrase, builds
+    /// the custom language model. Call once, before `start`. Returns whether the engine can run.
     func prepare() async -> Bool {
+        let tag = purpose == .wake ? "wake" : "dictation"
         guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: locale) else {
-            Log.info("wake: SpeechAnalyzer doesn't support \(locale.identifier)")
+            Log.info("\(tag): SpeechAnalyzer doesn't support \(locale.identifier)")
             return false
         }
         locale = supported
@@ -57,23 +77,26 @@ final class AnalyzerWakeEngine: @unchecked Sendable {
         case .installed:
             break
         case .unsupported:
-            Log.info("wake: no SpeechAnalyzer model for \(locale.identifier)")
+            Log.info("\(tag): no SpeechAnalyzer model for \(locale.identifier)")
             return false
         default:
-            Log.info("wake: downloading the speech model for \(locale.identifier)")
+            Log.info("\(tag): downloading the speech model for \(locale.identifier)")
             do {
                 if let request = try await AssetInventory.assetInstallationRequest(supporting: [probe]) {
                     try await request.downloadAndInstall()
                 }
             } catch {
-                Log.info("wake: speech model download failed: \(error.localizedDescription)")
+                Log.info("\(tag): speech model download failed: \(error.localizedDescription)")
                 return false
             }
         }
-        languageModel = await buildLanguageModel()
-        analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [makeTranscriber()])
-        ready = analyzerFormat != nil
-        return ready
+        if purpose == .wake { languageModel = await buildLanguageModel() }
+        let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [makeTranscriber()])
+        return lock.withLock {
+            analyzerFormat = format
+            _ready = format != nil
+            return _ready
+        }
     }
 
     /// A small model that knows "Ion" and the wake phrases. Rebuilt only when its training data changes.
@@ -114,36 +137,37 @@ final class AnalyzerWakeEngine: @unchecked Sendable {
         let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(256))
         let transcriber = makeTranscriber()
         let context = AnalysisContext()
-        context.contextualStrings[.general] = contextualStrings
+        if !contextualStrings.isEmpty { context.contextualStrings[.general] = contextualStrings }
         let analyzer = SpeechAnalyzer(
             inputSequence: stream, modules: [transcriber],
             options: .init(priority: .userInitiated, modelRetention: .processLifetime),
             analysisContext: context)
-        lock.lock()
-        self.continuation = continuation
-        converter = nil
-        lock.unlock()
+        lock.withLock {
+            self.continuation = continuation
+            converter = nil
+        }
         self.analyzer = analyzer
         let deliver = onResult
+        let tag = purpose == .wake ? "wake" : "dictation"
         resultsTask = Task {
             do {
                 for try await result in transcriber.results {
                     let words = Self.words(of: result)
                     let isFinal = result.isFinal
-                    await MainActor.run { deliver?(words, isFinal, current) }
+                    await deliver?(words, isFinal, current)
                 }
             } catch {
-                if !Task.isCancelled { Log.info("wake: SpeechAnalyzer stopped: \(error.localizedDescription)") }
+                if !Task.isCancelled { Log.info("\(tag): SpeechAnalyzer stopped: \(error.localizedDescription)") }
             }
         }
         return current
     }
 
     func stop() {
-        lock.lock()
-        continuation?.finish()
-        continuation = nil
-        lock.unlock()
+        lock.withLock {
+            continuation?.finish()
+            continuation = nil
+        }
         resultsTask?.cancel()
         resultsTask = nil
         if let analyzer {
@@ -152,7 +176,7 @@ final class AnalyzerWakeEngine: @unchecked Sendable {
         analyzer = nil
     }
 
-    /// Thread-safe; called from the audio thread with the mic's native buffers.
+    /// Called on the audio thread with the mic's native buffers.
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         defer { lock.unlock() }
@@ -160,27 +184,8 @@ final class AnalyzerWakeEngine: @unchecked Sendable {
         if converter == nil || converter?.inputFormat != buffer.format {
             converter = AVAudioConverter(from: buffer.format, to: analyzerFormat)
         }
-        guard let converter, let converted = Self.convert(buffer, with: converter, to: analyzerFormat) else { return }
+        guard let converter, let converted = convertOnce(buffer, with: converter, to: analyzerFormat) else { return }
         continuation.yield(AnalyzerInput(buffer: converted))
-    }
-
-    private static func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        if buffer.format == format { return buffer }
-        let ratio = format.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
-        var fed = false
-        var error: NSError?
-        let status = converter.convert(to: out, error: &error) { _, inputStatus in
-            if fed {
-                inputStatus.pointee = .noDataNow
-                return nil
-            }
-            fed = true
-            inputStatus.pointee = .haveData
-            return buffer
-        }
-        return status == .error || out.frameLength == 0 ? nil : out
     }
 
     private static func words(of result: DictationTranscriber.Result) -> [HeardWord] {
@@ -195,4 +200,26 @@ final class AnalyzerWakeEngine: @unchecked Sendable {
         }
         return words
     }
+}
+
+/// Converts one buffer with a reusable converter (e.g. the mic's 48 kHz float to 24 kHz PCM16).
+nonisolated func convertOnce(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+    if buffer.format == format { return buffer }
+    let ratio = format.sampleRate / buffer.format.sampleRate
+    let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+    guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+    // The converter calls this block synchronously, on this thread.
+    nonisolated(unsafe) var fed = false
+    nonisolated(unsafe) let input = buffer
+    var error: NSError?
+    let status = converter.convert(to: out, error: &error) { _, inputStatus in
+        if fed {
+            inputStatus.pointee = .noDataNow
+            return nil
+        }
+        fed = true
+        inputStatus.pointee = .haveData
+        return input
+    }
+    return status == .error || out.frameLength == 0 ? nil : out
 }

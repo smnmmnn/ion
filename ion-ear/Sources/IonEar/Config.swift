@@ -1,6 +1,6 @@
 import Foundation
 
-enum ListenMode: String {
+nonisolated enum ListenMode: String, Sendable {
     /// Mic stays open while the AirPods are in; a local wake phrase opens the conversation.
     case wake
     /// Mic opens only after a stem press. Better battery and audio quality, no always-on mic.
@@ -8,10 +8,12 @@ enum ListenMode: String {
 }
 
 /// Settings come from ~/.ion/ear.json (all keys optional), then environment variables.
-enum Config {
+/// Read once and never changed, so any thread may use them.
+nonisolated enum Config {
     static let ionHome: String = ProcessInfo.processInfo.environment["ION_HOME"] ?? NSHomeDirectory() + "/.ion"
 
-    private static let file: [String: Any] = {
+    // Immutable after first use.
+    nonisolated(unsafe) private static let file: [String: Any] = {
         guard let data = FileManager.default.contents(atPath: ionHome + "/ear.json"),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
         return obj
@@ -34,8 +36,6 @@ enum Config {
     static let headsetMatch = value("headsetMatch", env: "ION_HEADSET_MATCH") ?? "AirPods"
     static let listenMode = ListenMode(rawValue: value("listenMode", env: "ION_LISTEN") ?? "wake") ?? .wake
     static let wakeLocale = value("wakeLocale", env: "ION_WAKE_LOCALE") ?? "en-US"
-    /// Wake-phrase engine: "auto" (SpeechAnalyzer on macOS 26+, else SFSpeechRecognizer), "analyzer" or "legacy".
-    static let wakeEngine = value("wakeEngine", env: "ION_WAKE_ENGINE") ?? "auto"
     static let wakePhrases: [String] = (value("wakePhrases", env: "ION_WAKE_PHRASES")
         ?? "hey ion,hi ion,okay ion,hey ian,hey eon,hey aeon,hey iron,hey ayan,hey i on,hey eye on,hey ions,hey eyon,hey aion,hey ein,hey ayn,hey ione,hey i an,hey eye in,hi eon,okay eon")
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -72,22 +72,34 @@ enum Config {
     }
 }
 
-enum Log {
+/// Writes to stderr and ~/.ion/ear.log. Safe from any thread.
+nonisolated enum Log {
     private static let path = Config.ionHome + "/ear.log"
     private static let queue = DispatchQueue(label: "ion.log")
 
     static func info(_ message: String) {
-        let line = "[\(ISO8601DateFormatter().string(from: Date()))] \(message)\n"
-        FileHandle.standardError.write(line.data(using: .utf8)!)
+        let line = Data("[\(Date.now.ISO8601Format())] \(message)\n".utf8)
+        try? FileHandle.standardError.write(contentsOf: line)
         queue.async {
             try? FileManager.default.createDirectory(atPath: Config.ionHome, withIntermediateDirectories: true)
             if let handle = FileHandle(forWritingAtPath: path) {
-                handle.seekToEndOfFile()
-                handle.write(line.data(using: .utf8)!)
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: line)
                 try? handle.close()
             } else {
-                FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
+                FileManager.default.createFile(atPath: path, contents: line)
             }
+        }
+    }
+}
+
+extension Timer {
+    /// A timer on the main run loop whose block runs on the main actor.
+    @discardableResult
+    static func onMain(after seconds: TimeInterval, repeats: Bool = false, _ block: @escaping @MainActor (Timer) -> Void) -> Timer {
+        scheduledTimer(withTimeInterval: seconds, repeats: repeats) { timer in
+            nonisolated(unsafe) let timer = timer // only ever touched on the main run loop
+            MainActor.assumeIsolated { block(timer) }
         }
     }
 }

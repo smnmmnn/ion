@@ -2,7 +2,6 @@ import AppKit
 import ApplicationServices
 import AVFAudio
 import Carbon.HIToolbox
-import Speech
 
 /// While dictating: on-device recognition, used only to tell when the user has stopped talking
 /// and to show their words in the notch. The text that gets pasted comes from ion-core.
@@ -12,89 +11,42 @@ final class DictationListener {
     /// False when the recognizer can't run; the caller then falls back to the mic level.
     private(set) var available = false
 
-    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: Config.wakeLocale))
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
-    private var active = false
-    private var generation = 0
+    private let engine = OnDeviceTranscriber(purpose: .dictation, locale: Locale(identifier: Config.wakeLocale))
+    private var session = 0
     private var committed = ""
     private var current = ""
-    private var restartTimer: Timer?
-    private let lock = NSLock()
+
+    init() {
+        engine.onResult = { [weak self] words, isFinal, session in self?.result(words, isFinal: isFinal, session: session) }
+        Task { [engine] in _ = await engine.prepare() }
+    }
 
     func start() {
-        active = true
         committed = ""
         current = ""
-        available = SFSpeechRecognizer.authorizationStatus() == .authorized && recognizer?.isAvailable == true
-        if available { begin() } else { Log.info("dictation: on-device recognizer unavailable, ending on mic level instead") }
+        available = engine.ready
+        if available { session = engine.start() } else { Log.info("dictation: on-device recognizer not ready, ending on mic level instead") }
     }
 
     func stop() {
-        active = false
-        end()
+        engine.stop()
     }
 
-    /// Thread-safe; called from the audio thread.
-    func append(_ buffer: AVAudioPCMBuffer) {
-        lock.lock()
-        let request = self.request
-        lock.unlock()
-        request?.append(buffer)
+    /// Called on the audio thread.
+    nonisolated func append(_ buffer: AVAudioPCMBuffer) {
+        engine.append(buffer)
     }
 
-    private func begin() {
-        guard active, let recognizer else { return }
-        end()
-        generation += 1
-        let gen = generation
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-        request.addsPunctuation = true
-        lock.lock()
-        self.request = request
-        lock.unlock()
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            DispatchQueue.main.async {
-                guard let self, self.active, gen == self.generation else { return }
-                if let text = result?.bestTranscription.formattedString, !text.isEmpty, text != self.current {
-                    self.current = text
-                    self.onWords?(self.heard)
-                }
-                if result?.isFinal == true || error != nil {
-                    self.commit()
-                    // A failing recognizer would otherwise restart in a tight loop.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + (error != nil ? 0.5 : 0)) { [weak self] in
-                        guard let self, gen == self.generation else { return }
-                        self.begin()
-                    }
-                }
-            }
+    private func result(_ words: [HeardWord], isFinal: Bool, session: Int) {
+        guard session == self.session else { return }
+        let text = words.map(\.text).joined(separator: " ")
+        if isFinal {
+            committed = [committed, text].filter { !$0.isEmpty }.joined(separator: " ")
+            current = ""
+        } else {
+            current = text
         }
-        // Long recognition runs degrade; carry on in a fresh one.
-        restartTimer = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
-            self?.commit()
-            self?.begin()
-        }
-    }
-
-    private var heard: String { [committed, current].filter { !$0.isEmpty }.joined(separator: " ") }
-
-    private func commit() {
-        committed = heard
-        current = ""
-    }
-
-    private func end() {
-        restartTimer?.invalidate()
-        restartTimer = nil
-        task?.cancel()
-        task = nil
-        lock.lock()
-        request?.endAudio()
-        request = nil
-        lock.unlock()
+        onWords?([committed, current].filter { !$0.isEmpty }.joined(separator: " "))
     }
 }
 
@@ -106,7 +58,7 @@ enum Paster {
     /// Asks macOS for Accessibility access (System Settings opens the first time). Needed to send ⌘V.
     @discardableResult
     static func requestAccess() -> Bool {
-        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     static func paste(_ text: String) -> Outcome {

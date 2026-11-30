@@ -9,6 +9,7 @@ struct FunctionCall {
 /// WebSocket client for the OpenAI Realtime API (speech to speech).
 /// Audio goes straight from this app to OpenAI; ion-core only supplies a
 /// short-lived token and the session configuration.
+@MainActor
 final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     enum State { case closed, connecting, open }
     private(set) var state: State = .closed
@@ -102,16 +103,18 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
 
     private func receive(_ task: URLSessionWebSocketTask) {
         task.receive { [weak self] result in
-            guard let self, task === self.task else { return }
-            switch result {
-            case .success(.string(let text)):
-                self.handle(text)
-                self.receive(task)
-            case .success:
-                self.receive(task)
-            case .failure(let error):
-                Log.info("realtime: receive ended: \(error.localizedDescription)")
-                self.markClosed()
+            MainActor.assumeIsolated {
+                guard let self, task === self.task else { return }
+                switch result {
+                case .success(.string(let text)):
+                    self.handle(text)
+                    self.receive(task)
+                case .success:
+                    self.receive(task)
+                case .failure(let error):
+                    Log.info("realtime: receive ended: \(error.localizedDescription)")
+                    self.markClosed()
+                }
             }
         }
     }
@@ -167,20 +170,26 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
 
     // MARK: URLSessionWebSocketDelegate
 
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        guard webSocketTask === task else { return }
-        state = .open
-        Log.info("realtime: open")
-        task?.send(.string(sessionUpdate)) { _ in }
-        let queued = outbox
-        outbox.removeAll()
-        for text in queued { task?.send(.string(text)) { _ in } }
+    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        // The session delivers on .main.
+        MainActor.assumeIsolated {
+            guard webSocketTask === task else { return }
+            state = .open
+            Log.info("realtime: open")
+            task?.send(.string(sessionUpdate)) { _ in }
+            let queued = outbox
+            outbox.removeAll()
+            for text in queued { task?.send(.string(text)) { _ in } }
+        }
     }
 
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        guard webSocketTask === task else { return }
-        Log.info("realtime: closed (\(closeCode.rawValue)) \(reason.flatMap { String(data: $0, encoding: .utf8) } ?? "")")
-        markClosed()
+    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        // The session delivers on .main.
+        MainActor.assumeIsolated {
+            guard webSocketTask === task else { return }
+            Log.info("realtime: closed (\(closeCode.rawValue)) \(reason.flatMap { String(data: $0, encoding: .utf8) } ?? "")")
+            markClosed()
+        }
     }
 
     private func markClosed() {

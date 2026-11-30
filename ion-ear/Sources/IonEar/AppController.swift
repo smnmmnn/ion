@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import os
 import Speech
 
 /// Wires the pieces together:
@@ -23,7 +24,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var paused = false
 
     // Conversation window
-    private var gateOpen = false
+    private var gateOpen = false { didSet { updateMicRoute() } }
     private var preRoll = PreRoll(seconds: 2.5)
     private var closeTimer: Timer?
     private var userSpeaking = false
@@ -68,8 +69,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     private let dictationListener = DictationListener()
     private var dictation: Recording?
-    /// Mirrors dictation != nil for the audio thread (a benign race, like gateOpen).
-    private var dictating = false
+    /// True while dictation != nil.
+    private var dictating = false { didSet { updateMicRoute() } }
+    /// Which on-device recognizer gets the mic's native buffers. The audio thread reads it.
+    private nonisolated enum MicRoute: Sendable { case wake, dictation, none }
+    private let micRoute = OSAllocatedUnfairLock(initialState: MicRoute.wake)
     private var dictationTimer: Timer?
     private var dictationsInFlight = 0
     private var lastDictation = ""
@@ -115,27 +119,34 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func requestPermissions() {
-        AVCaptureDevice.requestAccess(for: .audio) { granted in
+        // These answer on any thread, hence @Sendable.
+        AVCaptureDevice.requestAccess(for: .audio) { @Sendable granted in
             Log.info("permission: microphone \(granted ? "granted" : "denied")")
         }
         // Not asked for here (that would pop System Settings on every launch); the first dictation asks.
         Log.info("permission: paste into other apps (Device Control / Accessibility) \(AXIsProcessTrusted() ? "granted" : "not granted")")
-        // Also used in press mode: on-device recognition tells when a dictation has ended.
-        SFSpeechRecognizer.requestAuthorization { status in
-            Log.info("permission: speech recognition \(status.rawValue == 3 ? "granted" : "status \(status.rawValue)")")
+        // On-device recognition: the wake phrase, and telling when a dictation has ended.
+        SFSpeechRecognizer.requestAuthorization { @Sendable status in
+            Log.info("permission: speech recognition \(status == .authorized ? "granted" : "status \(status.rawValue)")")
         }
+    }
+
+    /// The wake recognizer listens while the conversation is closed; dictation takes over while dictating.
+    private func updateMicRoute() {
+        let route: MicRoute = dictating ? .dictation : gateOpen ? .none : .wake
+        micRoute.withLock { $0 = route }
     }
 
     private func wireCallbacks() {
         mic.onPCM = { [weak self] pcm in
             DispatchQueue.main.async { self?.micAudio(pcm) }
         }
-        mic.onBuffer = { [weak self] buffer in
-            // Feed the wake recognizer only while the window is closed. Reading gateOpen
-            // from the audio thread is a benign race; worst case one buffer goes to both.
-            guard let self else { return }
-            if self.dictating { self.dictationListener.append(buffer) }
-            else if !self.gateOpen { self.wake.append(buffer) }
+        mic.onBuffer = { [wake, dictationListener, micRoute] buffer in
+            switch micRoute.withLock({ $0 }) {
+            case .wake: wake.append(buffer)
+            case .dictation: dictationListener.append(buffer)
+            case .none: break
+            }
         }
         wake.onWake = { [weak self] in self?.openGate(reason: "wake") }
         wake.onDictate = { [weak self] in self?.startDictation(source: "voice") }
@@ -145,7 +156,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let self else { return }
             // Wait a moment: if the user starts talking, their words answer instead of the movement.
             self.heldGesture?.timer.invalidate()
-            let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            let timer = Timer.onMain(after: 1.5) { [weak self] _ in
                 guard let self, let held = self.heldGesture else { return }
                 self.heldGesture = nil
                 Earcon.attention.play()
@@ -362,7 +373,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func scheduleClose() {
         closeTimer?.invalidate()
         guard gateOpen else { return }
-        closeTimer = Timer.scheduledTimer(withTimeInterval: Config.windowSeconds, repeats: false) { [weak self] _ in
+        closeTimer = Timer.onMain(after: Config.windowSeconds) { [weak self] _ in
             guard let self else { return }
             if self.userSpeaking || self.player.isPlaying || !self.pendingCalls.isEmpty {
                 self.scheduleClose()
@@ -435,10 +446,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Quick tool calls stay silent; one that runs past 1.2 s gets a soft tick every 3 s.
     private func startWorkingSound() {
         workingTimer?.invalidate()
-        workingTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
+        workingTimer = Timer.onMain(after: 1.2) { [weak self] _ in
             guard let self, !self.pendingCalls.isEmpty else { return }
             Earcon.working.play()
-            self.workingTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
+            self.workingTimer = Timer.onMain(after: 3, repeats: true) { [weak self] timer in
                 guard let self, !self.pendingCalls.isEmpty else { return timer.invalidate() }
                 Earcon.working.play()
             }
@@ -531,7 +542,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         Log.info("dictation: started (\(source))")
         core.event("dictation_started", ["source": source])
         dictationTimer?.invalidate()
-        dictationTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.checkDictationEnd() }
+        dictationTimer = Timer.onMain(after: 0.25, repeats: true) { [weak self] _ in self?.checkDictationEnd() }
         reportVoiceState()
         refreshMenu()
     }
