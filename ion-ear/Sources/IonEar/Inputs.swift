@@ -89,10 +89,16 @@ final class WakeWordDetector {
                 // Ignore late callbacks from a run we already cancelled; they used to trigger restarts.
                 guard let self, self.active, gen == self.generation else { return }
                 if result != nil { self.results += 1 }
-                if let text = result?.bestTranscription.formattedString {
+                if let transcription = result?.bestTranscription {
+                    let text = transcription.formattedString
                     self.pauseTimer?.invalidate()
                     if self.matches(text) {
                         Log.info("wake: heard \"\(text)\"")
+                        self.fire()
+                        return
+                    }
+                    if self.startsUtteranceWithHeyI(transcription) {
+                        Log.info("wake: heard \"\(text)\" at the start of an utterance")
                         self.fire()
                         return
                     }
@@ -150,6 +156,25 @@ final class WakeWordDetector {
     private func matches(_ text: String) -> Bool {
         let words = " " + normalized(text) + " "
         return Config.wakePhrases.contains { words.contains(" " + $0 + " ") }
+    }
+
+    /// "Hey I …" right after a moment of quiet: how the recognizer hears "Hey Ion, what's…" said in one breath.
+    /// Mid-conversation "hey, I think…" doesn't count because it isn't preceded by silence.
+    private func startsUtteranceWithHeyI(_ t: SFTranscription) -> Bool {
+        let segments = t.segments
+        guard segments.count >= 3 else { return false } // "Hey I" alone is left to the pause rule
+        let greetings: Set<String> = ["hey", "hi", "okay"]
+        let names: Set<String> = ["i", "eye", "ion", "ian", "eon", "aion"]
+        let timed = segments.contains { $0.timestamp > 0 }
+        for i in 0..<(segments.count - 1) {
+            guard greetings.contains(normalized(segments[i].substring)), names.contains(normalized(segments[i + 1].substring)) else { continue }
+            if i == 0 { return true }
+            if timed {
+                let prev = segments[i - 1]
+                if segments[i].timestamp - (prev.timestamp + prev.duration) >= 0.8 { return true }
+            }
+        }
+        return false
     }
 
     private func endsAtPausePhrase(_ text: String) -> Bool {

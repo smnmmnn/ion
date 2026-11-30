@@ -35,7 +35,7 @@ enum Config {
     static let listenMode = ListenMode(rawValue: value("listenMode", env: "ION_LISTEN") ?? "wake") ?? .wake
     static let wakeLocale = value("wakeLocale", env: "ION_WAKE_LOCALE") ?? "en-US"
     static let wakePhrases: [String] = (value("wakePhrases", env: "ION_WAKE_PHRASES")
-        ?? "hey ion,hi ion,okay ion,hey ian,hey eon,hey aeon,hey iron,hey ayan,hey i on,hey eye on,hey ions,hey eyon")
+        ?? "hey ion,hi ion,okay ion,hey ian,hey eon,hey aeon,hey iron,hey ayan,hey i on,hey eye on,hey ions,hey eyon,hey aion,hey ein,hey ayn,hey ione,hey i an,hey eye in,hi eon,okay eon")
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     /// Phrases the recognizer often stops at ("Hey I"). They only count if nothing follows for a moment,
     /// so "hey, I think…" doesn't wake Ion.
