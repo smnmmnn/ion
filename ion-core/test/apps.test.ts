@@ -24,6 +24,13 @@ test("workers get a skill for using Mac apps", () => {
   assert.match(text, /acts as the user/);
 });
 
+test("the Mac apps skill reads Notes through AppleScript, not the locked database", () => {
+  const skill = fileURLToPath(new URL("../../skills/mac-apps/SKILL.md", import.meta.url));
+  const text = readFileSync(skill, "utf8");
+  assert.match(text, /get plaintext of first note whose name is/);
+  assert.match(text, /Never open the Notes database/);
+});
+
 test("eval flags saying apps can't be used", () => {
   const rules = (text: string) => checkTurns([{ input: { kind: "user", text: "Use the Claude app for that" }, output: [{ type: "say", text }] }]).map((i) => i.rule);
   assert.deepEqual(rules("Sorry, I can't use desktop apps."), ["apps_refused"]);
