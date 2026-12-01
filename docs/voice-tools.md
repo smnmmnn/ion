@@ -27,6 +27,7 @@ OpenAI costs (the voice and dictation) are only included if you set `OPENAI_ADMI
 - `message_task` sends a running task more instructions. `cancel_task` stops one.
 - `answer_decision` answers a worker's question.
 - `show_task` opens a task's Claude Code session in a Terminal window, so you can watch it or take over. Say "show me the login fix". For a finished task you get the real session and can carry on typing. A task that is still running opens as a copy of the session so far, so typing there doesn't change the task. Every task's session also shows up in `claude --resume`, titled `[ion t3] …`.
+- `list_outside_sessions` reports Claude Code sessions you started yourself, in a terminal or the Claude app, that run next to Ion's tasks. Say "what other Claude sessions are running?". Ion tells you each one's project and how long it has run. It can see them but not their progress, and can't message or stop them.
 - `list_projects` lists the folders in `ION_PROJECTS_ROOT`, so "in the ion project" works. Tasks without a project run in `ION_DEFAULT_CWD`.
 
 Tasks can also **browse in your own Chrome** (Claude in Chrome), signed in as you, for sites without an API such as LinkedIn. Reading pages, messages and notifications doesn't ask. Anything that acts as you (sending, posting, connecting, liking, commenting, buying) always asks first, even in autonomous mode. Workers never sign in. `ION_WORKER_CHROME=0` turns Chrome off for tasks.

@@ -10,6 +10,7 @@ import { COST_PERIODS, spending, type CostPeriod } from "./costs.js";
 import { lookup } from "./lookup.js";
 import { template } from "./phrasing.js";
 import { remember } from "./memory.js";
+import { findOutsideSessions } from "./sessions.js";
 import { AUTONOMY_LEVELS, settings, VOICES, type Autonomy } from "./settings.js";
 import { isActive, TaskStore, type Task } from "./store.js";
 import { git, sh } from "./util.js";
@@ -211,6 +212,19 @@ const TOOLS: Tool[] = [
       return isActive(t)
         ? { opened: t.title, note: "It's still running, so this is a copy of the session up to now. Typing there won't change the task; use message_task for that." }
         : { opened: t.title, note: "The session is open in Terminal; they can carry on from there." };
+    },
+  },
+  {
+    name: "list_outside_sessions",
+    description:
+      "List Claude Code sessions running on the Mac that Ion didn't start (in a terminal or the Claude app), with their folder and how long they've run. Use when the user asks what else is running, or about Claude sessions outside Ion's tasks. Ion can see these but not their progress, and can't message or stop them.",
+    async run() {
+      try {
+        const sessions = await findOutsideSessions();
+        return { count: sessions.length, sessions: sessions.slice(0, 15) };
+      } catch (err) {
+        return { error: `Could not look at running sessions: ${firstLine(err)}` };
+      }
     },
   },
   {
