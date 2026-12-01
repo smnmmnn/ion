@@ -36,6 +36,7 @@ const attention = new Attention();
 const workers = new Workers(store, attention);
 const feedback = new FeedbackLoop(workers, { notify: (text, urgency) => attention.push(text, urgency) });
 workers.onFinished = (task) => feedback.onTaskFinished(task);
+feedback.reconcile().catch((err) => log("feedback.reconcile_error", { error: String(err) }));
 const retro = new Retro(feedback, { notify: (text, urgency) => attention.push(text, urgency) });
 if (config.retro) {
   onSessionEnded((sessionId, file) => {

@@ -510,6 +510,36 @@ export class FeedbackLoop {
     f.worktree = undefined;
   }
 
+  /**
+   * Notice improvements that reached main some other way: merged on screen, by a task, or
+   * fixed by hand with an "fN: …" commit. Without this the list kept saying "ready" for a fix
+   * that was already in (f18 on 1 Dec). Only items with no build in flight are checked, and a
+   * branch counts only once it was ready, since a fresh branch already sits on main.
+   */
+  async reconcile(): Promise<Feedback[]> {
+    const changed: Feedback[] = [];
+    for (const f of this.items.values()) {
+      if (!["proposed", "queued", "ready", "failed", "parked"].includes(f.status)) continue;
+      let how: string | undefined;
+      if (f.status === "ready" && f.branch) {
+        const merged = await git(this.repo, ["merge-base", "--is-ancestor", f.branch, "main"]).then(
+          () => true,
+          () => false,
+        );
+        if (merged) how = `merged into main outside the loop (${f.branch})`;
+      }
+      if (!how) {
+        const commit = (await git(this.repo, ["log", "main", "-E", `--grep=^(Merge )?${f.id}:`, "--format=%h", "-1"]).catch(() => "")).trim();
+        if (commit) how = `fixed on main outside the loop (commit ${commit})`;
+      }
+      if (!how) continue;
+      await this.removeWorktree(f, false);
+      this.setStatus(f, "merged", how);
+      changed.push(f);
+    }
+    return changed;
+  }
+
   /** Short, speakable view for the voice model. */
   brief(f: Feedback) {
     return {

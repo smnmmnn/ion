@@ -348,7 +348,10 @@ const TOOLS: Tool[] = [
     name: "feedback_status",
     description: "The improvement list: open feedback items by priority and their build status, or one item by its id or words from its summary. Use before saying anything about improvements.",
     properties: { feedback_id: { type: "string" } },
-    run: (a, ctx) => loop(ctx).status(a.feedback_id ? str(a.feedback_id) : undefined),
+    async run(a, ctx) {
+      await loop(ctx).reconcile().catch(() => []); // a git hiccup shouldn't hide the list
+      return loop(ctx).status(a.feedback_id ? str(a.feedback_id) : undefined);
+    },
   },
   {
     name: "act_on_feedback",
