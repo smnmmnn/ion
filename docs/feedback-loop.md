@@ -82,6 +82,8 @@ Ion tells you about each step that needs you:
 
 Before a merge, Ion names the improvement and says in one sentence what it changes for you, then waits for your own clear yes (see [Safety](safety.md#answering-a-question)). After a merge, ion-core reloads by itself once the conversation ends and no task is running, so there's nothing to restart; Ion doesn't start a task for it. For ion-ear changes, run `./ion` on screen to rebuild the app.
 
+If an improvement reaches `main` some other way (merged on screen, by a task, or fixed by hand in a commit whose subject starts with its id, like `f23: …`), Ion marks it merged the next time it reads the list, and when it starts.
+
 ## How much Ion does by itself
 
 `set_improve_mode` sets it. It's saved in `feedback.json`.

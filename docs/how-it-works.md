@@ -24,6 +24,8 @@ ion-ear handles everything you hear and say:
 - It sends your audio to the voice model and plays the replies. You can talk over Ion to interrupt it.
 - It handles stem presses, head nods and shakes, the talk shortcut (⌥Space), dictation, and Ion's look in the notch.
 
+The voice model hears your audio directly. A separate transcriber writes down what you said, for the logs, for reviews and for checking a spoken yes. It gets a short hint with the names it tends to get wrong (Ion, Claude, Claude Code, Vercel, your project folders), and so does the voice model: for example, "test" usually means "task" (`transcriptionPrompt` and `vocabulary` in `ion-core/src/realtime.ts`).
+
 More in [The ear](ear.md) and [Dictation](dictation.md).
 
 ## ion-core: the brain behind the voice
@@ -44,6 +46,10 @@ ion-core decides when to interrupt you:
 - **digest:** held until you ask "what's new?".
 
 If you don't answer a decision, Ion asks again after a minute, up to three times.
+
+If you talk over an update before you've said anything back, Ion assumes you didn't hear it and says it again once at the next lull.
+
+When Ion starts a task, it says what the task is doing, never that it's done: you hear about the result when it finishes. Work that needs a running task's result (refine the note that task is still saving) goes to that same task, which runs it next, instead of a second task that would race it. The eval rule `done_on_dispatch` flags "Saved…" said the moment a task started.
 
 ## How long Ion talks
 

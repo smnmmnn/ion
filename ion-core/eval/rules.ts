@@ -41,10 +41,14 @@ export const RULES: Record<string, string> = {
   skills_denied: "Says it has no skills or can't learn new ones",
   apps_refused: "Says it can only use the browser, or can't use the user's desktop apps",
   false_queue: "Says a newly started task is queued or waiting, though tasks run in parallel",
+  done_on_dispatch: "Says a task is done (\"Saved a new note\") right after starting it",
 };
 
 /** "It's queued", "it'll start after the other one", "one at a time". New tasks start right away. */
 export const QUEUED_CLAIM = /\b(queued|in (the )?queue|(is |it['’]s )?waiting (for|on|until|its turn)|(start|run)s? (after|once|when) (the |that |this )?(other|current|first|previous|last)|one at a time)\b/i;
+
+/** "Saved a new note", "Done.", "I've sent it": said in the same turn a task was only started (1 Dec). */
+const DONE_CLAIM = /^(done\b|(i['’]ve |i have )?(saved|created|sent|added|finished|completed|booked|posted|deleted|merged|pushed)\b|it['’]s (done|saved|sent|finished))/i;
 
 /** "I can't use desktop apps", "I can only use the browser". Tasks can use installed apps. */
 const NO_APPS = /\b(can['’]?t|cannot|unable to|don['’]?t have access to)\b.{0,30}\b(desktop |installed |mac )?apps?\b|\bonly (use|work (in|with)|go through) (the |your )?(browser|chrome)\b/i;
@@ -97,6 +101,8 @@ export function checkTurns(turns: Turn[]): Issue[] {
     if (noSkills && noSkills.type === "say") add("skills_denied", noSkills.text.slice(0, 80));
     const queuedSay = says.find((s) => s.type === "say" && QUEUED_CLAIM.test(s.text));
     if (queuedSay && queuedSay.type === "say" && called("dispatch_task") && !called("act_on_feedback", "message_task")) add("false_queue", queuedSay.text.slice(0, 80));
+    const doneSay = says.find((s) => s.type === "say" && DONE_CLAIM.test(s.text));
+    if (doneSay && doneSay.type === "say" && called("dispatch_task")) add("done_on_dispatch", doneSay.text.slice(0, 80));
     const idSaid = says.find((s) => s.type === "say" && SPOKEN_ID.test(s.text));
     if (idSaid && idSaid.type === "say") add("spoken_id", idSaid.text.slice(0, 80));
     const noClock = says.find((s) => s.type === "say" && NO_CLOCK.test(s.text));

@@ -6,6 +6,10 @@ These are the tools the voice model can call. ion-core runs them (`ion-core/src/
 
 `lookup` answers a question in the same turn. It makes one read-only Claude call (Haiku by default, `ION_LOOKUP_MODEL`) that can use your Claude connectors, such as Gmail and meeting notes, plus files and the web. In testing it took 8–11 s and cost about $0.005. The same question as a task took 30 s and cost $0.51. You hear a soft tick while it runs. It gives up after `ION_LOOKUP_TIMEOUT_MS`.
 
+Lookup also reads Apple Notes ("read me the LinkedIn draft note"), through two read-only tools that run fixed AppleScript in the Notes app (`ion-core/src/notes.ts`). The first time, macOS may ask whether ion-core may control Notes; allow it in System Settings, Privacy & Security, Automation. Questions about Ion itself, like "where are skills kept?" or "how does the retro work?", go to lookup too, which answers from these docs instead of guessing.
+
+Ion can't see your screen, but a task can take a screenshot and read it, so "can you look at what's on my screen?" starts a task.
+
 ## Time
 
 `current_time` gives the local date, time and time zone (the Mac's, or `ION_TIMEZONE`). Each conversation also starts with today's date.

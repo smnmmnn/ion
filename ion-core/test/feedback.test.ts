@@ -197,3 +197,38 @@ test("eval flags a promise to improve without give_feedback", () => {
   assert.deepEqual(checkTurns([{ input, output: [said] }]).map((i) => i.rule), ["false_feedback_promise"]);
   assert.deepEqual(checkTurns([{ input, output: [{ type: "tool", name: "give_feedback", args: "{}" }, said] }]).map((i) => i.rule), []);
 });
+
+test("reconcile: items merged or fixed outside the loop are marked merged; others are left alone", async () => {
+  const { repo, workers, loop } = setup();
+  const add = (what: string) => loop.add({ what, summary: what, kind: "improvement", effort: 2 }).then((r) => r.item);
+  const built = await add("ready then merged by a task");
+  const byHand = await add("fixed by hand");
+  const untouched = await add("not done yet");
+  const busy = await add("still building");
+
+  // f1: built to ready, then merged with plain git, the way a task did it on 1 Dec.
+  await loop.build(built.id);
+  const d = workers.dispatched[0];
+  writeFileSync(join(d.cwd, "ion-core", "src", "realtime.ts"), "export const X = 3;\n");
+  sh(d.cwd, "commit", "-qam", `${built.id}: change`);
+  loop.onTaskFinished({ ...d.task, status: "done" });
+  await loop.settled;
+  assert.equal(loop.get(built.id)!.status, "ready");
+  sh(repo, "merge", "-q", "--no-ff", "-m", "merge it", loop.get(built.id)!.branch!);
+
+  // f2: fixed on main by hand, with the item id in the commit subject.
+  writeFileSync(join(repo, "notes.txt"), "x\n");
+  sh(repo, "add", ".");
+  sh(repo, "commit", "-qm", `${byHand.id}: fixed by hand`);
+
+  // f4: its build has started; a fresh branch sits on main, which mustn't count as merged.
+  await loop.build(busy.id).catch(() => {});
+
+  const changed = await loop.reconcile();
+  assert.deepEqual(changed.map((f) => f.id).sort(), [built.id, byHand.id].sort());
+  assert.equal(loop.get(built.id)!.status, "merged");
+  assert.match(loop.get(byHand.id)!.history.at(-1)!.note!, /fixed on main outside the loop/);
+  assert.equal(loop.get(untouched.id)!.status, "proposed");
+  assert.notEqual(loop.get(busy.id)!.status, "merged");
+  assert.deepEqual(await loop.reconcile(), [], "nothing left to do the second time");
+});

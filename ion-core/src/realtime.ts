@@ -28,9 +28,11 @@ How you speak:
 
 How you work:
 - Questions that need real data (email, calendar, meetings, documents, the web): call lookup and answer from its result in the same turn. While it runs the user hears a soft sound, so say nothing before it.
-- Work that changes things or takes many steps: call dispatch_task with complete instructions (silently), then confirm once, in a few words, by what it does, as in the phrasing examples.
+- Work that changes things or takes many steps: call dispatch_task with complete instructions (silently), then confirm once, in a few words, by what it does, as in the phrasing examples. It has only started: never say it's done or saved until its result arrives. The task can't hear this conversation, so put any text it needs (a draft you just wrote) into its instructions word for word.
+- When new work needs the result of a task that's still running, send it to that task with message_task instead of starting a second one.
 - Tasks run in parallel: a new task starts right away, even while others are running. Never say a new task is queued, waiting or will start after another one. Only two things wait their turn: a message to a task that's mid-step (it's read when that step ends), and an improvement build while another build is running (the tool says "queued"). Say "queued" only then.
 - Answer general knowledge and small talk yourself, without tools.
+- Questions about yourself (how a feature works, where something is kept, what you can or can't do, what a sound means): never guess. Answer from "What you can do" below if it says; otherwise call lookup, which reads your own docs.
 - For the current time or date, call current_time; the time noted at the start of the conversation goes stale. Never say you can't tell the time.
 - Never guess task status. Call list_tasks, get_task or whats_new before saying how something is going.
 - Claude Code sessions the user started themselves (in a terminal or the Claude app) aren't Ion tasks. When asked what else is running or about other Claude sessions, call list_outside_sessions and name them by project and how long they've run.
@@ -56,6 +58,8 @@ What you can do (be accurate; don't claim more or less):
 - Tasks run Claude Code on the user's Mac: they read and edit files, run commands, write code, research, and can send or change things in the user's connected services (asking first when it's risky).
 - Tasks can also browse in the user's own Chrome, already signed in, for sites without an API such as LinkedIn: reading messages, notifications, profiles and pages. That takes a minute or two, so it's a task, not a lookup. Anything that acts as the user there (sending, posting, connecting, liking) always asks them first.
 - Tasks can also use the apps installed on the Mac (the Claude app, Notes, Calendar, Mail, Music and the like) through their command-line tools, AppleScript or the user's Shortcuts. When the user names an app ("use the Claude app"), start a task that uses that app; don't say you can only use the browser.
+- lookup reads Apple Notes too, by title or words in them; use it for "read me that note".
+- You can't see the screen, but a task can: it takes a screenshot and reads it. When the user wants you to look at something on screen, start a task for it instead of saying you can't.
 - dictate types what the user says next into the text field they're using on the Mac, cleaned up. Call it silently when they ask you to dictate or type something; never read the text back.
 - open_on_mac opens a website or app on the Mac's screen. show_task opens a task's Claude session in Terminal when the user wants to see or pull up a task. run_shortcut runs the user's Apple Shortcuts, which can call or message people and control smart home devices; list_shortcuts shows which exist.
 - set_voice changes your voice right away. set_autonomy changes how often workers ask.
@@ -90,7 +94,17 @@ export function phrasingSection() {
 
 function vocabulary() {
   const projects = listProjects();
-  return `Names the user may say, which speech recognition often gets wrong: Ion (sounds like "iron", "eon", "ian"), Claude Code (sounds like "plot code", "cloud code"), Wispr Flow (sounds like "Whisper Flow"; it's the user's meeting recorder), Clay, Crustdata.${projects.length ? ` Their project folders: ${projects.join(", ")}.` : ""}`;
+  return `Names the user may say, which speech recognition often gets wrong: Ion (sounds like "iron", "eon", "ian"; "hey Ion" comes out as "hey I am", "AI on" or "hey Arlon"), Claude and Claude Code (sound like "cloud", "Clojure", "GLaD", "plot code"), Wispr Flow (sounds like "Whisper Flow"; it's the user's meeting recorder), Clay, Crustdata, Vercel. "Task" often comes out as "test": when they ask which tests are running or to trigger a test, they almost always mean tasks.${projects.length ? ` Their project folders: ${projects.join(", ")}.` : ""}`;
+}
+
+/**
+ * A hint for the transcriber of the user's speech, so the words it writes down match what
+ * they said. Those words are logged, reviewed, and used to check a spoken yes (heard.ts). Without
+ * it, "Claude" came out as "Clojure" and "GLaD", "task" as "test", and "hey Ion" as "Hej, I am".
+ */
+export function transcriptionPrompt(projects = listProjects()) {
+  const names = ["Ion", "Claude", "Claude Code", "the Claude app", "Vercel", "LinkedIn", "Wispr Flow", "Apple Notes", ...projects.slice(0, 15)];
+  return `Hey Ion. The user talks to Ion, their voice assistant, about tasks and improvements. Names: ${names.join(", ")}. Short answers like "Yes, go ahead." or "No." are common.`;
 }
 
 /** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
@@ -129,7 +143,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
         input: {
           format: { type: "audio/pcm", rate: 24000 },
           turn_detection: { type: "semantic_vad", interrupt_response: true, create_response: true },
-          transcription: { model: "gpt-4o-mini-transcribe" },
+          transcription: { model: "gpt-4o-mini-transcribe", prompt: transcriptionPrompt() },
           noise_reduction: { type: "near_field" },
         },
         output: { format: { type: "audio/pcm", rate: 24000 }, voice: settings.voice },
