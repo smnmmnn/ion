@@ -20,6 +20,7 @@ The rules in `eval/rules.ts` catch things like:
 - replies over 45 words
 - closing offers and sign-offs nobody asked for ("If you want, I can…", "Have a great day")
 - two replies to one thing you said
+- calling a newly started task queued or waiting, when tasks run in parallel
 
 A Claude judge, using your Claude Code login, also checks for wrong claims about what Ion can do, needless confirmations, the wrong language, and unclear questions. Results go to `~/.ion/evals/`.
 
