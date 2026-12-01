@@ -2,7 +2,8 @@
  * Who has the controls of a task, like two pilots: Ion (in the background, by voice) or the user
  * (on screen). Exactly one of them at a time, so only one process ever writes to the session.
  *
- * "My controls" stops Ion's worker and opens the real session in Terminal. "Your controls", or
+ * "My controls" stops Ion's worker and opens the real session in Terminal, where unfinished work
+ * carries on straight away, so the user watches it and steers. "Your controls", or
  * closing that session on screen, gives the task back to Ion, which reads what the user did and
  * carries on if there's work left.
  */
@@ -24,10 +25,13 @@ const CLOSE_WAIT_MS = 5_000;
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const appleString = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
-/** The shell command that opens a task's own session (never a copy). */
-export function screenCommand(t: Pick<Task, "cwd" | "sessionId">): string | undefined {
+/** What the screen session is told when the user takes over work that isn't finished, so it keeps going. */
+export const CARRY_ON = "Carry on with the task where you left off. I've taken over on screen and I'm watching; I may interrupt to steer.";
+
+/** The shell command that opens a task's own session (never a copy), optionally with a first message. */
+export function screenCommand(t: Pick<Task, "cwd" | "sessionId">, prompt?: string): string | undefined {
   if (!t.sessionId || !/^[\w-]+$/.test(t.sessionId)) return undefined;
-  return `cd ${shellQuote(t.cwd)} && claude --resume ${t.sessionId}`;
+  return `cd ${shellQuote(t.cwd)} && claude --resume ${t.sessionId}${prompt ? ` ${shellQuote(prompt)}` : ""}`;
 }
 
 /** Claude Code processes, other than Ion's own workers, that resumed one of these sessions: session id → pids. */
@@ -85,8 +89,8 @@ export interface GiveResult {
   task: Task;
   /** It was already open on screen, so no second window was opened. */
   alreadyOnScreen: boolean;
-  /** Ion was working on it and stopped. */
-  wasRunning: boolean;
+  /** The work wasn't finished, so it carries on in the screen session. */
+  keepsGoing: boolean;
 }
 
 export interface TakeBack extends TakeResult {
@@ -114,20 +118,19 @@ export class Controls {
   /** "My controls": stop Ion's work on the task and open its real session on screen. */
   async give(ref: string): Promise<GiveResult> {
     const task = this.workers.find(ref);
-    const cmd = screenCommand(task);
-    if (!cmd) throw new Error("That task hasn't started its session yet. Try again in a moment.");
-    if (task.status === "with_you" && (await this.openOnScreen(task)).length) return { task, alreadyOnScreen: true, wasRunning: false };
-    const wasRunning = task.status === "running" || task.status === "waiting_decision";
+    if (!screenCommand(task)) throw new Error("That task hasn't started its session yet. Try again in a moment.");
+    if (task.status === "with_you" && (await this.openOnScreen(task)).length) return { task, alreadyOnScreen: true, keepsGoing: false };
     const given = await this.workers.giveControls(task.id);
     this.seen.delete(task.id);
+    const keepsGoing = !!given.unfinished;
     try {
-      await this.screen.open(cmd);
+      await this.screen.open(screenCommand(given, keepsGoing ? CARRY_ON : undefined)!);
     } catch (err) {
       // Nobody has it on screen: hand it straight back so the work isn't left stopped.
       this.workers.takeControls(task.id);
       throw new Error(`Could not open Terminal: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`);
     }
-    return { task: given, alreadyOnScreen: false, wasRunning };
+    return { task: given, alreadyOnScreen: false, keepsGoing };
   }
 
   /** "Your controls": close the session on screen if it's still open, and give the task back to Ion. */

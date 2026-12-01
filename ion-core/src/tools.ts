@@ -228,7 +228,7 @@ const TOOLS: Tool[] = [
   {
     name: "give_controls",
     description:
-      "The user takes a task over on the Mac's screen. Use when they say 'my controls' (as a pilot takes the controls), or want to see, pull up, open or take over a task. Stops Ion's worker on it if it's running and opens its real session in Terminal, where they can type. Ion says nothing more about it until they hand it back. If they don't say which task and only one is running, leave task_id out. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words from the note.",
+      "The user takes a task over on the Mac's screen. Use when they say 'my controls' (as a pilot takes the controls), or want to see, pull up, open or take over a task. Opens its real session in Terminal; if Ion was working on it, the work keeps going there in front of them and they steer it. Ion says nothing more about it until they hand it back. If they don't say which task and only one is running, leave task_id out. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words from the note.",
     properties: { task_id: { ...TASK_REF, description: `${TASK_REF.description} Leave out when only one task is running.` } },
     async run(a, { store, controls }) {
       let ref = str(a.task_id);
@@ -240,12 +240,17 @@ const TOOLS: Tool[] = [
       try {
         const r = await controls.give(ref);
         if (r.alreadyOnScreen) return { task: brief(r.task), say_like: template("controlsGiven"), note: "It's already open on their screen." };
+        if (r.keepsGoing) {
+          return {
+            task: brief(r.task),
+            say_like: template("controlsGivenRunning"),
+            note: "The work carries on in Terminal in front of them; they watch and steer it there. Don't say it stopped. Anything it was waiting to ask is theirs to decide on screen. When they say 'your controls' or close it, Ion takes it back.",
+          };
+        }
         return {
           task: brief(r.task),
           say_like: template("controlsGiven"),
-          note: r.wasRunning
-            ? "Ion stopped working on it and it's open in Terminal; anything it was waiting to ask is theirs to decide there. When they say 'your controls' or close it, Ion takes it back and carries on."
-            : "It's open in Terminal. When they say 'your controls' or close it, Ion takes it back.",
+          note: "It's open in Terminal, where they can carry on typing. When they say 'your controls' or close it, Ion takes it back.",
         };
       } catch (err) {
         return { error: firstLine(err), tasks: store.list().slice(0, 5).map(brief) };
