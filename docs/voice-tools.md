@@ -34,7 +34,7 @@ Tasks can also **browse in your own Chrome** (Claude in Chrome), signed in as yo
 
 For LinkedIn there's a ready-made skill: say "read my LinkedIn messages", "check my connection requests" or "update me on LinkedIn" and the task goes straight to the messages, invitations and notifications pages, reads them as text, and gives you a short spoken rundown: who wrote, who wants to connect, what's new. It opens a conversation only when the preview is cut off (that marks it read on LinkedIn). Replying or accepting a request still asks you first.
 
-Tasks can also **use the apps on your Mac** (the Claude app, Notes, Calendar, Mail, Music and so on), so say "use the Claude app" when you'd rather not go through the browser. They use the app's own command-line tool, AppleScript or your Shortcuts, and only click through an app's windows as a last resort. These steps are ordinary commands: in careful mode each one asks first, and a step that sends something as you says so in the question. Unlike Chrome, they don't always ask in autonomous mode.
+Tasks can also **use the apps on your Mac** (the Claude app, Notes, Calendar, Mail, Music and so on), so say "use the Claude app" when you'd rather not go through the browser. Notes works both ways: a task can create a note and read notes back to you, including searching what's in them. They use the app's own command-line tool, AppleScript or your Shortcuts, and only click through an app's windows as a last resort. These steps are ordinary commands: in careful mode each one asks first, and a step that sends something as you says so in the question. Unlike Chrome, they don't always ask in autonomous mode.
 
 ## Settings
 

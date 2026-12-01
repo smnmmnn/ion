@@ -24,6 +24,17 @@ The user wants tasks to use the apps on their Mac, not always the browser. Befor
 
 If there is a computer-use tool available (mcp__computer-use__*), you may use it instead of step 5, following its own rules.
 
+## Notes: reading as well as writing
+
+Read notes through AppleScript, the same way you create them. Never open the Notes database files (NoteStore.sqlite in ~/Library/Group Containers): Notes keeps them locked while it runs, and macOS blocks them anyway.
+
+- Find notes by title: `osascript -e 'tell application "Notes" to get name of every note whose name contains "Groceries"'`
+- Read one as plain text: `osascript -e 'tell application "Notes" to get plaintext of first note whose name is "Groceries"'` (`body` gives the HTML instead).
+- Recent notes: `osascript -e 'tell application "Notes" to get name of notes 1 thru 5'` (newest first).
+- Search contents: `osascript -e 'tell application "Notes" to get name of every note whose plaintext contains "wifi password"'`
+
+A locked note returns no text; say it is locked rather than trying to unlock it. If osascript says it isn't allowed to control Notes, stop and say the user needs to allow it in System Settings, Privacy & Security, Automation.
+
 ## Be careful
 
 - Reading is fine. Anything that acts as the user (sending a message or email, posting, accepting an invite, buying, deleting) must be named plainly in the step so the user can say yes or no, e.g. `osascript … # sends an iMessage to Anna`. Never hide a send inside a longer script.
