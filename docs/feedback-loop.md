@@ -44,7 +44,7 @@ A skill becomes either:
 - a Claude Code skill at `skills/<name>/SKILL.md` in the Ion repo, installed into `~/.claude/skills/` when merged, so every worker can use it, or
 - a new voice tool in `ion-core/src/tools.ts`, with a test.
 
-You don't have to think of skills yourself. When you ask for something you've asked for before, Ion offers to make it a skill. Its [self-review](self-review.md) also proposes one when the same kind of task keeps coming up.
+You don't have to think of skills yourself. When you ask for something you've asked for before, Ion offers to make it a skill. A [review](self-review.md) of your conversations can also suggest one.
 
 ## Priority
 
@@ -94,7 +94,7 @@ Before a merge, Ion names the improvement and says in one sentence what it chang
 
 ## Ion's own findings
 
-After each conversation, [Self-review](self-review.md) adds what Ion found as items marked as its own (`source: "self"`), with evidence: which conversation, how often, and an eval case for speech problems. They follow the same steps, with three differences:
+Some items are marked as Ion's own (`source: "self"`), with evidence such as which conversation and how often. They come from two places, both described in [Self-review](self-review.md): the alarm after a conversation where voice replies kept failing, and the review you run, for the findings you pick. They follow the same steps, with three differences:
 - They're never built without your "build it", in any mode.
 - Seen again while open, they gain evidence instead of becoming a new item. After three times, frequency becomes 3.
 - Parked or dropped, they're never raised again. Merged and seen again, they're filed again as "…, again".

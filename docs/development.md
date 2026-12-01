@@ -39,6 +39,7 @@ All need the token from `~/.ion/token` as `Authorization: Bearer <token>`.
 - `GET /status`: `{ runningTasks, pendingDecisions, conversation }`. `npm run dev` uses it to decide when a restart is safe.
 - `GET /feedback`: the improvement list.
 - `POST /retro`: used by `npm run retro -- --apply`.
+- `POST /feedback`: `{ items: [...] }`, adds improvement items. The `ion-review` skill files the findings you picked through it.
 
 ## Keeping the docs current
 

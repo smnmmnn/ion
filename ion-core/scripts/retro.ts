@@ -1,13 +1,14 @@
 /**
- * Ion's review of its own conversations, on screen.
+ * Each conversation's numbers, on screen, and any voice-error alarm Ion would file.
+ * For what actually went wrong, run the ion-review skill (skills/ion-review).
  *
- *   npm run retro                       # the last 5 conversations: numbers and what Ion would file
+ *   npm run retro                       # the last 5 conversations
  *   npm run retro -- <id|file> ...      # those conversations
  *   npm run retro -- --all              # every conversation in ~/.ion/sessions
- *   npm run retro -- --apply [--all|<id> ...]   # file the findings, through the running ion-core
+ *   npm run retro -- --apply [--all|<id> ...]   # file the alarms, through the running ion-core
  *
  * Without --apply nothing is written. --apply asks the running ion-core to do it (POST /retro),
- * so the improvement list has one writer; new items are capped per day as usual.
+ * so the improvement list has one writer.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -44,7 +45,8 @@ for (const file of files) {
   const id = basename(file, ".jsonl");
   const { metrics: m, findings } = analyze(readEvents(file), id);
   const latency = m.turnLatencyP50 !== undefined ? `reply ${m.turnLatencyP50}/${m.turnLatencyP90} ms (median/slowest tenth)` : "reply time not measured";
-  console.log(`${id}  ${m.backend ?? "?"}  ${m.userTurns} turns, ${latency}, ${m.interrupted} interrupted, ${m.toolErrors} tool errors, ${m.voiceErrors} voice errors`);
+  const hits = Object.entries(m.ruleHits).map(([rule, n]) => `${rule} ${n}`).join(", ");
+  console.log(`${id}  ${m.backend ?? "?"}  ${m.userTurns} turns, ${latency}, ${m.interrupted} interrupted, ${m.toolErrors} tool errors, ${m.voiceErrors} voice errors${hits ? `\n   rule hits: ${hits}` : ""}`);
   for (const f of findings) console.log(`   ${f.kind.padEnd(11)} ${f.summary}\n               ${f.evidence}`);
 }
-console.log(`\nNothing filed. Add --apply to file these through the running ion-core (at most ${process.env.ION_RETRO_MAX_PER_DAY ?? 3} new items a day).`);
+console.log("\nNothing filed. Add --apply to file any alarms through the running ion-core. To find what went wrong, run the ion-review skill.");

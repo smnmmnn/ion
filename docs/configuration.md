@@ -23,10 +23,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_TIMEZONE` | the Mac's | Time zone for `current_time` |
 | `ION_IMPROVE_BUDGET_USD` | `3` | Spending limit per improvement build |
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
-| `ION_RETRO` | on | `0` stops Ion from reviewing its own conversations. See [Self-review](self-review.md) |
-| `ION_RETRO_MAX_PER_DAY` | `3` | Most new items the self-review adds per day |
-| `ION_RETRO_FLOW_MIN` | `3` | Times a kind of task must come up, in two or more conversations, before the self-review proposes a skill for it |
-| `ION_RETRO_SLOW_MS` | `2500` | Typical reply time above which the self-review flags slow replies |
+| `ION_RETRO` | on | `0` stops the numbers and the voice-error alarm after each conversation. See [Self-review](self-review.md) |
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
 | `ION_PORT` | `7811` | Port ion-core listens on (this Mac only) |
 | `ION_HOME` | `~/.ion` | Where tasks, memory, settings and logs live |
@@ -48,5 +45,6 @@ ion-ear reads `~/.ion/ear.json`. See [The ear](ear.md) for every key.
 | `feedback.json` | The improvement list |
 | `sessions/`, `core.log.jsonl`, `ear.log` | Logs. See [Development](development.md#logs) |
 | `eval-cases/`, `evals/` | Eval cases and results. See [Evals](evals.md) |
-| `retro.json`, `retro.jsonl` | Self-review state and numbers per conversation |
+| `retro.json`, `retro.jsonl` | Which conversations were checked, and the numbers for each |
+| `last-review` | When the last `ion-review` ended; the next one starts from there |
 | `token` | The key ion-ear uses to talk to ion-core |

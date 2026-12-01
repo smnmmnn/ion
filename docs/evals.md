@@ -26,7 +26,7 @@ A Claude judge, using your Claude Code login, also checks for wrong claims about
 
 The replay is text only, and tools return what they returned in the recording. So it tests what Ion says and which tools it calls, not how it sounds or how fast it is.
 
-Cases are your real conversations, so they stay on your Mac in `~/.ion/eval-cases` (or `ION_EVAL_CASES`), never in the repo. [Self-review](self-review.md) adds cases by itself.
+Cases are your real conversations, so they stay on your Mac in `~/.ion/eval-cases` (or `ION_EVAL_CASES`), never in the repo.
 
 On the first live session (case `first-run`), the problem count dropped from 111 in the recording to 11 in the replay.
 
