@@ -47,6 +47,10 @@ ion-core decides when to interrupt you:
 
 If you don't answer a decision, Ion asks again after a minute, up to three times.
 
+If you talk over an update before you've said anything back, Ion assumes you didn't hear it and says it again once at the next lull.
+
+When Ion starts a task, it says what the task is doing, never that it's done: you hear about the result when it finishes. Work that needs a running task's result (refine the note that task is still saving) goes to that same task, which runs it next, instead of a second task that would race it. The eval rule `done_on_dispatch` flags "Saved…" said the moment a task started.
+
 ## How long Ion talks
 
 Most answers are one short sentence. When you ask Ion to explain something, go into detail, walk you through it, read something out or sum up several things, it says as much as the answer needs instead of stopping at a fixed word count. If it would run past a minute or so, Ion gives the main points and you can ask for the rest.

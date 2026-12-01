@@ -15,10 +15,14 @@ export interface Notice {
   priority: Priority;
   createdAt: number;
   decisionId?: string;
+  /** Already said once and cut off: not repeated again. */
+  repeat?: boolean;
 }
 
 const RANK: Record<Priority, number> = { now: 0, soon: 1, digest: 2 };
 const MIN_GAP_MS = 3000;
+/** An interruption this soon after an update was spoken means the update was cut off. */
+const INTERRUPT_WINDOW_MS = 30_000;
 
 /** Sits between everything that happens and your ear, and decides when to interrupt. */
 export class Attention {
@@ -29,6 +33,8 @@ export class Attention {
   /** Last moment anyone was speaking. Quiet time counts from here, whether or not the window is open. */
   private lastBusyAt = Date.now();
   private lastDelivery = 0;
+  /** The notice just spoken, in case the user talks over it. */
+  private lastSpoken?: Notice & { at: number };
   headsetOn = false;
 
   constructor() {
@@ -58,6 +64,22 @@ export class Attention {
     this.queue.sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.createdAt - b.createdAt);
     log("notice.queued", { id: notice.id, priority, text });
     return notice;
+  }
+
+  /**
+   * The user talked over Ion. If it was saying an update and they hadn't spoken since it began,
+   * they likely didn't hear it: say it again once, at the next lull (on 1 Dec a task result was
+   * cut off this way and the user said "You didn't inform me"). Decisions have their own reminders.
+   * `lastUserWordsAt` is when the user last said something before this interruption.
+   */
+  interrupted(lastUserWordsAt: number | undefined, now = Date.now()) {
+    const n = this.lastSpoken;
+    if (!n || n.repeat || n.decisionId || now - n.at > INTERRUPT_WINDOW_MS) return;
+    if (lastUserWordsAt !== undefined && lastUserWordsAt >= n.at) return; // they'd already replied to it
+    this.lastSpoken = undefined;
+    const again = this.push(`You were cut off while saying this; say it again briefly: ${n.text}`, n.priority === "now" ? "now" : "soon");
+    again.repeat = true;
+    log("notice.repeated", { id: n.id, as: again.id });
   }
 
   /** Drop notices that no longer matter, e.g. a decision answered before it was spoken. */
@@ -102,6 +124,7 @@ export class Attention {
     // Assume the ear is about to speak; it will report its real state shortly.
     this.voiceState = "agent_speaking";
     this.lastBusyAt = now;
+    this.lastSpoken = { ...next, at: now };
     log("notice.delivered", { id: next.id, priority: next.priority, text: next.text, waitedMs: now - next.createdAt });
   }
 }

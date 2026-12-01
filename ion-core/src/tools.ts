@@ -84,10 +84,10 @@ const TOOLS: Tool[] = [
   {
     name: "dispatch_task",
     description:
-      "Start a background task for real work: anything that changes something (code, files, sending, booking), takes many steps, or needs research longer than a quick lookup. Returns at once with a task id; it starts right away, in parallel with any other tasks (never queued), and the result is reported later. For a plain question, use lookup instead. Never use it to add or build a connector to a service: connectors are Claude connectors the user adds at claude.ai.",
+      "Start a background task for real work: anything that changes something (code, files, sending, booking), takes many steps, or needs research longer than a quick lookup. Returns at once with a task id; it starts right away, in parallel with any other tasks (never queued), and the result is reported later. For a plain question, use lookup instead. If the new work needs the result of a task that's still running (refine the note that task is saving), don't start a second task: send it to that task with message_task, which runs it right after, or put both steps in one task. Never use it to add or build a connector to a service: connectors are Claude connectors the user adds at claude.ai.",
     properties: {
       title: { type: "string", description: "Three to six words, speakable, e.g. 'fix failing login test'." },
-      instructions: { type: "string", description: "Complete, self-contained instructions for the worker, including everything the user said that matters." },
+      instructions: { type: "string", description: "Complete, self-contained instructions for the worker, including everything the user said that matters. The worker can't hear this conversation: put any text it needs in here word for word (a draft you just wrote, a name, an address)." },
       project: { type: "string", description: "Project folder name if the task is about a codebase. Omit for general tasks." },
     },
     required: ["title", "instructions"],
@@ -101,7 +101,13 @@ const TOOLS: Tool[] = [
       }
       const title = str(a.title) || "untitled task";
       const task = workers.dispatch(title, str(a.instructions) || str(a.title), cwd, project);
-      return { task_id: task.id, title: task.title, project: project ?? null, say_like: template("dispatched"), note: "Confirm by what it does, never the id." };
+      return {
+        task_id: task.id,
+        title: task.title,
+        project: project ?? null,
+        say_like: template("dispatched"),
+        note: "It has only started. Say what it's doing now, by what it does, never the id, and never that it's done ('Saved…', 'Created…', 'Sent…'): you'll hear when it finishes.",
+      };
     },
   },
   {

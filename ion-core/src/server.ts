@@ -6,7 +6,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { dictate } from "./dictation.js";
-import { heardUser } from "./heard.js";
+import { heardUser, lastHeard } from "./heard.js";
 import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
 import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
@@ -86,6 +86,7 @@ async function onEarMessage(msg: EarMessage) {
     case "event":
       log(`ear.${msg.name}`, msg.data ?? {});
       if (msg.name === "realtime_closed") endSession("realtime closed");
+      if (msg.name === "interrupted") attention.interrupted(lastHeard()?.at);
       break;
     case "tool_call": {
       const started = Date.now();
