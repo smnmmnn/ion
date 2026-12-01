@@ -11,7 +11,7 @@ export interface OutsideSession {
   running_for: string;
 }
 
-interface Proc {
+export interface Proc {
   pid: number;
   ppid: number;
   etime: string;

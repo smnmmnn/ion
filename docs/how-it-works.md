@@ -36,7 +36,7 @@ ion-core holds the OpenAI key and starts each voice session.
 
 **Tools.** ion-core runs the tools the voice model calls: quick lookups, tasks, memory, settings and more. See [Voice tools](voice-tools.md).
 
-**Tasks.** Each task is its own Claude Code session. ion-core keeps the list in `~/.ion/tasks.json`. Workers use your normal Claude Code setup: its login, settings, MCP servers and CLAUDE.md files. When a worker wants to do something risky, you get a spoken question first. See [Safety](safety.md).
+**Tasks.** Each task is its own Claude Code session. ion-core keeps the list in `~/.ion/tasks.json`. Workers use your normal Claude Code setup: its login, settings, MCP servers and CLAUDE.md files. When a worker wants to do something risky, you get a spoken question first. See [Safety](safety.md). To take a task over on screen, say "my controls"; say "your controls" to hand it back. See [Taking the controls](voice-tools.md#taking-the-controls).
 
 ## When Ion speaks up
 
