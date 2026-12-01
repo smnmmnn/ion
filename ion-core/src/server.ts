@@ -61,11 +61,11 @@ async function onEarMessage(msg: EarMessage) {
     case "hello":
       log("ear.hello", { version: msg.version, listenMode: msg.listenMode });
       break;
-    case "headset":
-      attention.headsetOn = msg.connected;
-      log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name });
+    case "headset": {
+      const fresh = attention.headset(msg.connected);
+      log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, ...(msg.connected && !fresh ? { repeat: true } : {}) });
       if (!msg.connected) endSession("headset disconnected");
-      if (msg.connected) {
+      if (fresh) {
         const waiting = attention.pendingCount();
         attention.push(
           `The user just put their AirPods in. Greet them in a few words.${waiting ? ` Mention ${waiting} update${waiting > 1 ? "s" : ""} waiting and offer to go through them.` : ""}`,
@@ -73,6 +73,7 @@ async function onEarMessage(msg: EarMessage) {
         );
       }
       break;
+    }
     case "voice_state":
       attention.setVoiceState(msg.state);
       break;
