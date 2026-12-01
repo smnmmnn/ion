@@ -7,6 +7,7 @@ import type { CoreMessage } from "./protocol.js";
 import { FEEDBACK_AREAS, FEEDBACK_KINDS, IMPROVE_MODES, type FeedbackLoop, type ImproveMode } from "./feedback.js";
 import { localNow } from "./clock.js";
 import { COST_PERIODS, spending, type CostPeriod } from "./costs.js";
+import { checkSpoken } from "./heard.js";
 import { lookup } from "./lookup.js";
 import { template } from "./phrasing.js";
 import { remember } from "./memory.js";
@@ -54,6 +55,16 @@ function loop(ctx: ToolContext): FeedbackLoop {
 function brief(t: Task) {
   return { id: t.id, title: t.title, status: t.status, project: t.project, activity: t.lastActivity, summary: t.summary, error: t.error };
 }
+
+/** How to ask before a merge: what the improvement is and what it changes, not just "it changes my code". */
+const MERGE_ASK =
+  "Name the improvement and say in one sentence what it changes for the user, from its ready notice or feedback_status, e.g. 'The LinkedIn skill: workers go straight to your messages and requests. Merge it?'. Then call again with user_confirmed true after their clear yes.";
+
+/** An improvement's speakable name, for questions. */
+const speakable = (l: FeedbackLoop, id: string) => {
+  const f = l.get(id);
+  return f ? `"${f.summary}"` : "it";
+};
 
 const firstLine = (err: unknown) => (err instanceof Error ? err.message.split("\n")[0] : String(err));
 
@@ -125,15 +136,27 @@ const TOOLS: Tool[] = [
   },
   {
     name: "answer_decision",
-    description: "Answer a pending decision a worker asked for. Use the decision id from the notice's [ref: …] tag; never say it aloud.",
+    description:
+      "Answer a pending decision a worker asked for, with the user's own yes or no to that question. Never answer one yourself or from words about something else; if their answer is unclear, ask again. Use the decision id from the notice's [ref: …] tag; never say it aloud.",
     properties: {
       decision_id: { type: "string" },
       choice: { type: "string", description: "'yes', 'no', or one of the offered options." },
       note: { type: "string", description: "Anything extra the user said, e.g. 'but only push to a new branch'." },
     },
     required: ["choice"],
-    run(a, { workers }) {
-      const r = workers.answer(a.decision_id ? str(a.decision_id) : undefined, str(a.choice) || "no", a.note ? str(a.note) : undefined);
+    async run(a, { workers, store }) {
+      const choice = str(a.choice) || "no";
+      // Only a decision still waiting needs the user's words; a repeat of one already answered changes nothing.
+      const pending = workers.pendingDecisions();
+      const id = a.decision_id ? str(a.decision_id).toLowerCase().replace(/\s+/g, "") : undefined;
+      const target = id ? pending.find((d) => d.id === id) : pending.at(-1);
+      const want = /^\s*yes\b/i.test(choice) ? "yes" : /^\s*no\b/i.test(choice) ? "no" : undefined;
+      if (target && want) {
+        const title = store.get(target.taskId)?.title;
+        const refused = await checkSpoken(want, `should ${title ? `"${title}"` : "the task"} ${target.question}`);
+        if (refused) return { not_answered: true, ...refused };
+      }
+      const r = workers.answer(a.decision_id ? str(a.decision_id) : undefined, choice, a.note ? str(a.note) : undefined);
       if (r.alreadyAnswered) {
         return {
           already_answered: r.decision.id,
@@ -330,7 +353,7 @@ const TOOLS: Tool[] = [
   {
     name: "act_on_feedback",
     description:
-      "Act on a feedback item. build: start building it on its own branch (the user said 'build it', 'do it', 'go'). merge: put a built, tested improvement into Ion (needs a clear yes; say it changes Ion's code and, if it adds skills, installs them for workers). If the Ion repo has uncommitted changes, merge sets them aside and puts them back by itself; don't ask about them, just relay its set_aside note. discard: drop it and delete its branch (needs a yes). park: keep it for later. rerate: change impact, frequency, urgency or effort.",
+      "Act on a feedback item. build: start building it on its own branch (the user said 'build it', 'do it', 'go'). merge: put a built, tested improvement into Ion. First name it and say in one sentence what it changes for the user (not just 'it changes my code'), then merge only on their own clear yes. If the Ion repo has uncommitted changes, merge sets them aside and puts them back by itself; don't ask about them, just relay its set_aside note. discard: drop it and delete its branch (needs a yes). park: keep it for later. rerate: change impact, frequency, urgency or effort.",
     properties: {
       feedback_id: { type: "string", description: "The id from a tool result or [ref: …] tag, or words from its summary like 'shorter updates'." },
       action: { type: "string", enum: ["build", "merge", "discard", "park", "rerate"] },
@@ -351,10 +374,18 @@ const TOOLS: Tool[] = [
           return { ...l.brief(f), note: f.status === "queued" ? "Another improvement is building; this one starts next." : "Building on its own branch. I'll report when it's tested." };
         }
         case "merge":
-          if (!yes(a.user_confirmed)) return { error: "Say what merging does (changes Ion's own code; installs any new skills for workers) and get a clear yes, then call again with user_confirmed true." };
+          if (!yes(a.user_confirmed)) return { error: MERGE_ASK };
+          {
+            const refused = await checkSpoken("yes", `merge ${speakable(l, id)}`);
+            if (refused) return { not_merged: true, ...refused, how_to_ask: MERGE_ASK };
+          }
           return await mergeSettingAside(l, id);
         case "discard":
           if (!yes(a.user_confirmed)) return { error: "Get a clear yes to drop it and delete its branch, then call again with user_confirmed true." };
+          {
+            const refused = await checkSpoken("yes", `drop ${speakable(l, id)}`);
+            if (refused) return { not_dropped: true, ...refused };
+          }
           return l.brief(await l.discard(id, "declined"));
         case "park":
           return l.brief(await l.discard(id, "parked"));

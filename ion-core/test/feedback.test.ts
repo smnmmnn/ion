@@ -111,7 +111,7 @@ test("ask mode proposes; build -> worker commits -> verified -> ready -> merge (
 
   const merged = await loop.merge("f1");
   assert.deepEqual(merged.skillsInstalled, ["short-updates"]);
-  assert.match(merged.note, /Restart ion-core/);
+  assert.match(merged.note, /reloads by itself/);
   assert.ok(existsSync(join(skillsDir, "short-updates", "SKILL.md")));
   assert.match(readFileSync(join(repo, "ion-core", "src", "realtime.ts"), "utf8"), /X = 2/);
   assert.equal(loop.get("f1")!.status, "merged");

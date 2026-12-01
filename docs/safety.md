@@ -15,9 +15,13 @@ How often workers ask you first. Change it with `set_autonomy`, by saying "stop 
 1. **Claude Code's own permission rules** (`WORKER_PERMISSIONS`). Reading, edits inside the task's project, and local build or test commands run without asking. Claude Code parses each shell command itself (quotes, pipes, `&&`, subshells, `$(…)`, redirects), so `grep 'a|b' file | tail` runs, while `ls && rm -rf build`, a nested command, or a flag that writes, such as `find -delete`, doesn't get through on a read-only rule.
 2. **Ion's risk check** for everything else. A step is risky when it's outbound, destructive or outside the project: `git push`, `rm -rf`, publishing, deploying, writing outside the project, and connector actions that send, create or delete. In balanced mode only risky steps become a spoken question. In careful mode every step that isn't covered by a rule does, including commands that run code, like `npm run build`.
 
+Editing a file in place with `sed -i` or `sort -o` counts like any other edit: fine inside the project, risky when it names a path outside it.
+
+The question you hear says what the step does, in the worker's own words ("push the fix to GitHub"), not the shell code. The full command is in `~/.ion/core.log.jsonl` under `permission.ask`.
+
 ## Answering a question
 
-Answer by voice, or nod or shake your head. Each question is answered once: a repeat, like a double nod or the voice model repeating your nod, is ignored. `npm test` in `ion-core` checks the policy and how answers are handled.
+Answer by voice, or nod or shake your head. Each question is answered once: a repeat, like a double nod or the voice model repeating your nod, is ignored. Only your own clear yes or no counts. ion-core checks the words you actually said (`ion-core/src/heard.ts`), not just what the voice model decided you meant, so a mumble ("Běr."), a no that sounds like one ("Nono."), or a "yeah" about something else doesn't answer the question; Ion asks again instead. Yes and no are understood in English, German, French, Spanish and Italian. The same check guards merging and dropping an improvement. `npm test` in `ion-core` checks the policy and how answers are handled.
 
 ## Connectors
 

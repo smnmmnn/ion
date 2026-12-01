@@ -465,8 +465,10 @@ export class FeedbackLoop {
       files,
       skillsInstalled,
       note: [
-        codeChanged ? "Restart ion-core to load the change." : "",
-        earChanged ? "ion-ear changed: rebuild the app on screen." : "",
+        // ion-core runs under its own reloader (scripts/dev.ts): it restarts by itself once idle.
+        // Saying "restart ion-core" made the voice model start tasks to restart it, which can't.
+        codeChanged ? "ion-core reloads by itself once this conversation ends and no task is running; nothing to do. Never start a task to restart it." : "",
+        earChanged ? "ion-ear changed: run ./ion on screen to rebuild the app." : "",
         skillsInstalled.length ? "New skills are available to workers from the next task." : "",
       ]
         .filter(Boolean)

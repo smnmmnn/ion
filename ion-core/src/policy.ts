@@ -49,7 +49,7 @@ const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 /** Checked against each part of a command (split at `;`, `&&`, `|`, `$(` and the like). */
 const RISKY_PATTERNS: RegExp[] = [
-  /\bgit\b.*\s(push|clean|rebase|merge)\b/, /\bgit\b.*\sreset\s+--hard\b/, /\bgit\b.*\sbranch\s+(-\w*\s+)*-\w*[dD]/,
+  /\bgit\b.*\s(push|clean|rebase|merge)(?![\w-])/, /\bgit\b.*\sreset\s+--hard\b/, /\bgit\b.*\sbranch\s+(-\w*\s+)*-\w*[dD]/,
   /\bgit\b.*\sstash\s+(drop|clear)\b/, /\bgit\b.*\scheckout\b.*\s--(\s|$)/, /\bgit\b.*\srestore\b/, /\bgit\b.*\sremote\s+(add|remove|rm|set-url)\b/,
   /\brm\s+(-\w*\s+)*-\w*[rf]/, /\bsudo\b/, /\b(npm|pnpm|yarn)\s+publish\b/,
   /\bgh\s+(pr\s+(create|merge|close)|release|repo\s+(create|delete)|issue\s+(create|close))/,
@@ -57,8 +57,13 @@ const RISKY_PATTERNS: RegExp[] = [
   /\b(bash|sh|zsh)\s+-c\b/, /\bxargs\b.*\brm\b/,
   // Flags that turn read-only tools into ones that write, delete or run other commands.
   /^find\b.*\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b/, /^fd\b.*\s(-x|-X|--exec|--exec-batch)\b/,
-  /^sed\b.*\s-i/, /^sort\b.*\s-o\b/,
 ];
+
+/**
+ * Edits a file in place, like the Edit tool does. Risky only when it names a path outside the
+ * task's folder: inside it, it's the same as an edit the worker may make anyway.
+ */
+const IN_PLACE_EDITS: RegExp[] = [/^sed\b.*\s-i/, /^sort\b.*\s-o\b/];
 
 /** A rough split, for risk only: Claude Code has already done the careful parsing. */
 const parts = (cmd: string) =>
@@ -70,8 +75,25 @@ const parts = (cmd: string) =>
 /** Piping a download into a shell spans parts, so it's checked on the whole command. */
 const PIPE_TO_SHELL = /\bcurl\b.*\|\s*(sh|bash|zsh)\b/;
 
-export function isRiskyCommand(cmd: string): boolean {
-  return PIPE_TO_SHELL.test(cmd) || parts(cmd).some((p) => RISKY_PATTERNS.some((r) => r.test(p)));
+/** Words in a command part that look like paths reaching out of the folder: absolute, home or `..`. */
+const reachesOut = (part: string, cwd: string) =>
+  part
+    .split(/\s+/)
+    .map((w) => w.replace(/^['"]|['"]$/g, ""))
+    .some((w) => (w.startsWith("/") || w.startsWith("~") || w.split("/").includes("..")) && !inside(cwd, w));
+
+/** Without `cwd`, every in-place edit counts as risky. */
+export function isRiskyCommand(cmd: string, cwd?: string): boolean {
+  return (
+    PIPE_TO_SHELL.test(cmd) ||
+    parts(cmd).some((p) => RISKY_PATTERNS.some((r) => r.test(p)) || (IN_PLACE_EDITS.some((r) => r.test(p)) && (!cwd || reachesOut(p, cwd))))
+  );
+}
+
+/** What a step does, in the worker's own plain words when it gave some (Claude Code's Bash `description`). */
+function plainWords(input: Record<string, unknown>): string | undefined {
+  const d = typeof input.description === "string" ? input.description.trim().replace(/[.\s]+$/, "") : "";
+  return d ? d[0].toLowerCase() + d.slice(1) : undefined;
 }
 
 function expandHome(p: string) {
@@ -140,9 +162,11 @@ export function classify(tool: string, input: Record<string, unknown>, cwd: stri
 
   if (tool === "Bash") {
     const cmd = String(input.command ?? "");
-    if (isRiskyCommand(cmd)) return { kind: "ask", question: `run a risky command: ${short(cmd)}`, risky: true };
-    if (blockedPath && !inside(cwd, blockedPath)) return { kind: "ask", question: `write to a file outside its project with: ${short(cmd)}`, risky: true };
-    return { kind: "ask", question: `run the command: ${short(cmd)}`, risky: false };
+    // Say what the step does, not the shell code: the user hears this and can't see the command.
+    const what = plainWords(input);
+    if (isRiskyCommand(cmd, cwd)) return { kind: "ask", question: what ? `${what} (a risky command)` : `run a risky command: ${short(cmd)}`, risky: true };
+    if (blockedPath && !inside(cwd, blockedPath)) return { kind: "ask", question: what ? `${what}, writing outside its project` : `write to a file outside its project with: ${short(cmd)}`, risky: true };
+    return { kind: "ask", question: what ?? `run the command: ${short(cmd)}`, risky: false };
   }
 
   if (tool.startsWith("mcp__")) {

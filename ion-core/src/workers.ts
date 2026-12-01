@@ -259,7 +259,7 @@ export class Workers {
         log("permission.auto", { task: task.id, tool: toolName, level, risky: verdict.risky, question: verdict.question });
         return { behavior: "allow", updatedInput: input };
       }
-      log("permission.ask", { task: task.id, tool: toolName, level, risky: verdict.risky, question: verdict.question });
+      log("permission.ask", { task: task.id, tool: toolName, level, risky: verdict.risky, question: verdict.question, ...(toolName === "Bash" ? { command: input.command } : {}) });
       const answer = await this.ask(task, verdict.question, ["yes", "no"], signal);
       if (YES.test(answer.choice.trim())) return { behavior: "allow", updatedInput: input };
       return { behavior: "deny", message: `The user declined by voice${answer.note ? `: ${answer.note}` : ""}. Find another way or stop and report.` };
