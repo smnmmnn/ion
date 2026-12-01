@@ -13,7 +13,7 @@ One page per topic. When something user-facing changes, update the page it belon
 
 **Improving Ion**
 - [The improvement loop](feedback-loop.md): tell Ion what to do better and it builds the change.
-- [Self-review](self-review.md): Ion reviews its own conversations and proposes fixes.
+- [Self-review](self-review.md): the numbers Ion keeps after each conversation, and the review you run to find what went wrong.
 - [Evals](evals.md): replay past conversations against new instructions, and benchmark the voice.
 
 **Working on Ion**

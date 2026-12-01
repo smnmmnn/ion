@@ -13,7 +13,7 @@ import type { CoreMessage, EarMessage } from "./protocol.js";
 import { mintRealtimeSession, promptVersion } from "./realtime.js";
 import { settings } from "./settings.js";
 import { startServiceRefresh } from "./services.js";
-import { FeedbackLoop } from "./feedback.js";
+import { FeedbackLoop, type FeedbackInput } from "./feedback.js";
 import { notice } from "./phrasing.js";
 import { isActive, TaskStore } from "./store.js";
 import { ToolHandler } from "./tools.js";
@@ -192,6 +192,22 @@ const server = createServer(async (req, res) => {
     }
     return;
   }
+  if (req.method === "POST" && req.url === "/feedback") {
+    // The ion-review skill files the findings the user picked, here, so feedback.json has one writer.
+    try {
+      const body = JSON.parse((await readBody(req, 64 * 1024)).toString("utf8") || "{}") as { items?: FeedbackInput[] };
+      const added = [];
+      for (const input of body.items ?? []) {
+        if (!input?.what) continue;
+        const { item } = await feedback.add({ ...input, source: input.source === "user" ? "user" : "self" });
+        added.push({ id: item.id, summary: item.summary, priority: item.priority });
+      }
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ added }, null, 2));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
+    }
+    return;
+  }
   if (req.method === "POST" && req.url === "/retro") {
     // `npm run retro -- --apply`: review past conversations here, so feedback.json has one writer.
     try {
@@ -202,7 +218,7 @@ const server = createServer(async (req, res) => {
       const brief = (f: { id: string; summary: string; priority: number }) => ({ id: f.id, summary: f.summary, priority: f.priority });
       res.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify(
-          results.map((r) => ({ session: r!.sessionId, created: r!.created.map(brief), updated: r!.updated.map(brief), skipped: r!.skipped.map((s) => `${s.finding.summary}: ${s.reason}`), evalCase: r!.evalCase })),
+          results.map((r) => ({ session: r!.sessionId, created: r!.created.map(brief), updated: r!.updated.map(brief), skipped: r!.skipped.map((s) => `${s.finding.summary}: ${s.reason}`) })),
           null,
           2,
         ),
