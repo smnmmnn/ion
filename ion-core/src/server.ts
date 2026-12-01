@@ -16,7 +16,8 @@ import { startServiceRefresh } from "./services.js";
 import { FeedbackLoop } from "./feedback.js";
 import { notice } from "./phrasing.js";
 import { isActive, TaskStore } from "./store.js";
-import { ToolHandler } from "./tools.js";
+import { openTaskInTerminal, ToolHandler } from "./tools.js";
+import { taskOverview } from "./overview.js";
 import { Workers } from "./workers.js";
 
 // A per-machine secret so only ion-ear (not any local process or web page) can drive Ion.
@@ -162,6 +163,20 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/tasks") {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ tasks: store.list(), decisions: workers.pendingDecisions() }, null, 2));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/tasks/overview") {
+    // The task overview window in ion-ear polls this while it's open.
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(taskOverview(store.list(), workers.pendingDecisions())));
+    return;
+  }
+  const show = req.method === "POST" ? req.url?.match(/^\/tasks\/(t\d+)\/show$/) : null;
+  if (show) {
+    // "Open in Terminal" in the overview window: the same as asking Ion to show the task.
+    const task = store.get(show[1]);
+    const result = task ? await openTaskInTerminal(task) : { error: `No task ${show[1]}` };
+    log("task.shown", { id: show[1], from: "overview", ...("error" in result ? { error: result.error } : {}) });
+    res.writeHead("error" in result ? (task ? 502 : 404) : 200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
     return;
   }
   if (req.method === "GET" && req.url === "/status") {

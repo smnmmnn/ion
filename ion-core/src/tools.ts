@@ -225,16 +225,7 @@ const TOOLS: Tool[] = [
     async run(a, { store }) {
       const t = store.find(str(a.task_id));
       if (!t) return { error: `No task matching "${str(a.task_id)}".`, tasks: store.list().slice(0, 5).map(brief) };
-      const cmd = sessionCommand(t);
-      if (!cmd) return { error: "That task hasn't started its session yet. Try again in a moment." };
-      try {
-        await sh("osascript", ["-e", `tell application "Terminal" to do script ${appleString(cmd)}`, "-e", 'tell application "Terminal" to activate'], { timeout: 10_000 });
-      } catch (err) {
-        return { error: `Could not open Terminal: ${firstLine(err)}` };
-      }
-      return isActive(t)
-        ? { opened: t.title, note: "It's still running, so this is a copy of the session up to now. Typing there won't change the task; use message_task for that." }
-        : { opened: t.title, note: "The session is open in Terminal; they can carry on from there." };
+      return openTaskInTerminal(t);
     },
   },
   {
@@ -463,6 +454,23 @@ export function sessionCommand(t: Pick<Task, "cwd" | "sessionId" | "status">): s
   if (!t.sessionId || !/^[\w-]+$/.test(t.sessionId)) return undefined;
   const fork = isActive(t) ? " --fork-session" : "";
   return `cd ${shellQuote(t.cwd)} && claude --resume ${t.sessionId}${fork}`;
+}
+
+/**
+ * Opens a task's Claude Code session in a new Terminal window. Shared by the `show_task` voice
+ * tool and the task overview window in ion-ear, so both open sessions the same way.
+ */
+export async function openTaskInTerminal(t: Task): Promise<{ opened: string; note: string } | { error: string }> {
+  const cmd = sessionCommand(t);
+  if (!cmd) return { error: "That task hasn't started its session yet. Try again in a moment." };
+  try {
+    await sh("osascript", ["-e", `tell application "Terminal" to do script ${appleString(cmd)}`, "-e", 'tell application "Terminal" to activate'], { timeout: 10_000 });
+  } catch (err) {
+    return { error: `Could not open Terminal: ${firstLine(err)}` };
+  }
+  return isActive(t)
+    ? { opened: t.title, note: "It's still running, so this is a copy of the session up to now. Typing there won't change the task; use message_task for that." }
+    : { opened: t.title, note: "The session is open in Terminal; they can carry on from there." };
 }
 
 /** Answers the voice model's tool calls. */

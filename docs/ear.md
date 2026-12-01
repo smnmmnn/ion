@@ -63,6 +63,12 @@ Hover over it to see the state, the last thing said, and the shortcut. Click it 
 
 `.build/debug/IonEar --notch-demo` (after `swift build`) runs the overlay alone, cycling through the states with made-up audio, for working on the design.
 
+## The task window
+
+"Show Tasks…" in the menu-bar menu opens a window listing Ion's tasks. Tasks waiting for you come first, then running ones, then the ones that finished in the last week. Each shows its project and when it last changed. Select one to see what it was asked and what came back. Double-click a task, or press Return or ⌘O, to open its Claude Code session in Terminal, the same as asking Ion to show it. ⌘F filters the list. The window updates every 2 seconds while it's open. The design and what comes next are in [the task window design](design/task-overview.md).
+
+`.build/debug/IonEar --tasks-demo` opens the window with made-up tasks, and `--tasks-demo --live` opens it with ion-core's tasks. `--tasks-snapshot out.png` saves the window as a PNG and quits.
+
 ## Recording
 
 `"recordAudio": true` also saves each conversation's audio, your side and Ion's, as WAV files next to its session log. It's off by default because it records the people around you too.
