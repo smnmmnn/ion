@@ -24,6 +24,8 @@ ion-ear handles everything you hear and say:
 - It sends your audio to the voice model and plays the replies. You can talk over Ion to interrupt it.
 - It handles stem presses, head nods and shakes, the talk shortcut (⌥Space), dictation, and Ion's look in the notch.
 
+The voice model hears your audio directly. A separate transcriber writes down what you said, for the logs, for reviews and for checking a spoken yes. It gets a short hint with the names it tends to get wrong (Ion, Claude, Claude Code, Vercel, your project folders), and so does the voice model: for example, "test" usually means "task" (`transcriptionPrompt` and `vocabulary` in `ion-core/src/realtime.ts`).
+
 More in [The ear](ear.md) and [Dictation](dictation.md).
 
 ## ion-core: the brain behind the voice

@@ -90,7 +90,17 @@ export function phrasingSection() {
 
 function vocabulary() {
   const projects = listProjects();
-  return `Names the user may say, which speech recognition often gets wrong: Ion (sounds like "iron", "eon", "ian"), Claude Code (sounds like "plot code", "cloud code"), Wispr Flow (sounds like "Whisper Flow"; it's the user's meeting recorder), Clay, Crustdata.${projects.length ? ` Their project folders: ${projects.join(", ")}.` : ""}`;
+  return `Names the user may say, which speech recognition often gets wrong: Ion (sounds like "iron", "eon", "ian"; "hey Ion" comes out as "hey I am", "AI on" or "hey Arlon"), Claude and Claude Code (sound like "cloud", "Clojure", "GLaD", "plot code"), Wispr Flow (sounds like "Whisper Flow"; it's the user's meeting recorder), Clay, Crustdata, Vercel. "Task" often comes out as "test": when they ask which tests are running or to trigger a test, they almost always mean tasks.${projects.length ? ` Their project folders: ${projects.join(", ")}.` : ""}`;
+}
+
+/**
+ * A hint for the transcriber of the user's speech, so the words it writes down match what
+ * they said. Those words are logged, reviewed, and used to check a spoken yes (heard.ts). Without
+ * it, "Claude" came out as "Clojure" and "GLaD", "task" as "test", and "hey Ion" as "Hej, I am".
+ */
+export function transcriptionPrompt(projects = listProjects()) {
+  const names = ["Ion", "Claude", "Claude Code", "the Claude app", "Vercel", "LinkedIn", "Wispr Flow", "Apple Notes", ...projects.slice(0, 15)];
+  return `Hey Ion. The user talks to Ion, their voice assistant, about tasks and improvements. Names: ${names.join(", ")}. Short answers like "Yes, go ahead." or "No." are common.`;
 }
 
 /** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
@@ -129,7 +139,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
         input: {
           format: { type: "audio/pcm", rate: 24000 },
           turn_detection: { type: "semantic_vad", interrupt_response: true, create_response: true },
-          transcription: { model: "gpt-4o-mini-transcribe" },
+          transcription: { model: "gpt-4o-mini-transcribe", prompt: transcriptionPrompt() },
           noise_reduction: { type: "near_field" },
         },
         output: { format: { type: "audio/pcm", rate: 24000 }, voice: settings.voice },
