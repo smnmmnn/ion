@@ -8,7 +8,7 @@ process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 const { Attention } = await import("../src/attention.js");
 const { TaskStore } = await import("../src/store.js");
 const { Workers } = await import("../src/workers.js");
-const { Controls, screenCommand, screenSessions } = await import("../src/controls.js");
+const { CARRY_ON, Controls, screenCommand, screenSessions } = await import("../src/controls.js");
 const { parsePs } = await import("../src/sessions.js");
 const { realtimeTools, ToolHandler } = await import("../src/tools.js");
 const { INSTRUCTIONS } = await import("../src/realtime.js");
@@ -84,6 +84,7 @@ function setup() {
 test("the screen opens the task's own session, never a copy", () => {
   assert.equal(screenCommand({ cwd: "/Users/me/Dev/ion", sessionId: SID }), `cd '/Users/me/Dev/ion' && claude --resume ${SID}`);
   assert.equal(screenCommand({ cwd: "/tmp/it's", sessionId: SID }), `cd '/tmp/it'\\''s' && claude --resume ${SID}`);
+  assert.equal(screenCommand({ cwd: "/tmp", sessionId: SID }, "Carry on, I'm watching"), `cd '/tmp' && claude --resume ${SID} 'Carry on, I'\\''m watching'`);
   assert.equal(screenCommand({ cwd: "/tmp" }), undefined);
   assert.equal(screenCommand({ cwd: "/tmp", sessionId: "x; rm -rf ~" }), undefined);
 });
@@ -100,15 +101,16 @@ test("a session open on screen is found by its id; Ion's own workers don't count
   assert.deepEqual([...screenSessions(procs, [SID], 999)], [[SID, [20001]]]);
 });
 
-test("'my controls' on a running task stops the worker quietly and opens the real session", async () => {
+test("'my controls' on a running task moves the work to the screen, where it keeps going", async () => {
   const { store, attention, sdk, screen, run, dispatch } = setup();
   const t = await dispatch("fix login test");
   const r = await run("give_controls");
-  assert.equal(r.say_like, "Your controls.");
+  assert.equal(r.say_like, "Your controls. It's still going in Terminal.");
+  assert.match(String(r.note), /Don't say it stopped/);
   const task = t.task();
   assert.equal(task.status, "with_you");
   assert.equal(task.unfinished, true);
-  assert.deepEqual(screen.log, [`open ${screenCommand(task)}`]);
+  assert.deepEqual(screen.log, [`open ${screenCommand(task, CARRY_ON)}`]);
   assert.equal(sdk.calls[0].options.abortController.signal.aborted, true);
   assert.deepEqual(attention.takeAll(), [], "no 'cancelled' or 'failed' notice");
 });
@@ -139,19 +141,21 @@ test("'your controls' closes the screen session first, then Ion carries on from 
   assert.equal(sdk.calls.length, 2);
   assert.equal(resumed.options.resume, SID);
   assert.match(resumed.prompt, /your controls/);
-  assert.match(resumed.prompt, /stopped mid-task/);
+  assert.match(resumed.prompt, /wasn't finished when they took over/);
   assert.match(resumed.prompt, /also add a test for logout/);
   assert.equal(t.task().status, "running");
 });
 
 test("handing back a finished task with nothing to do leaves it done", async () => {
-  const { store, sdk, run, dispatch } = setup();
+  const { store, sdk, screen, run, dispatch } = setup();
   const t = await dispatch("write the readme");
   sdk.finishLatest();
   await settle();
   assert.equal(t.task().status, "done");
-  await run("give_controls", { task_id: "readme" });
+  const given = await run("give_controls", { task_id: "readme" });
   assert.equal(t.task().unfinished, false);
+  assert.equal(given.say_like, "Your controls.");
+  assert.equal(screen.log.at(-1), `open ${screenCommand(t.task())}`, "a finished task opens without a carry-on message");
   const r = await run("take_controls");
   assert.match(String(r.note), /nothing left to do/);
   assert.equal(t.task().status, "done");

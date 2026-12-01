@@ -71,7 +71,7 @@ function describeTool(name: string, input: Record<string, unknown>): string {
 export function handBackPrompt(unfinished: boolean, steps: string[]): string {
   return [
     `The user had the controls: this session was open on their screen, and they've handed it back to you ("your controls"). Messages after your last turn are from them working on screen. Read those, and check what changed (for code: git status and git diff), before doing anything.`,
-    unfinished ? "You were stopped mid-task when they took over. Carry on with the original task from where things stand now. If they already finished it, don't redo it: check it and report." : "",
+    unfinished ? "The task wasn't finished when they took over, and it may have kept going on screen. Carry on with the original task from where things stand now. If it's already finished, don't redo it: check it and report." : "",
     steps.length ? `What they want next:\n${steps.join("\n\n")}` : "",
     "End with a SPOKEN SUMMARY line as usual. Mention what the user changed on screen if it matters to the outcome.",
   ]
