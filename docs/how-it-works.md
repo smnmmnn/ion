@@ -45,6 +45,10 @@ ion-core decides when to interrupt you:
 
 If you don't answer a decision, Ion asks again after a minute, up to three times.
 
+## How long Ion talks
+
+Most answers are one short sentence. When you ask Ion to explain something, go into detail, walk you through it, read something out or sum up several things, it says as much as the answer needs instead of stopping at a fixed word count. If it would run past a minute or so, Ion gives the main points and you can ask for the rest.
+
 ## How Ion talks about tasks
 
 Ion names tasks, decisions and improvements by what they do ("the login fix"), never by their id ("t12"). The messages ion-core sends the voice model end with a tag like `[ref: task t3]`, which the model uses for tool calls and never reads out. Task tools also accept words from a task's title. The eval rule `spoken_id` flags any id Ion says out loud.

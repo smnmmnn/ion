@@ -17,7 +17,7 @@ The rules in `eval/rules.ts` catch things like:
 - answering a question again that a nod already answered
 - a goodbye without `end_conversation`
 - talking about a task's status without checking first
-- replies over 45 words
+- replies over 45 words, or over 160 when you asked for detail ("explain", "walk me through", "read it out")
 - closing offers and sign-offs nobody asked for ("If you want, I can…", "Have a great day")
 - two replies to one thing you said
 - calling a newly started task queued or waiting, when tasks run in parallel
