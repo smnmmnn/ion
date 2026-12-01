@@ -32,6 +32,8 @@ OpenAI costs (the voice and dictation) are only included if you set `OPENAI_ADMI
 
 Tasks can also **browse in your own Chrome** (Claude in Chrome), signed in as you, for sites without an API such as LinkedIn. Reading pages, messages and notifications doesn't ask. Anything that acts as you (sending, posting, connecting, liking, commenting, buying) always asks first, even in autonomous mode. Workers never sign in. `ION_WORKER_CHROME=0` turns Chrome off for tasks.
 
+For LinkedIn there's a ready-made skill: say "read my LinkedIn messages", "check my connection requests" or "update me on LinkedIn" and the task goes straight to the messages, invitations and notifications pages, reads them as text, and gives you a short spoken rundown: who wrote, who wants to connect, what's new. It opens a conversation only when the preview is cut off (that marks it read on LinkedIn). Replying or accepting a request still asks you first.
+
 Tasks can also **use the apps on your Mac** (the Claude app, Notes, Calendar, Mail, Music and so on), so say "use the Claude app" when you'd rather not go through the browser. They use the app's own command-line tool, AppleScript or your Shortcuts, and only click through an app's windows as a last resort. These steps are ordinary commands: in careful mode each one asks first, and a step that sends something as you says so in the question. Unlike Chrome, they don't always ask in autonomous mode.
 
 ## Settings
