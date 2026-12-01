@@ -44,6 +44,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private enum AfterReply { case none, endConversation, resetSession }
     private var afterReply = AfterReply.none
     private var afterReplyArmed = false // set once that reply's response.done has arrived
+    private var retriedFailedResponse = false // one retry per failed reply, reset by any reply that didn't fail
 
     // Head gestures: armed only once a decision has been asked out loud, and held briefly so
     // that speaking right after a detected gesture overrides it.
@@ -220,9 +221,22 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.speechStoppedAt = Date()
             self?.reportVoiceState()
         }
-        realtime.onResponseDone = { [weak self] calls, status in
+        realtime.onResponseDone = { [weak self] calls, status, reason in
             guard let self else { return }
-            if status != "completed" { self.core.event("response_status", ["status": status]) }
+            if status != "completed" {
+                var data: [String: Any] = ["status": status]
+                if !reason.isEmpty { data["error"] = reason }
+                self.core.event("response_status", data)
+            }
+            // A failed reply leaves the user in silence (e.g. the answer after a tool call). Ask once more;
+            // a second failure in a row is left alone so a lasting problem can't loop.
+            if status == "failed" && calls.isEmpty && !self.retriedFailedResponse && !self.userSpeaking {
+                self.retriedFailedResponse = true
+                self.core.event("response_retry")
+                self.realtime.retryResponse()
+                return
+            }
+            if status != "failed" { self.retriedFailedResponse = false }
             for call in calls {
                 self.pendingCalls.insert(call.callId)
                 self.callStarted[call.callId] = (call.name, Date())

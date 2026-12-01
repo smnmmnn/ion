@@ -17,8 +17,9 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     var onAudio: ((Data, String) -> Void)?         // pcm16, item id
     var onSpeechStarted: (() -> Void)?
     var onSpeechStopped: (() -> Void)?
-    /// Function calls in the response, and its status (completed, cancelled, incomplete, failed).
-    var onResponseDone: (([FunctionCall], String) -> Void)?
+    /// Function calls in the response, its status (completed, cancelled, incomplete, failed),
+    /// and for a failed one the reason the server gave (type, code, message).
+    var onResponseDone: (([FunctionCall], String, [String: String]) -> Void)?
     var onTranscript: ((String, String, String) -> Void)?  // role, text, status
     var onClosed: (() -> Void)?
 
@@ -77,6 +78,11 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         for o in outputs {
             send(["type": "conversation.item.create", "item": ["type": "function_call_output", "call_id": o.callId, "output": o.output]])
         }
+        send(["type": "response.create"])
+    }
+
+    /// Ask for a reply again, e.g. after the last one failed on the server.
+    func retryResponse() {
         send(["type": "response.create"])
     }
 
@@ -150,7 +156,17 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
                       let name = item["name"] as? String else { return nil }
                 return FunctionCall(callId: callId, name: name, arguments: item["arguments"] as? String ?? "{}")
             }
-            onResponseDone?(calls, status)
+            var reason: [String: String] = [:]
+            if status == "failed" {
+                let details = response?["status_details"] as? [String: Any]
+                let error = details?["error"] as? [String: Any] ?? [:]
+                for key in ["type", "code", "message"] {
+                    if let v = error[key] as? String { reason[key] = v }
+                }
+                if reason.isEmpty, let r = details?["reason"] as? String { reason["message"] = r }
+                Log.info("realtime: response failed: \(reason["message"] ?? reason["code"] ?? reason["type"] ?? "no reason given")")
+            }
+            onResponseDone?(calls, status, reason)
         case "response.output_audio_transcript.done", "response.audio_transcript.done":
             if let t = event["transcript"] as? String {
                 reportedItems.insert(event["item_id"] as? String ?? "")

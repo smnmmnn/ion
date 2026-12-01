@@ -157,3 +157,12 @@ test("phrasing templates: defaults, ~/.ion/phrasing.json overrides, clean placeh
     rmSync(file);
   }
 });
+
+test("a headset reported connected twice greets once; taking it off and on greets again", () => {
+  const attention = new Attention();
+  assert.equal(attention.headset(true), true);
+  assert.equal(attention.headset(true), false, "macOS's repeated report is not a second arrival");
+  assert.equal(attention.headsetOn, true);
+  assert.equal(attention.headset(false), false);
+  assert.equal(attention.headset(true), true);
+});

@@ -5,7 +5,7 @@ After each conversation, Ion reviews its own recording and proposes fixes for wh
 ## What it looks for
 
 - **What Ion said**, checked with the [eval rules](evals.md). Most rules need two hits in one conversation. Serious ones count after one: saying an id out loud, a goodbye without `end_conversation`, sending a plain question off as a task, and a few more.
-- **Voice errors**, three or more of the same kind, such as Realtime replies failing.
+- **Voice errors**, three or more of the same kind, such as Realtime replies failing. For a failed reply the item quotes the reason OpenAI gave. Ion asks once more after a failed reply so you aren't left in silence; a second failure in a row is left alone.
 - **Voice tools that returned an error.**
 - **Slow replies**: a typical reply slower than `ION_RETRO_SLOW_MS`.
 - **Tasks you keep asking for.** When the same kind of task (judged by its title, such as "check LinkedIn messages") has come up `ION_RETRO_FLOW_MIN` times (3 by default) across at least two conversations, Ion proposes a skill for it: a written how-to, so workers do it faster and the same way each time. You say whether to build it, like any other item.

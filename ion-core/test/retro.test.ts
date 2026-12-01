@@ -209,3 +209,11 @@ test("catchUp files the worst problems first, whichever conversation they're in"
   assert.equal(done[0].created[0].kind, "bug");
   assert.equal(done[1].created.length, 0);
 });
+
+test("analyze: a failed realtime reply names the server's reason when the ear sends it", () => {
+  const failed = { t: t(), event: "ear.response_status", status: "failed", error: { type: "server_error", message: "The server had an error while processing your request." } };
+  const events: LogEvent[] = [{ t: t(), event: "session.meta", backend: "realtime" }, failed, failed, failed];
+  const f = analyze(events, "s3").findings.find((x) => x.key === "voice_error:response_failed")!;
+  assert.equal(f.summary, "realtime replies failing");
+  assert.match(f.what, /First: The server had an error/);
+});

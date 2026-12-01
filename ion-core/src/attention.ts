@@ -39,6 +39,13 @@ export class Attention {
     this.send = send;
   }
 
+  /** The ear reported the headset. True only when it just went on: macOS often reports one connection twice, and two greetings at once start two replies that the realtime backend fails. */
+  headset(connected: boolean): boolean {
+    const fresh = connected && !this.headsetOn;
+    this.headsetOn = connected;
+    return fresh;
+  }
+
   setVoiceState(state: VoiceState) {
     const busy = (s: VoiceState) => s === "user_speaking" || s === "agent_speaking";
     if (busy(state) || busy(this.voiceState)) this.lastBusyAt = Date.now();
