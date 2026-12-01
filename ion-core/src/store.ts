@@ -3,7 +3,8 @@ import { config } from "./config.js";
 import type { Autonomy } from "./settings.js";
 import { readJson, writeJson } from "./util.js";
 
-export type TaskStatus = "running" | "waiting_decision" | "done" | "failed" | "cancelled";
+/** with_you: the user has the controls, with the session open on their screen; Ion's worker is stopped. */
+export type TaskStatus = "running" | "waiting_decision" | "with_you" | "done" | "failed" | "cancelled";
 
 export interface Task {
   id: string; // short and speakable: t1, t2, ...
@@ -29,6 +30,12 @@ export interface Task {
   protectedPaths?: string[];
   /** Spending cap for the worker session, in USD. */
   budgetUsd?: number;
+  /** When the user took the controls (status with_you). */
+  withYouSince?: string;
+  /** True when Ion was still working on it when the user took the controls, so Ion carries on when it gets them back. */
+  unfinished?: boolean;
+  /** The status it had when the user took the controls, put back if Ion gets them back with nothing left to do. */
+  statusBefore?: TaskStatus;
 }
 
 /** Running or waiting on a decision: not finished yet. */

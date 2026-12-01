@@ -11,6 +11,7 @@ import { checkSpoken } from "./heard.js";
 import { lookup } from "./lookup.js";
 import { template } from "./phrasing.js";
 import { remember } from "./memory.js";
+import { Controls } from "./controls.js";
 import { findOutsideSessions } from "./sessions.js";
 import { AUTONOMY_LEVELS, settings, VOICES, type Autonomy } from "./settings.js";
 import { isActive, TaskStore, type Task } from "./store.js";
@@ -25,6 +26,8 @@ export interface ToolContext {
   /** Sends control messages (end_conversation, reset_session, dictate) to the ear. */
   control: (msg: CoreMessage) => void;
   feedback?: FeedbackLoop;
+  /** Who has the controls of a task: Ion or the user on screen. */
+  controls: Controls;
 }
 
 /** Arguments as the voice model sent them (parsed JSON; types are not guaranteed). */
@@ -223,24 +226,54 @@ const TOOLS: Tool[] = [
     },
   },
   {
-    name: "show_task",
+    name: "give_controls",
     description:
-      "Open a task's Claude Code session in a Terminal window on the Mac, so the user can watch it or take over. Use when they want to see, pull up or open a task or its terminal. Only useful if they will look at the screen.",
-    properties: { task_id: TASK_REF },
-    required: ["task_id"],
-    async run(a, { store }) {
-      const t = store.find(str(a.task_id));
-      if (!t) return { error: `No task matching "${str(a.task_id)}".`, tasks: store.list().slice(0, 5).map(brief) };
-      const cmd = sessionCommand(t);
-      if (!cmd) return { error: "That task hasn't started its session yet. Try again in a moment." };
-      try {
-        await sh("osascript", ["-e", `tell application "Terminal" to do script ${appleString(cmd)}`, "-e", 'tell application "Terminal" to activate'], { timeout: 10_000 });
-      } catch (err) {
-        return { error: `Could not open Terminal: ${firstLine(err)}` };
+      "The user takes a task over on the Mac's screen. Use when they say 'my controls' (as a pilot takes the controls), or want to see, pull up, open or take over a task. Stops Ion's worker on it if it's running and opens its real session in Terminal, where they can type. Ion says nothing more about it until they hand it back. If they don't say which task and only one is running, leave task_id out. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words from the note.",
+    properties: { task_id: { ...TASK_REF, description: `${TASK_REF.description} Leave out when only one task is running.` } },
+    async run(a, { store, controls }) {
+      let ref = str(a.task_id);
+      if (!ref) {
+        const active = store.list().filter(isActive);
+        if (active.length !== 1) return { error: "Which task? Ask the user, naming them by what they do.", tasks: (active.length ? active : store.list().slice(0, 5)).map(brief) };
+        ref = active[0].id;
       }
-      return isActive(t)
-        ? { opened: t.title, note: "It's still running, so this is a copy of the session up to now. Typing there won't change the task; use message_task for that." }
-        : { opened: t.title, note: "The session is open in Terminal; they can carry on from there." };
+      try {
+        const r = await controls.give(ref);
+        if (r.alreadyOnScreen) return { task: brief(r.task), say_like: template("controlsGiven"), note: "It's already open on their screen." };
+        return {
+          task: brief(r.task),
+          say_like: template("controlsGiven"),
+          note: r.wasRunning
+            ? "Ion stopped working on it and it's open in Terminal; anything it was waiting to ask is theirs to decide there. When they say 'your controls' or close it, Ion takes it back and carries on."
+            : "It's open in Terminal. When they say 'your controls' or close it, Ion takes it back.",
+        };
+      } catch (err) {
+        return { error: firstLine(err), tasks: store.list().slice(0, 5).map(brief) };
+      }
+    },
+  },
+  {
+    name: "take_controls",
+    description:
+      "The user hands a task back to Ion: 'your controls', 'take it from here', 'you can carry on'. Closes its session on their screen if it's still open, reads what they did there, and carries on if there's work left. Put anything they want done next in message. Leave task_id out when only one task is with them. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words.",
+    properties: {
+      task_id: { ...TASK_REF, description: `${TASK_REF.description} Leave out when the user has only one task on screen.` },
+      message: { type: "string", description: "What they want Ion to do next with it, if they said." },
+    },
+    async run(a, { store, controls }) {
+      const ref = str(a.task_id) || controls.onlyWithUser()?.id;
+      if (!ref) return { error: "Which task? Ask the user, naming them by what they do.", on_their_screen: store.list().filter((t) => t.status === "with_you").map(brief) };
+      try {
+        const r = await controls.take(ref, a.message ? str(a.message) : undefined);
+        if (!r.changed) return { task: brief(r.task), note: r.carryingOn ? "Ion already had the controls of this one; the message was passed on." : "Ion already had the controls of this one." };
+        return {
+          task: brief(r.task),
+          say_like: template("controlsTaken"),
+          note: [r.closedOnScreen ? "Ion closed it on their screen." : "", r.carryingOn ? "Ion is carrying on with it and will report when done." : "There was nothing left to do on it."].filter(Boolean).join(" "),
+        };
+      } catch (err) {
+        return { error: firstLine(err) };
+      }
     },
   },
   {
@@ -461,25 +494,19 @@ export const realtimeTools = TOOLS.map(({ name, description, properties = {}, re
   parameters: { type: "object", properties, ...(required ? { required } : {}) },
 }));
 
-const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-const appleString = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-
-/**
- * The shell command that opens a task's Claude Code session. A running task gets a forked copy,
- * so a second process never writes into the session the worker is using.
- */
-export function sessionCommand(t: Pick<Task, "cwd" | "sessionId" | "status">): string | undefined {
-  if (!t.sessionId || !/^[\w-]+$/.test(t.sessionId)) return undefined;
-  const fork = isActive(t) ? " --fork-session" : "";
-  return `cd ${shellQuote(t.cwd)} && claude --resume ${t.sessionId}${fork}`;
-}
-
 /** Answers the voice model's tool calls. */
 export class ToolHandler {
   private ctx: ToolContext;
 
-  constructor(store: TaskStore, workers: Workers, attention: Attention, control: (msg: CoreMessage) => void = () => {}, feedback?: FeedbackLoop) {
-    this.ctx = { store, workers, attention, control, feedback };
+  constructor(
+    store: TaskStore,
+    workers: Workers,
+    attention: Attention,
+    control: (msg: CoreMessage) => void = () => {},
+    feedback?: FeedbackLoop,
+    controls = new Controls(store, workers, attention),
+  ) {
+    this.ctx = { store, workers, attention, control, feedback, controls };
   }
 
   async handle(name: string, rawArgs: string): Promise<unknown> {

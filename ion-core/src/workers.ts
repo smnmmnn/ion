@@ -6,7 +6,7 @@ import { notice } from "./phrasing.js";
 import { classify, WORKER_PERMISSIONS } from "./policy.js";
 import { settings, type Autonomy } from "./settings.js";
 import path from "node:path";
-import { TaskStore, type Task, type TaskExtras } from "./store.js";
+import { isActive, TaskStore, type Task, type TaskExtras } from "./store.js";
 
 const WORKER_PROMPT = `You are a background worker for Ion, a voice-first assistant. The user is away from the screen and hears about your work only through short spoken updates.
 - Work on your own. Do not stop to ask clarifying questions unless you are truly blocked; make sensible assumptions and state them at the end.
@@ -64,6 +64,29 @@ function describeTool(name: string, input: Record<string, unknown>): string {
   return `using ${name}`;
 }
 
+/**
+ * What a worker is told when the user hands a task back ("your controls") after having it open on
+ * their screen: read what they did first, then carry on or do what they asked.
+ */
+export function handBackPrompt(unfinished: boolean, steps: string[]): string {
+  return [
+    `The user had the controls: this session was open on their screen, and they've handed it back to you ("your controls"). Messages after your last turn are from them working on screen. Read those, and check what changed (for code: git status and git diff), before doing anything.`,
+    unfinished ? "You were stopped mid-task when they took over. Carry on with the original task from where things stand now. If they already finished it, don't redo it: check it and report." : "",
+    steps.length ? `What they want next:\n${steps.join("\n\n")}` : "",
+    "End with a SPOKEN SUMMARY line as usual. Mention what the user changed on screen if it matters to the outcome.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export interface TakeResult {
+  task: Task;
+  /** Ion resumed the worker. */
+  carryingOn: boolean;
+  /** False when Ion already had the controls, so nothing changed. */
+  changed: boolean;
+}
+
 /** The protected path a file-editing tool call would change, if any. Bash is checked after the build instead. */
 export function touchesProtected(task: Pick<Task, "cwd" | "protectedPaths">, tool: string, input: Record<string, unknown>): string | undefined {
   if (!task.protectedPaths?.length || !["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool)) return undefined;
@@ -81,6 +104,10 @@ export function touchesProtected(task: Pick<Task, "cwd" | "protectedPaths">, too
 /** Runs each task as its own Claude Code session and turns permission prompts into spoken decisions. */
 export class Workers {
   private running = new Map<string, AbortController>();
+  /** Each running task's worker; resolves true when it finished its work (a result came back). */
+  private runs = new Map<string, Promise<boolean>>();
+  /** Tasks whose worker is being stopped because the user is taking the controls. */
+  private handingOver = new Set<string>();
   private decisions = new Map<string, Decision>();
   private decisionCounter = 0;
   private lastAnnouncedDecision?: string;
@@ -96,6 +123,7 @@ export class Workers {
     private store: TaskStore,
     private attention: Attention,
     private now: () => number = Date.now,
+    private startQuery: typeof query = query,
   ) {
     setInterval(() => this.remind(), 5000).unref();
   }
@@ -116,20 +144,89 @@ export class Workers {
   dispatch(title: string, instructions: string, cwd: string, project?: string, extras: TaskExtras = {}): Task {
     const task = this.store.create({ title, instructions, cwd, project, ...extras });
     log("task.dispatched", { id: task.id, title, cwd });
-    void this.run(task, instructions);
+    this.start(task, instructions);
     return task;
   }
 
   /** Add instructions to a task: queued if it's running, otherwise resumes its session. */
   followUp(taskId: string, message: string): Task {
     const task = this.mustGet(taskId);
+    if (task.status === "with_you") {
+      throw new Error(
+        `"${task.title}" is on the user's screen: they have the controls. Ask whether to take the controls back; if yes, call take_controls with this as its message.`,
+      );
+    }
     if (this.running.has(task.id)) {
       this.store.update(task.id, { followUps: [...task.followUps, message] });
     } else {
       this.store.update(task.id, { status: "running", error: undefined });
-      void this.run(task, message);
+      this.start(task, message);
     }
     return task;
+  }
+
+  /**
+   * "My controls": the user takes a task over on screen. A running worker is stopped (a question
+   * it was waiting on is dropped; the user sees it on screen), so only one process ever writes to
+   * the session. Returns once the worker has stopped.
+   */
+  async giveControls(taskId: string): Promise<Task> {
+    const task = this.mustGet(taskId);
+    if (task.status === "with_you") return task;
+    const statusBefore = task.status;
+    let unfinished = false;
+    const run = this.runs.get(task.id);
+    if (run) {
+      this.handingOver.add(task.id);
+      // A question it was waiting on is the user's to settle on screen now.
+      for (const d of [...this.decisions.values()].filter((d) => d.taskId === task.id)) {
+        this.decisions.delete(d.id);
+        this.attention.drop((n) => n.decisionId === d.id);
+        this.onDecisionClosed?.(d.id);
+        if (this.lastAnnouncedDecision === d.id) this.lastAnnouncedDecision = undefined;
+        d.resolve({ choice: "no", note: "the user took the controls on screen" });
+      }
+      this.running.get(task.id)?.abort();
+      unfinished = !(await run);
+    }
+    unfinished ||= task.followUps.length > 0;
+    log("controls.given", { id: task.id, unfinished });
+    return this.store.update(task.id, {
+      status: "with_you",
+      withYouSince: new Date(this.now()).toISOString(),
+      unfinished,
+      statusBefore: unfinished ? "running" : statusBefore,
+    });
+  }
+
+  /**
+   * "Your controls": Ion has the task again. It carries on when it was stopped mid-work or the
+   * user said what to do next; otherwise the task goes back to how it was. The caller makes sure
+   * the session is no longer open on screen.
+   */
+  takeControls(taskId: string, message?: string): TakeResult {
+    const task = this.mustGet(taskId);
+    if (task.status !== "with_you") return { task, carryingOn: isActive(task), changed: false };
+    // Read before the update below, which changes this same object.
+    const unfinished = !!task.unfinished;
+    const steps = [...task.followUps, ...(message?.trim() ? [message.trim()] : [])];
+    const carryingOn = unfinished || steps.length > 0;
+    const back = this.store.update(task.id, {
+      status: carryingOn ? "running" : task.statusBefore && task.statusBefore !== "running" ? task.statusBefore : "done",
+      followUps: [],
+      withYouSince: undefined,
+      unfinished: undefined,
+      statusBefore: undefined,
+      ...(carryingOn ? { error: undefined } : {}),
+    });
+    log("controls.taken", { id: task.id, carryingOn });
+    if (carryingOn) this.start(back, handBackPrompt(unfinished, steps));
+    return { task: back, carryingOn, changed: true };
+  }
+
+  /** Find a task by id or title words, or throw. */
+  find(ref: string): Task {
+    return this.mustGet(ref);
   }
 
   cancel(taskId: string): Task {
@@ -266,13 +363,22 @@ export class Workers {
     };
   }
 
-  private async run(task: Task, prompt: string) {
+  private start(task: Task, prompt: string) {
+    const run = this.run(task, prompt);
+    this.runs.set(task.id, run);
+    void run.finally(() => {
+      if (this.runs.get(task.id) === run) this.runs.delete(task.id);
+    });
+  }
+
+  /** Runs one worker turn. Resolves true when the worker finished its work. */
+  private async run(task: Task, prompt: string): Promise<boolean> {
     const abort = new AbortController();
     this.running.set(task.id, abort);
     this.store.update(task.id, { status: "running" });
     let finalStatus: Task["status"] = "failed";
     try {
-      const q = query({
+      const q = this.startQuery({
         prompt,
         options: {
           cwd: task.cwd,
@@ -312,6 +418,12 @@ export class Workers {
     } finally {
       this.running.delete(task.id);
     }
+    const finished = finalStatus === "done";
+    // The user took the controls: giveControls sets the status, and nothing is announced.
+    if (this.handingOver.delete(task.id)) {
+      log("task.handed_over", { id: task.id, finished, cost: this.store.get(task.id)?.costUsd });
+      return finished;
+    }
     if (abort.signal.aborted) finalStatus = "cancelled";
 
     const done = this.store.update(task.id, { status: finalStatus });
@@ -320,11 +432,12 @@ export class Workers {
     if (done.followUps.length) {
       const next = done.followUps.join("\n\n");
       this.store.update(done.id, { followUps: [] });
-      void this.run(done, next);
-      return;
+      this.start(done, next);
+      return finished;
     }
-    if (this.onFinished?.(done)) return;
+    if (this.onFinished?.(done)) return finished;
     if (finalStatus === "done") this.attention.push(notice("taskDone", { title: done.title, result: done.summary }, done.id), "soon");
     if (finalStatus === "failed") this.attention.push(notice("taskFailed", { title: done.title, error: done.error ?? "unknown error" }, done.id), "now");
+    return finished;
   }
 }

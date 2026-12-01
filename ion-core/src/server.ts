@@ -18,6 +18,7 @@ import { notice } from "./phrasing.js";
 import { isActive, TaskStore } from "./store.js";
 import { ToolHandler } from "./tools.js";
 import { Workers } from "./workers.js";
+import { Controls } from "./controls.js";
 
 // A per-machine secret so only ion-ear (not any local process or web page) can drive Ion.
 const tokenFile = join(config.home, "token");
@@ -46,7 +47,9 @@ if (config.retro) {
     retro.catchUp(sessionsDir, { skip: currentSessionId() }).catch((err) => log("retro.error", { error: String(err) }));
   }, 10_000).unref();
 }
-const tools = new ToolHandler(store, workers, attention, (msg) => sendToEar(msg), feedback);
+const controls = new Controls(store, workers, attention);
+controls.watch();
+const tools = new ToolHandler(store, workers, attention, (msg) => sendToEar(msg), feedback, controls);
 workers.onDecisionClosed = (decisionId) => sendToEar({ type: "decision_closed", decisionId });
 
 let ear: WebSocket | undefined;
