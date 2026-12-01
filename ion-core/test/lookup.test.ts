@@ -26,3 +26,11 @@ test("eval flags worker talk and questions sent to a task", () => {
   assert.deepEqual(rules([{ input: { kind: "user", text: "Just give me the most important email." }, output: [{ type: "tool", name: "dispatch_task", args: "{}" }, { type: "say", text: phrase("dispatched", { doing: "checking your inbox" }) }] }]), ["question_dispatched"]);
   assert.deepEqual(rules([{ input: { kind: "user", text: "Fix the failing test in ion." }, output: [{ type: "tool", name: "dispatch_task", args: "{}" }, { type: "say", text: phrase("dispatched", { doing: "fixing the test" }) }] }]), []);
 });
+
+test("lookup may read Apple Notes and is pointed at Ion's own docs for questions about Ion", async () => {
+  for (const t of ["mcp__apple-notes__notes_find", "mcp__apple-notes__notes_read"]) assert.equal(isReadOnlyTool(t), true, t);
+  const { LOOKUP_PROMPT } = await import("../src/lookup.js");
+  assert.match(LOOKUP_PROMPT, /notes_find and notes_read/);
+  assert.match(LOOKUP_PROMPT, /\/docs\/README\.md/);
+  assert.match(LOOKUP_PROMPT, /never from general knowledge/);
+});
