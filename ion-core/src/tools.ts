@@ -72,7 +72,7 @@ const TOOLS: Tool[] = [
   {
     name: "dispatch_task",
     description:
-      "Start a background task for real work: anything that changes something (code, files, sending, booking), takes many steps, or needs research longer than a quick lookup. Returns at once with a task id; the result is reported later. For a plain question, use lookup instead. Never use it to add or build a connector to a service: connectors are Claude connectors the user adds at claude.ai.",
+      "Start a background task for real work: anything that changes something (code, files, sending, booking), takes many steps, or needs research longer than a quick lookup. Returns at once with a task id; it starts right away, in parallel with any other tasks (never queued), and the result is reported later. For a plain question, use lookup instead. Never use it to add or build a connector to a service: connectors are Claude connectors the user adds at claude.ai.",
     properties: {
       title: { type: "string", description: "Three to six words, speakable, e.g. 'fix failing login test'." },
       instructions: { type: "string", description: "Complete, self-contained instructions for the worker, including everything the user said that matters." },
@@ -110,7 +110,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "message_task",
-    description: "Send follow-up instructions to an existing task. Continues the same worker session, even if the task already finished.",
+    description: "Send follow-up instructions to an existing task. Continues the same worker session, even if the task already finished. If the task is mid-step, the message is read when that step ends.",
     properties: { task_id: TASK_REF, message: { type: "string" } },
     required: ["task_id", "message"],
     run: (a, { workers }) => brief(workers.followUp(str(a.task_id), str(a.message))),

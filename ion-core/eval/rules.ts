@@ -40,7 +40,11 @@ export const RULES: Record<string, string> = {
   cost_unchecked: "Answers what Ion costs without calling spending",
   skills_denied: "Says it has no skills or can't learn new ones",
   apps_refused: "Says it can only use the browser, or can't use the user's desktop apps",
+  false_queue: "Says a newly started task is queued or waiting, though tasks run in parallel",
 };
+
+/** "It's queued", "it'll start after the other one", "one at a time". New tasks start right away. */
+export const QUEUED_CLAIM = /\b(queued|in (the )?queue|(is |it['’]s )?waiting (for|on|until|its turn)|(start|run)s? (after|once|when) (the |that |this )?(other|current|first|previous|last)|one at a time)\b/i;
 
 /** "I can't use desktop apps", "I can only use the browser". Tasks can use installed apps. */
 const NO_APPS = /\b(can['’]?t|cannot|unable to|don['’]?t have access to)\b.{0,30}\b(desktop |installed |mac )?apps?\b|\bonly (use|work (in|with)|go through) (the |your )?(browser|chrome)\b/i;
@@ -87,6 +91,8 @@ export function checkTurns(turns: Turn[]): Issue[] {
     if (noApps && noApps.type === "say") add("apps_refused", noApps.text.slice(0, 80));
     const noSkills = says.find((s) => s.type === "say" && NO_SKILLS.test(s.text));
     if (noSkills && noSkills.type === "say") add("skills_denied", noSkills.text.slice(0, 80));
+    const queuedSay = says.find((s) => s.type === "say" && QUEUED_CLAIM.test(s.text));
+    if (queuedSay && queuedSay.type === "say" && called("dispatch_task") && !called("act_on_feedback", "message_task")) add("false_queue", queuedSay.text.slice(0, 80));
     const idSaid = says.find((s) => s.type === "say" && SPOKEN_ID.test(s.text));
     if (idSaid && idSaid.type === "say") add("spoken_id", idSaid.text.slice(0, 80));
     const noClock = says.find((s) => s.type === "say" && NO_CLOCK.test(s.text));
