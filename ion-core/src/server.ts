@@ -6,6 +6,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { dictate } from "./dictation.js";
+import { heardUser } from "./heard.js";
 import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
 import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
@@ -79,6 +80,7 @@ async function onEarMessage(msg: EarMessage) {
       break;
     case "transcript":
       if (msg.text.trim()) log(`said.${msg.role}`, { text: msg.text, ...(msg.status && msg.status !== "completed" ? { status: msg.status } : {}) });
+      if (msg.role === "user") heardUser(msg.text);
       break;
     case "event":
       log(`ear.${msg.name}`, msg.data ?? {});

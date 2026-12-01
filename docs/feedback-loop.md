@@ -80,7 +80,7 @@ Ion tells you about each step that needs you:
 - **soon:** it's built and tested ("want me to merge it?"), it was cancelled, or it made no change.
 - Ask with `feedback_status` any time.
 
-After a merge, Ion says what's needed: a restart of ion-core for core changes (`npm run dev` does it by itself), a rebuild of the app for ion-ear changes, and nothing for changes to its instructions.
+Before a merge, Ion names the improvement and says in one sentence what it changes for you, then waits for your own clear yes (see [Safety](safety.md#answering-a-question)). After a merge, ion-core reloads by itself once the conversation ends and no task is running, so there's nothing to restart; Ion doesn't start a task for it. For ion-ear changes, run `./ion` on screen to rebuild the app.
 
 ## How much Ion does by itself
 
@@ -111,7 +111,7 @@ After each conversation, [Self-review](self-review.md) adds what Ion found as it
 **Safety**
 - Nothing is pushed. A merge is a local `git merge --no-ff`, and only when the repo is on `main`.
 - Uncommitted changes in the repo don't block a voice merge. Ion sets them aside in a named stash, merges, and puts them back. If they don't go back cleanly, the stash keeps its name so you can restore it yourself.
-- Merging and discarding need a spoken yes, every time, in every mode.
+- Merging and discarding need a spoken yes, every time, in every mode. ion-core checks your actual words, not only the voice model's say-so.
 - Protected files (`policy.ts`, `feedback.ts`, `workers.ts`, `.env`, `.gitignore`): any edit by the build worker becomes a spoken question, even in autonomous mode. After the build, ion-core also compares the branch with `main`. If a protected file changed in any way, even through a shell command the per-edit check can't see, the build can only be reviewed and merged on screen, never by voice.
 - Builds run at `balanced` autonomy at most, or `careful` if that's your setting. Pushing, sending, deleting, and edits outside the worktree always ask.
 - Items that touch safety (permissions, autonomy, sending, spending, deleting, secrets) are never built automatically.
