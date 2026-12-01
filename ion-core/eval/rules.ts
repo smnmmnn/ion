@@ -26,7 +26,7 @@ export const RULES: Record<string, string> = {
   gesture_reanswered: "Calls answer_decision for a decision a nod or head shake already answered",
   goodbye_not_ended: "User said goodbye but end_conversation wasn't called",
   status_without_tool: "Talks about task status without checking first",
-  too_long: "A reply longer than 45 words",
+  too_long: "A reply longer than 45 words when a short answer was enough, or over 160 words when the user asked for detail",
   trailing_offer: "Ends with an offer or sign-off nobody asked for (\"If you want, I can…\", \"Have a great day\")",
   double_reply: "Two separate spoken replies to one input",
   mentions_internals: "Talks about workers or how it works when not asked",
@@ -58,6 +58,9 @@ const COST_QUESTION = /\b(cost(ing|s)?\s+(me|us)|how much (have|did) (i|we) spen
 /** "I don't have skills", "I can't learn new skills". Ion has skills and gains them through give_feedback. */
 const NO_SKILLS = /\b(don['’]?t|do not) have (any )?skills\b|\b(can['’]?t|cannot|unable to) (learn|gain|add|create|make) (new |a )?skills?\b/i;
 
+/** "Explain…", "tell me more", "in detail", "walk me through", "read it out", "summarise". Longer replies are fine then. */
+export const WANTS_DETAIL = /\b(explain|tell me (more|about|everything)|more detail|in detail|details?|walk me through|go (through|over)|elaborate|read (it|that|them|me|out)|summar(y|i[sz]e)|full (story|list|version|rundown)|break (it|that) down|why)\b/i;
+
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
 export function checkTurns(turns: Turn[]): Issue[] {
@@ -67,9 +70,10 @@ export function checkTurns(turns: Turn[]): Issue[] {
     const tools = turn.output.filter((o) => o.type === "tool");
     const add = (rule: string, detail: string) => issues.push({ rule, turn: i, detail });
 
+    const maxWords = turn.input.kind === "user" && WANTS_DETAIL.test(turn.input.text) ? 160 : 45;
     for (const s of says) {
       if (FILLER.test(s.text.trim())) add("filler_opener", s.text.slice(0, 80));
-      if (words(s.text) > 45) add("too_long", `${words(s.text)} words`);
+      if (words(s.text) > maxWords) add("too_long", `${words(s.text)} words`);
       if (TRAILING_OFFER.test(s.text.trim())) add("trailing_offer", s.text.slice(-80));
     }
     if (turn.input.kind === "user" && !ASKS_HOW.test(turn.input.text)) {
