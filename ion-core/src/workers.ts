@@ -71,9 +71,11 @@ function describeTool(name: string, input: Record<string, unknown>): string {
 export function handBackPrompt(unfinished: boolean, steps: string[]): string {
   return [
     `The user had the controls: this session was open on their screen, and they've handed it back to you ("your controls"). Messages after your last turn are from them working on screen. Read those, and check what changed (for code: git status and git diff), before doing anything.`,
-    unfinished ? "The task wasn't finished when they took over, and it may have kept going on screen. Carry on with the original task from where things stand now. If it's already finished, don't redo it: check it and report." : "",
+    unfinished
+      ? "The task wasn't finished when they took over, and it may have kept going on screen. If it isn't finished yet, carry on from where things stand now. If it finished on screen, don't redo it. Either way, your final message is the only thing Ion sees, so give the full result there again: never \"see my previous message\"."
+      : "",
     steps.length ? `What they want next:\n${steps.join("\n\n")}` : "",
-    "End with a SPOKEN SUMMARY line as usual. Mention what the user changed on screen if it matters to the outcome.",
+    "End with a SPOKEN SUMMARY line as usual, about the task's outcome. Don't talk about the handover itself (who had the screen, that nothing changed); mention something the user did on screen only if it changes the outcome.",
   ]
     .filter(Boolean)
     .join("\n\n");
