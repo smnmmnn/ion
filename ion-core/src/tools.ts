@@ -355,7 +355,7 @@ const TOOLS: Tool[] = [
     properties: {
       what: { type: "string", description: "The user's own words, close to verbatim, with any example they gave." },
       summary: { type: "string", description: "One short speakable line, e.g. 'shorter task updates'." },
-      kind: { type: "string", enum: FEEDBACK_KINDS, description: "bug: something broke or went wrong. improvement: works, could be better. skill: a new thing to be able to do. preference: how they like things done (no code needed). praise: something to keep." },
+      kind: { type: "string", enum: FEEDBACK_KINDS, description: "bug: something broke or went wrong. improvement: works, could be better. skill: a new thing to be able to do. praise: something to keep." },
       area: { type: "string", enum: FEEDBACK_AREAS },
       impact: { ...RATING, description: "1 nice to have, 2 noticeably better, 3 blocks them or annoys them daily." },
       frequency: { ...RATING, description: "1 rarely, 2 weekly, 3 most conversations." },

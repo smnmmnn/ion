@@ -186,6 +186,21 @@ test("state survives a restart; an interrupted build becomes failed", async () =
   assert.match(again.get(item.id)!.outcome!, /restarted/);
 });
 
+test("an old preference item loads as a noted improvement and the file is rewritten", async () => {
+  const { workers, home, repo } = setup();
+  const at = "2026-11-01T10:00:00.000Z";
+  const old = { id: "f7", kind: "preference", area: "voice", what: "Call me Alex", summary: "Call the user Alex", touchesSafety: false, impact: 2, frequency: 2, urgency: 1, effort: 1, score: 6, priority: 2, status: "proposed", createdAt: at, updatedAt: at, notes: [], history: [] };
+  writeFileSync(join(home, "feedback.json"), JSON.stringify({ mode: "ask", items: [old] }));
+  const loop = new FeedbackLoop(workers, { repo, home });
+  const f = loop.get("f7")!;
+  assert.equal(f.kind, "improvement");
+  assert.equal(f.status, "noted");
+  assert.match(f.history.at(-1)!.note!, /preference/);
+  const saved = JSON.parse(readFileSync(join(home, "feedback.json"), "utf8"));
+  assert.equal(saved.items[0].kind, "improvement");
+  assert.equal((await loop.add({ what: "next one" })).item.id, "f8");
+});
+
 test("eval flags a promise to improve without give_feedback", () => {
   const said = { type: "say" as const, text: "Sorry about that, I'll keep it shorter from now on." };
   const input = { kind: "user" as const, text: "Your updates are way too long." };

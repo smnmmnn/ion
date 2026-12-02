@@ -10,7 +10,7 @@ import { notice } from "./phrasing.js";
 import { settings } from "./settings.js";
 import type { Task, TaskExtras } from "./store.js";
 
-export type FeedbackKind = "bug" | "improvement" | "skill" | "preference" | "praise";
+export type FeedbackKind = "bug" | "improvement" | "skill" | "praise";
 export const FEEDBACK_KINDS: FeedbackKind[] = ["bug", "improvement", "skill", "praise"];
 export const FEEDBACK_AREAS = ["voice", "tasks", "lookup", "decisions", "ear", "skills", "other"] as const;
 
@@ -68,6 +68,13 @@ export interface FeedbackInput extends Partial<Rating> {
   touches_safety?: boolean;
   source?: "user" | "self";
   evidence?: string;
+}
+
+type StoredFeedback = Omit<Feedback, "kind"> & { kind: FeedbackKind | "preference" };
+
+function retirePreference(f: StoredFeedback, at: string): Feedback {
+  const status: FeedbackStatus = f.status === "proposed" || f.status === "queued" ? "noted" : f.status;
+  return { ...f, kind: "improvement", ...score(f, "improvement"), status, updatedAt: at, history: [...f.history, { at, status, note: "was a preference, a kind Ion no longer has" }] };
 }
 
 const clamp = (n: unknown, d = 2) => {
@@ -181,9 +188,12 @@ export class FeedbackLoop {
     this.skillsDir = opts.skillsDir ?? join(homedir(), ".claude", "skills");
     this.now = opts.now ?? (() => new Date());
     if (existsSync(this.file)) {
-      const data = JSON.parse(readFileSync(this.file, "utf8")) as { mode?: ImproveMode; items: Feedback[] };
+      const data = JSON.parse(readFileSync(this.file, "utf8")) as { mode?: ImproveMode; items: StoredFeedback[] };
       if (data.mode && IMPROVE_MODES.includes(data.mode)) this.mode = data.mode;
-      for (const f of data.items) {
+      let migrated = false;
+      for (const stored of data.items) {
+        const f = stored.kind === "preference" ? retirePreference(stored, this.now().toISOString()) : (stored as Feedback);
+        migrated ||= stored.kind === "preference";
         if (f.status === "building" || f.status === "verifying") {
           f.status = "failed";
           f.outcome = "ion-core restarted during the build. Say build it again to retry on the same branch.";
@@ -191,6 +201,7 @@ export class FeedbackLoop {
         this.items.set(f.id, f);
         this.counter = Math.max(this.counter, Number(f.id.slice(1)) || 0);
       }
+      if (migrated) this.save();
     }
   }
 
@@ -280,7 +291,7 @@ export class FeedbackLoop {
 
   async build(id: string, note?: string): Promise<Feedback> {
     const f = this.must(id);
-    if (f.kind === "preference" || f.kind === "praise") throw new Error(`${f.id} is a ${f.kind}; there's nothing to build.`);
+    if (f.kind === "praise") throw new Error(`${f.id} is a ${f.kind}; there's nothing to build.`);
     if (["building", "verifying", "merged"].includes(f.status)) return f;
     if (this.mode === "off") throw new Error("Building improvements is switched off. Ask the user to turn it back on with set_improve_mode.");
     if (note) f.notes.push(note);
