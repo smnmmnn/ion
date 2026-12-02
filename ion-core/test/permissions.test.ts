@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { probes, report, runProbes } from "../src/permissions.js";
+import { allProbes, probes, report, runProbes } from "../src/permissions.js";
 
 test("permission probes only read, and cover the apps workers script", () => {
   const list = probes();
@@ -22,4 +22,23 @@ test("probes run one by one and a denial says where to allow it", async () => {
   assert.match(text, /ok +control Notes/);
   assert.match(text, /DENIED +control Mail: allow it in System Settings > Privacy & Security > Automation/);
   assert.match(text, /skipped +control Music/);
+});
+
+test("screen recording and accessibility are asked up front, and a denial names the right pane", async () => {
+  const list = allProbes();
+  const screen = list.find((p) => /record the screen/.test(p.what));
+  const ax = list.find((p) => /accessibility/.test(p.what));
+  assert.ok(screen && ax);
+  assert.equal(screen.language, "JavaScript");
+  assert.match(screen.script, /CGRequestScreenCaptureAccess/);
+  assert.doesNotMatch(ax.script, /click|keystroke/);
+  const seen: (string | undefined)[] = [];
+  const results = await runProbes([screen, ax], async (_s, language) => {
+    seen.push(language);
+    throw new Error(language ? "Error: not authorized" : "osascript is not allowed assistive access. (-1719)");
+  });
+  assert.deepEqual(seen, ["JavaScript", undefined]);
+  const text = report(results);
+  assert.match(text, /DENIED +record the screen.*Privacy & Security > Screen Recording/);
+  assert.match(text, /DENIED +use accessibility.*Privacy & Security > Accessibility/);
 });

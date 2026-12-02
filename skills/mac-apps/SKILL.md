@@ -20,9 +20,18 @@ The user wants tasks to use the apps on their Mac, not always the browser. Befor
    `osascript -e 'tell application "Notes" to get name of every note of folder "Notes"'`
 3. **The user's Shortcuts:** `shortcuts list`, then `shortcuts run "<name>"`.
 4. **Just open it** for the user to look at: `open -a "<App>"`, or `open -a "<App>" <file>`.
-5. **Clicking through the interface** (System Events UI scripting) only as a last resort. It needs Accessibility permission for the terminal, breaks easily and moves things on the user's screen while they may be using it. If it fails with an accessibility error, stop and say the user needs to allow it in System Settings, Privacy & Security, Accessibility.
+5. **Clicking through the interface** (System Events UI scripting) only as a last resort. It needs Accessibility permission (see "Before reading what's on screen" below), breaks easily and moves things on the user's screen while they may be using it.
 
 If there is a computer-use tool available (mcp__computer-use__*), you may use it instead of step 5, following its own rules.
+
+## Before reading what's on screen
+
+Reading an app's window needs Screen Recording, and clicking through it needs Accessibility. `./ion permissions` asks for both at setup. Check before you rely on them, so the task doesn't hang on a macOS question nobody is there to answer:
+
+- Screen Recording: `osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGPreflightScreenCaptureAccess()'` prints `true` when allowed. Without it, `screencapture` silently returns only the wallpaper, so don't trust a screenshot that shows no windows.
+- Accessibility: `osascript -e 'tell application "System Events" to get name of first process whose frontmost is true'` fails with "not allowed assistive access" (-1719) when missing.
+
+If either is missing, stop and say which one: the user can allow `node` in System Settings, Privacy & Security, Screen Recording or Accessibility, or run `./ion permissions` in the Ion folder to be asked again. Prefer the app's own data (steps 1 to 3 above) over reading pixels whenever it can answer the question.
 
 ## Notes: reading as well as writing
 
