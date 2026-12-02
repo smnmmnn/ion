@@ -71,7 +71,7 @@ final class WakeTest {
             guard !finished else { return }
             finished = true
             detector.stop()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(result) }
+            self.waitFor("stopping the recognizer", timeout: 5, { await detector.stopped() }) { done(result) }
         }
         detector.onWake = { result = "wake"; complete() }
         detector.start()
@@ -83,9 +83,24 @@ final class WakeTest {
                 index += 1
             } else {
                 timer.invalidate()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { complete() }
+                self.waitFor("the recognizer's final result", timeout: 10, { await detector.heardEverything() }) { complete() }
             }
         }
+    }
+
+    private func waitFor(_ what: String, timeout: TimeInterval, _ work: @escaping () async -> Void, then: @escaping () -> Void) {
+        var done = false
+        let once = {
+            guard !done else { return }
+            done = true
+            then()
+        }
+        Timer.onMain(after: timeout) { _ in
+            guard !done else { return }
+            self.say("(gave up waiting for \(what) after \(Int(timeout)) s)")
+            once()
+        }
+        Task { await work(); once() }
     }
 
     private func say(_ line: String) {

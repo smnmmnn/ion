@@ -47,6 +47,17 @@ final class WakeWordDetector {
         end()
     }
 
+    func heardEverything() async {
+        await engine.finishInput()
+        if let pauseTimer, pauseTimer.isValid {
+            try? await Task.sleep(for: .seconds(max(0, pauseTimer.fireDate.timeIntervalSinceNow) + 0.05))
+        }
+    }
+
+    func stopped() async {
+        await engine.stopped()
+    }
+
     /// Called on the audio thread.
     nonisolated func append(_ buffer: AVAudioPCMBuffer) {
         engine.append(buffer)

@@ -17,6 +17,7 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
     private var languageModel: SFSpeechLanguageModel.Configuration?
     private var analyzer: SpeechAnalyzer?
     private var resultsTask: Task<Void, Never>?
+    private var stopping: Task<Void, Never>?
     private var session = 0
 
     private let lock = NSLock()
@@ -144,9 +145,28 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
         resultsTask?.cancel()
         resultsTask = nil
         if let analyzer {
-            Task { await analyzer.cancelAndFinishNow() }
+            stopping = Task { await analyzer.cancelAndFinishNow() }
         }
         analyzer = nil
+    }
+
+    func stopped() async {
+        await stopping?.value
+    }
+
+    func finishInput() async {
+        lock.withLock {
+            continuation?.finish()
+            continuation = nil
+        }
+        guard let analyzer else { return }
+        let results = resultsTask
+        do {
+            try await analyzer.finalizeAndFinishThroughEndOfInput()
+        } catch {
+            Log.info("wake: SpeechAnalyzer couldn't finish the input: \(error.localizedDescription)")
+        }
+        await results?.value
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
