@@ -7,13 +7,6 @@ import { test } from "node:test";
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 const { classify, WORKER_PERMISSIONS } = await import("../src/policy.js");
 
-/**
- * Claude Code's own engine runs what WORKER_PERMISSIONS allows (quotes, pipes, loops, `$(…)`,
- * redirects and flags like `find -delete` are its job). Checked live with Haiku: `cd src && ls`
- * and `git log | head` ran without asking; `git stash drop`, `git branch -D`, `ls && rm -rf x`,
- * `echo $(git push)`, `cp` out of the project and `echo hi > notes.txt` came to canUseTool.
- * These tests cover the rules themselves and what `classify` says about what comes through.
- */
 const cwd = "/Users/me/Dev/ion";
 const bash = (command: string, blockedPath?: string) => {
   const v = classify("Bash", { command }, cwd, blockedPath);
@@ -81,7 +74,6 @@ test("read tools are allowed; outbound MCP actions ask", () => {
 });
 
 test("in-place edits inside the project are plain, like an Edit; git merge-base is a read", () => {
-  // From this morning's improvement builds, which each stopped to ask about these.
   assert.equal(bash("sed -i '' 's/name: tool/name: x/' test/concurrency.test.ts && npm run typecheck"), "plain");
   assert.equal(bash(`sed -i '' s/a/b/ ${cwd}/src/realtime.ts`), "plain");
   assert.equal(bash("sort -o list.txt list.txt"), "plain");

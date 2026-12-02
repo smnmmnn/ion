@@ -24,7 +24,6 @@ class FakeWorkers {
   }
 }
 
-/** A repo on main with a ready improvement that changes ion-core/src/realtime.ts. */
 async function readyImprovement() {
   const repo = mkdtempSync(join(tmpdir(), "ion-repo-"));
   sh(repo, "init", "-q", "-b", "main");

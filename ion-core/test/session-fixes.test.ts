@@ -36,7 +36,7 @@ test("a 'soon' notice is spoken during an open conversation once it has been qui
   attention.attach((m) => (m.type === "announce" ? (sent.push(m.text), true) : true));
   attention.headsetOn = true;
   attention.setVoiceState("user_speaking");
-  attention.setVoiceState("listening"); // window open, nobody talking: this used to block "soon" forever
+  attention.setVoiceState("listening");
   attention.push("Task t3 is done.", "soon");
   await sleep(60);
   (attention as unknown as { tick(): void }).tick();
@@ -62,7 +62,7 @@ test("mid-conversation, a 'now' notice waits for a short gap instead of cutting 
   attention.headsetOn = true;
   attention.push("The build failed.", "now");
   attention.setVoiceState("user_speaking");
-  attention.setVoiceState("listening"); // the user just paused, or Ion is about to answer them
+  attention.setVoiceState("listening");
   const tick = () => (attention as unknown as { tick(): void }).tick();
   tick();
   assert.deepEqual(sent, [], "not straight into the pause");
@@ -84,7 +84,7 @@ test("with the window closed, a 'now' notice is spoken right away", () => {
 
 test("a 'soon' notice that waited too long for a lull takes a short gap mid-conversation", async () => {
   const lull = config.lullMs;
-  config.lullMs = 10_000; // a lively conversation: a real lull never comes
+  config.lullMs = 10_000;
   try {
     const attention = new Attention();
     const sent: string[] = [];
@@ -94,10 +94,10 @@ test("a 'soon' notice that waited too long for a lull takes a short gap mid-conv
     attention.push("Task t3 is done. [ref: task t3]", "soon");
     attention.setVoiceState("user_speaking");
     attention.setVoiceState("listening");
-    await sleep(70); // a short gap, but the notice is still fresh
+    await sleep(70);
     tick();
     assert.deepEqual(sent, [], "fresh: still waits for a lull");
-    await sleep(120); // now past ION_SOON_MAX_WAIT_MS
+    await sleep(120);
     tick();
     assert.deepEqual(sent, ["Task t3 is done. [ref: task t3]"]);
   } finally {
@@ -167,7 +167,7 @@ test("a spoken decision nobody answered is repeated after a minute", () => {
   const { bash, workers, attention, advance } = setup();
   void bash("git push");
   const [d] = workers.pendingDecisions();
-  attention.takeAll(); // pretend it was delivered
+  attention.takeAll();
   workers.markAnnounced(d.id);
   advance(30_000);
   (workers as unknown as { remind(): void }).remind();

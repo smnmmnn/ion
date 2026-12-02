@@ -10,56 +10,38 @@ import { notice } from "./phrasing.js";
 import { settings } from "./settings.js";
 import type { Task, TaskExtras } from "./store.js";
 
-/**
- * The improvement loop: the user tells Ion by voice what to do better, which skills to gain,
- * or what bugs them. Each item is stored in ~/.ion/feedback.json, scored with the rubric
- * below, and, when the user says so (or it's small and auto mode is on), built by a worker
- * on its own branch in a separate git worktree. ion-core checks the result itself, reports
- * back by voice, and merges only after a spoken yes. Nothing is ever pushed.
- * Spec: docs/feedback-loop.md.
- */
-
 export type FeedbackKind = "bug" | "improvement" | "skill" | "preference" | "praise";
-// "preference" only remains on items from before Ion's memory was removed (2 Dec).
 export const FEEDBACK_KINDS: FeedbackKind[] = ["bug", "improvement", "skill", "praise"];
 export const FEEDBACK_AREAS = ["voice", "tasks", "lookup", "decisions", "ear", "skills", "other"] as const;
 
 export type FeedbackStatus =
-  | "noted" // preference or praise: applied or logged straight away, nothing to build
-  | "proposed" // waiting for the user to say "build it"
-  | "queued" // approved, waiting for the build slot
-  | "building" // a worker is on it
-  | "verifying" // ion-core is running the tests on the branch
-  | "ready" // built and tested on its branch, waiting for "merge"
+  | "noted"
+  | "proposed"
+  | "queued"
+  | "building"
+  | "verifying"
+  | "ready"
   | "merged"
   | "failed"
   | "parked"
   | "declined";
 
-/** careful-to-bold, like task autonomy. Merging always needs a spoken yes, in every mode. */
 export type ImproveMode = "off" | "ask" | "auto_small";
 export const IMPROVE_MODES: ImproveMode[] = ["off", "ask", "auto_small"];
 
 export interface Rating {
-  /** 1 nice to have · 2 noticeably better · 3 blocks the user or annoys them daily */
   impact: number;
-  /** 1 rarely · 2 weekly · 3 most conversations */
   frequency: number;
-  /** 1 whenever · 2 this week · 3 today */
   urgency: number;
-  /** 1 small, one or two files · 2 a few files · 3 a new component or big change */
   effort: number;
 }
 
 export interface Feedback extends Rating {
-  id: string; // f1, f2, ... speakable
+  id: string;
   kind: FeedbackKind;
   area: string;
-  /** The user's words, as close to verbatim as possible. */
   what: string;
-  /** One speakable line. */
   summary: string;
-  /** Permissions, autonomy, sending, spending or deleting: never built without a spoken yes. */
   touchesSafety: boolean;
   score: number;
   priority: 1 | 2 | 3;
@@ -69,20 +51,15 @@ export interface Feedback extends Rating {
   taskId?: string;
   branch?: string;
   worktree?: string;
-  /** What the worker said it did, then what the checks found. */
   outcome?: string;
-  /** Files the build changed that are on the protected list. */
   protectedTouched?: string[];
   costUsd?: number;
-  /** "self": Ion found it in its own post-conversation review (src/retro.ts), not the user. */
   source?: "user" | "self";
-  /** Where it was seen: conversations, counts, eval cases. Newest last. */
   evidence?: string[];
   notes: string[];
   history: { at: string; status: FeedbackStatus; note?: string }[];
 }
 
-/** What the voice model passes in. Ratings default to the middle when the user didn't say. */
 export interface FeedbackInput extends Partial<Rating> {
   what: string;
   kind?: string;
@@ -93,33 +70,22 @@ export interface FeedbackInput extends Partial<Rating> {
   evidence?: string;
 }
 
-// --- Rubric ---------------------------------------------------------------------------
-
 const clamp = (n: unknown, d = 2) => {
   const v = Math.round(Number(n));
   return Number.isFinite(v) ? Math.min(3, Math.max(1, v)) : d;
 };
 
-/**
- * score = 2·impact + frequency + urgency − effort (+1 for bugs). Range 1–12.
- * P1 ≥ 9 (do now), P2 6–8 (this week), P3 ≤ 5 (backlog).
- */
 export function score(r: Rating, kind: FeedbackKind): { score: number; priority: 1 | 2 | 3 } {
   const s = 2 * r.impact + r.frequency + r.urgency - r.effort + (kind === "bug" ? 1 : 0);
   return { score: s, priority: s >= 9 ? 1 : s >= 6 ? 2 : 3 };
 }
 
-/** Words that mean the change could loosen what Ion is allowed to do. */
 const SAFETY_WORDS = /\b(permission|autonom|approv|ask(ing)? me|confirm|policy|push|send|email|message|delete|pay|money|spend|budget|guardrail|safety|secret|password|token|api key)\w*/i;
 
-/** Small, safe, valuable: the only items auto_small mode builds without asking. */
 export function autoBuildable(f: Feedback): boolean {
   return (f.kind === "bug" || f.kind === "improvement" || f.kind === "skill") && f.effort === 1 && f.priority <= 2 && !f.touchesSafety;
 }
 
-// --- Guardrails -------------------------------------------------------------------------
-
-/** Paths in the Ion repo a build may only change after a spoken yes, even in autonomous mode. */
 export const PROTECTED_PATHS = ["ion-core/src/policy.ts", "ion-core/src/feedback.ts", "ion-core/src/workers.ts", "ion-core/.env", ".gitignore"];
 const BUILD_BUDGET_USD = Number(process.env.ION_IMPROVE_BUDGET_USD ?? 3);
 const MAX_OPEN_BUILDS = 1;
@@ -153,8 +119,6 @@ Done means:
 - Your SPOKEN SUMMARY says what changed in user terms, not file names.`;
 }
 
-// --- Store and loop ---------------------------------------------------------------------
-
 const run = promisify(execFile);
 
 export interface Dispatcher {
@@ -165,7 +129,6 @@ export interface Verifier {
   (dir: string): Promise<{ ok: boolean; output: string }>;
 }
 
-/** Runs the ion-core tests and typecheck on the branch, so a worker's "tests pass" is checked, not trusted. */
 export const npmVerify: Verifier = async (dir) => {
   const cwd = join(dir, "ion-core");
   try {
@@ -183,9 +146,7 @@ export interface LoopOptions {
   home?: string;
   verify?: Verifier;
   notify?: (text: string, urgency: "now" | "soon" | "digest") => void;
-  /** An improvement was merged: its queued "ready, merge it?" update is now stale. */
   forget?: (id: string) => void;
-  /** Where merged skills are installed. */
   skillsDir?: string;
   now?: () => Date;
 }
@@ -204,7 +165,6 @@ export class FeedbackLoop {
   private forget: NonNullable<LoopOptions["forget"]>;
   private skillsDir: string;
   private now: () => Date;
-  /** Resolves when the last finish handling (verify, notify) is done. For tests. */
   settled: Promise<void> = Promise.resolve();
 
   constructor(
@@ -249,7 +209,6 @@ export class FeedbackLoop {
   get(id: string): Feedback | undefined {
     const byId = this.items.get(id.toLowerCase().replace(/\s+/g, ""));
     if (byId) return byId;
-    // Ids aren't spoken, so the user names an item by its summary ("the shorter updates one").
     const words = id.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["the", "one", "change", "improvement", "feedback"].includes(w));
     if (!words.length) return undefined;
     return this.list()
@@ -262,7 +221,6 @@ export class FeedbackLoop {
     return [...this.items.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  /** Open items, best first: what the user hears for "what's on the improvement list". */
   open(): Feedback[] {
     const live: FeedbackStatus[] = ["proposed", "queued", "building", "verifying", "ready", "failed"];
     return this.list()
@@ -270,7 +228,6 @@ export class FeedbackLoop {
       .sort((a, b) => b.score - a.score);
   }
 
-  /** Intake: store, score and route one piece of feedback. */
   async add(input: FeedbackInput): Promise<{ item: Feedback; next: string }> {
     const what = (input.what ?? "").replace(/\s+/g, " ").trim();
     if (!what) throw new Error("No feedback given.");
@@ -307,7 +264,6 @@ export class FeedbackLoop {
       return { item, next: "Logged. Thank them in two or three words." };
     }
     this.setStatus(item, "proposed");
-    // What Ion finds about itself is only ever proposed: the user decides what gets built.
     if (item.source === "self") return { item, next: "Proposed from Ion's own review; waiting for the user." };
     if (this.mode === "auto_small" && autoBuildable(item)) {
       const started = await this.build(item.id);
@@ -322,7 +278,6 @@ export class FeedbackLoop {
     };
   }
 
-  /** Start (or queue) a build. Respects the open-build limit; queued items start by score. */
   async build(id: string, note?: string): Promise<Feedback> {
     const f = this.must(id);
     if (f.kind === "preference" || f.kind === "praise") throw new Error(`${f.id} is a ${f.kind}; there's nothing to build.`);
@@ -339,7 +294,6 @@ export class FeedbackLoop {
       feedbackId: f.id,
       protectedPaths: PROTECTED_PATHS,
       budgetUsd: BUILD_BUDGET_USD,
-      // A self-improvement build never runs fully autonomous: risky steps always ask.
       autonomy: settings.autonomy === "careful" ? "careful" : "balanced",
     });
     f.taskId = task.id;
@@ -357,7 +311,6 @@ export class FeedbackLoop {
       () => false,
     );
     await git(this.repo, branchExists ? ["worktree", "add", f.worktree, f.branch] : ["worktree", "add", "-b", f.branch, f.worktree, config.baseBranch]);
-    // Link dependencies so the worker can run tests, and keep the link out of commits.
     const nm = join(this.repo, "ion-core", "node_modules");
     if (existsSync(nm) && existsSync(join(f.worktree, "ion-core")) && !existsSync(join(f.worktree, "ion-core", "node_modules"))) {
       symlinkSync(nm, join(f.worktree, "ion-core", "node_modules"));
@@ -368,7 +321,6 @@ export class FeedbackLoop {
     }
   }
 
-  /** Workers call this for every finished task. Returns true when it was a feedback build and has been reported. */
   onTaskFinished(task: Task): boolean {
     if (!task.feedbackId) return false;
     const f = this.get(task.feedbackId);
@@ -412,7 +364,6 @@ export class FeedbackLoop {
     }
     this.setStatus(f, "ready", `${changed.length} files changed`);
     if (f.protectedTouched.length) {
-      // A worker can change protected files with a shell command, which the per-edit check can't see.
       this.notify(notice("improvementReadyProtected", { summary: f.summary, files: f.protectedTouched.join(", "), result: task.summary }, f.id), "soon");
     } else {
       this.notify(notice("improvementReady", { summary: f.summary, result: task.summary, warning: "" }, f.id), "soon");
@@ -427,7 +378,6 @@ export class FeedbackLoop {
     if (next) await this.build(next.id);
   }
 
-  /** Merge a ready branch into the main branch (ION_BASE_BRANCH) and install any new skills. Local only; never pushes. */
   async merge(id: string): Promise<{ merged: string; files: string[]; skillsInstalled: string[]; note: string }> {
     const f = this.must(id);
     if (f.status !== "ready") throw new Error(`${f.id} is ${f.status}, not ready to merge.`);
@@ -436,8 +386,6 @@ export class FeedbackLoop {
     const dirty = (await git(this.repo, ["status", "--porcelain", "--untracked-files=no"])).trim();
     if (dirty) throw new Error("The Ion repo has uncommitted changes, so I won't merge into it. Commit or stash them first.");
     const files = (await git(this.repo, ["diff", "--name-only", `${config.baseBranch}...${f.branch}`])).split("\n").filter(Boolean);
-    // Checked again here, from the branch as it is now: changes to the files that decide what Ion
-    // may do never go in by voice, however they were made.
     const protectedFiles = files.filter((c) => PROTECTED_PATHS.some((p) => c === p || c.startsWith(p + "/")));
     if (protectedFiles.length) {
       f.protectedTouched = protectedFiles;
@@ -464,8 +412,6 @@ export class FeedbackLoop {
       files,
       skillsInstalled,
       note: [
-        // ion-core runs under its own reloader (scripts/dev.ts): it restarts by itself once idle.
-        // Saying "restart ion-core" made the voice model start tasks to restart it, which can't.
         codeChanged ? "ion-core reloads by itself once this conversation ends and no task is running; nothing to do. Never start a task to restart it." : "",
         earChanged ? "ion-ear changed: run ./ion on screen to rebuild the app." : "",
         skillsInstalled.length ? "New skills are available to workers from the next task." : "",
@@ -484,7 +430,6 @@ export class FeedbackLoop {
     return f;
   }
 
-  /** The retro saw an open item's problem again: keep the evidence, and rate it as frequent once it keeps coming back. */
   addEvidence(id: string, line: string) {
     const f = this.must(id);
     f.evidence = [...(f.evidence ?? []), line].slice(-10);
@@ -509,12 +454,6 @@ export class FeedbackLoop {
     f.worktree = undefined;
   }
 
-  /**
-   * Notice improvements that reached main some other way: merged on screen, by a task, or
-   * fixed by hand with an "fN: …" commit. Without this the list kept saying "ready" for a fix
-   * that was already in (f18 on 1 Dec). Only items with no build in flight are checked, and a
-   * branch counts only once it was ready, since a fresh branch already sits on main.
-   */
   async reconcile(): Promise<Feedback[]> {
     const changed: Feedback[] = [];
     for (const f of this.items.values()) {
@@ -539,7 +478,6 @@ export class FeedbackLoop {
     return changed;
   }
 
-  /** Short, speakable view for the voice model. */
   brief(f: Feedback) {
     return {
       id: f.id,

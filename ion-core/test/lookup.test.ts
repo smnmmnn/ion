@@ -21,7 +21,6 @@ test("lookups may only read", () => {
 test("eval flags worker talk and questions sent to a task", () => {
   const rules = (turns: Parameters<typeof checkTurns>[0]) => checkTurns(turns).map((i) => i.rule);
   assert.deepEqual(rules([{ input: { kind: "user", text: "Can you read my emails?" }, output: [{ type: "say", text: "I'd need a worker to access your mailbox." }] }]), ["mentions_internals"]);
-  // Asked directly how it works: explaining is fine.
   assert.deepEqual(rules([{ input: { kind: "user", text: "Where do you get those emails from?" }, output: [{ type: "say", text: "Through a worker on your Mac." }] }]), []);
   assert.deepEqual(rules([{ input: { kind: "user", text: "Just give me the most important email." }, output: [{ type: "tool", name: "dispatch_task", args: "{}" }, { type: "say", text: phrase("dispatched", { doing: "checking your inbox" }) }] }]), ["question_dispatched"]);
   assert.deepEqual(rules([{ input: { kind: "user", text: "Fix the failing test in ion." }, output: [{ type: "tool", name: "dispatch_task", args: "{}" }, { type: "say", text: phrase("dispatched", { doing: "fixing the test" }) }] }]), []);

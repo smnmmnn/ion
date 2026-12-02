@@ -36,7 +36,6 @@ test("eval flags saying apps can't be used", () => {
   assert.deepEqual(rules("Sorry, I can't use desktop apps."), ["apps_refused"]);
   assert.deepEqual(rules("I can only use the browser for that."), ["apps_refused"]);
   assert.deepEqual(rules("Starting that in the Claude app."), []);
-  // 2 Dec: tasks can't click in apps; saying so isn't refusing apps.
   assert.deepEqual(rules("I can't click in that app without full control switched on."), []);
 });
 

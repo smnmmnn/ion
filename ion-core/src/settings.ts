@@ -3,15 +3,9 @@ import { config } from "./config.js";
 import { log } from "./log.js";
 import { readJson, writeJson } from "./util.js";
 
-/**
- * careful    – ask before anything that isn't a known read or local build/test step
- * balanced   – ask only before risky steps: pushing, publishing, deleting, sending, edits outside the project
- * autonomous – never ask; workers just do it
- */
 export type Autonomy = "careful" | "balanced" | "autonomous";
 export const AUTONOMY_LEVELS: Autonomy[] = ["careful", "balanced", "autonomous"];
 
-/** Voices the Realtime API accepts. A wrong name would only fail when a session starts. */
 export const VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"] as const;
 
 interface Settings {
@@ -21,10 +15,6 @@ interface Settings {
 
 export const FALLBACK_VOICE = "marin";
 
-/**
- * Normalise a voice name and check it against VOICES. Returns undefined for an unknown name
- * so the caller can fall back and say so in the log.
- */
 export function parseVoice(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const voice = value.trim().toLowerCase();
@@ -33,7 +23,6 @@ export function parseVoice(value: unknown): string | undefined {
 
 const file = join(config.home, "settings.json");
 
-/** Things you change by voice. Persisted in ~/.ion/settings.json; .env values are only the starting point. */
 class SettingsStore {
   private data: Settings;
 

@@ -12,7 +12,6 @@ type LogEvent = import("../src/transcript.js").LogEvent;
 let clock = Date.parse("2026-11-30T10:00:00Z");
 const t = () => new Date((clock += 1000)).toISOString();
 
-/** A recorded conversation, as log() writes it. */
 function session(id: string, body: Omit<LogEvent, "t">[]): { dir: string; file: string } {
   const dir = mkdtempSync(join(tmpdir(), "ion-sessions-"));
   const file = join(dir, `${id}.jsonl`);
@@ -64,7 +63,7 @@ test("analyze: voice errors grouped by what was rejected; three of a kind is a f
   const events: LogEvent[] = [
     { t: t(), event: "session.meta", backend: "live" },
     ...[1, 2, 3].map(() => err("input_audio_buffer.clear")),
-    err("conversation.item.create"), // only once: below the threshold
+    err("conversation.item.create"),
   ];
   const { findings } = analyze(events, "s2");
   assert.equal(findings.length, 1);
@@ -83,7 +82,7 @@ test("analyze: a failed realtime reply names the server's reason when the ear se
 
 test("retro records every conversation's numbers, files voice errors as Ion's own items, never builds them, and tells the user in the digest", async () => {
   const { loop, retro, notices, dispatched, home } = setup();
-  loop.setMode("auto_small"); // even here, Ion's own findings wait for the user
+  loop.setMode("auto_small");
   const quiet = (await retro.review(session("s0", chatty).file))!;
   assert.equal(quiet.created.length, 0, "speech slips aren't filed");
   const { file } = session("s3", [...chatty, ...failing()]);
@@ -120,7 +119,7 @@ test("parked or dropped items stay quiet; merged ones that come back are filed a
   assert.equal(parked.created.length, 0);
   assert.match(parked.skipped[0].reason, /parked/);
 
-  loop.get(id)!.status = "merged"; // pretend the fix was merged, then it happened again
+  loop.get(id)!.status = "merged";
   const back = (await retro.review(session("p3", failing()).file))!;
   assert.equal(back.created.length, 1);
   assert.equal(back.created[0].summary, "realtime replies failing, again");

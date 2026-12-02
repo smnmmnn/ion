@@ -15,7 +15,6 @@ const { INSTRUCTIONS } = await import("../src/realtime.js");
 
 const SID = "3f2a9c1e-1111-4222-8333-444455556666";
 const { onScreenSettings } = await import("../src/computer-use.js");
-/** On-screen sessions carry Ion's computer-use rules and hook; look-only is the default (src/computer-use.ts). */
 const RULES = `'${JSON.stringify(onScreenSettings("look")).replace(/'/g, `'\\''`)}'`;
 const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
@@ -23,7 +22,6 @@ const settle = async () => {
 
 type Call = { prompt: string; options: { resume?: string; abortController: AbortController } };
 
-/** A stand-in for the Agent SDK: each worker reports its session, then works until aborted or until `finish()`. */
 function fakeSdk() {
   const calls: Call[] = [];
   const finishers: (() => void)[] = [];
@@ -41,9 +39,7 @@ function fakeSdk() {
   return { query, calls, finishLatest: () => finishers.at(-1)!() };
 }
 
-/** A fake screen: which sessions are open, and what Ion opened and closed. */
 function fakeScreen() {
-  // Starts at the real time, since the workers stamp handovers with Date.now.
   let clock = Date.now();
   const open = new Map<string, number[]>();
   const log: string[] = [];
@@ -75,7 +71,6 @@ function setup() {
   const controls = new Controls(store, workers, attention, screen.deps);
   const tools = new ToolHandler(store, workers, attention, () => {}, undefined, controls);
   const run = async (name: string, args: object = {}) => (await tools.handle(name, JSON.stringify(args))) as Record<string, unknown>;
-  /** Start a task and let its worker report its session. */
   const dispatch = async (title: string) => {
     const id = String((await run("dispatch_task", { title, instructions: title })).task_id);
     await settle();
@@ -137,7 +132,6 @@ test("a question the worker was waiting on is dropped when the user takes the co
   const t = await dispatch("push the fix");
   const task = t.task();
   const canUseTool = (workers as unknown as { canUseTool(t: unknown): (n: string, i: unknown, o: unknown) => Promise<{ behavior: string }> }).canUseTool(task);
-  // The worker's own abort signal, as the SDK would pass it.
   const asking = canUseTool("Bash", { command: "git push" }, { signal: new AbortController().signal });
   assert.equal(workers.pendingDecisions().length, 1);
   await run("give_controls", { task_id: "push" });

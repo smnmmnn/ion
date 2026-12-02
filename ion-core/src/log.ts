@@ -6,11 +6,6 @@ import { config } from "./config.js";
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const HOME = homedir();
 
-/**
- * Masks what identifies the user in a log line: email addresses become "[email]" and the home
- * folder ("/Users/<name>") becomes "~". Logs stay useful for review and evals, but a log or
- * transcript pasted into an issue doesn't carry the user's address or account name.
- */
 export function redact(text: string): string {
   if (!config.logRedact) return text;
   let out = text.replace(EMAIL, "[email]");
@@ -26,7 +21,6 @@ mkdirSync(sessionsDir, { recursive: true });
 let sessionFile: string | undefined;
 let sessionId: string | undefined;
 
-/** Everything Ion hears, says and does ends up here, so you can review it on screen later. */
 export function log(event: string, data: Record<string, unknown> = {}) {
   const line = { t: new Date().toISOString(), event, ...data };
   const json = redact(JSON.stringify(line)) + "\n";
@@ -36,11 +30,6 @@ export function log(event: string, data: Record<string, unknown> = {}) {
   console.log(`[${line.t.slice(11, 19)}] ${event}${detail}`);
 }
 
-/**
- * One file per conversation (one realtime session) in ~/.ion/sessions/<id>.jsonl,
- * starting with a meta line: model, voice and the exact instructions used.
- * The eval tools in ion-core/eval read these.
- */
 export function startSession(meta: Record<string, unknown>): string {
   if (sessionId) endSession("replaced");
   const now = new Date();
@@ -54,7 +43,6 @@ export function startSession(meta: Record<string, unknown>): string {
 type SessionEndedListener = (sessionId: string, file: string) => void;
 const endedListeners: SessionEndedListener[] = [];
 
-/** Called after each conversation's session file is closed (the retro reviews it). */
 export function onSessionEnded(fn: SessionEndedListener) {
   endedListeners.push(fn);
 }

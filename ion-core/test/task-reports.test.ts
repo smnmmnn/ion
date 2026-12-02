@@ -8,7 +8,6 @@ process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 const { Attention } = await import("../src/attention.js");
 const { checkTurns } = await import("../eval/rules.js");
 
-/** An Attention that delivers right away, with a fake ear that records what it was told to say. */
 function speaking() {
   const a = new Attention();
   const said: string[] = [];
@@ -27,7 +26,7 @@ test("an update the user talked over is said again once; not if they had already
   a.push('"list Claude chats" is done. Your latest chats are …', "now");
   deliver();
   const spokenAt = Date.now();
-  a.interrupted(spokenAt - 5_000); // their last words came before the update
+  a.interrupted(spokenAt - 5_000);
   assert.equal(a.pendingCount(), 1);
   deliver();
   assert.match(said.at(-1)!, /^You were cut off while saying this; say it again briefly: "list Claude chats" is done/);
@@ -36,7 +35,7 @@ test("an update the user talked over is said again once; not if they had already
 
   a.push('"save note" is done.', "now");
   deliver();
-  a.interrupted(Date.now() + 1); // they spoke after it: they heard it and moved on
+  a.interrupted(Date.now() + 1);
   assert.equal(a.pendingCount(), 0);
 
   a.push("needs your OK", "now", "d1");
