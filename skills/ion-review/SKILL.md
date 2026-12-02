@@ -7,14 +7,14 @@ description: Review Ion's recent voice conversations for what actually went wron
 
 Ion's automatic check after each conversation only counts things (reply times, errors, wording slips). This review is the part that needs judgment: read what happened, find where it went wrong for the user, and work out why from the code. Each finding comes with evidence and a cause, never a guess.
 
-The Ion repo is `~/Dev/ion` (docs in `docs/`, code in `ion-core/src` and `ion-ear/Sources`). Ion's data is in `~/.ion`.
+Ion's data is in `~/.ion`. The Ion repo is wherever it was cloned: start with `ION_REPO="${ION_REPO:-$(cat ~/.ion/repo)}"` (ion-core writes `~/.ion/repo` when it starts). Its docs are in `$ION_REPO/docs`, code in `$ION_REPO/ion-core/src` and `$ION_REPO/ion-ear/Sources`. `transcript.sh` sits next to this SKILL.md.
 
 ## 1. Gather
 
-- Transcript of the conversations since the last review: `~/Dev/ion/skills/ion-review/transcript.sh > <scratch>/transcript.txt` (or pass session files the user named, from `~/.ion/sessions/`). Read all of it. Times are UTC; give the user local times.
-- The numbers: `cd ~/Dev/ion/ion-core && npm run retro`. Use them as hints, not findings: rule hits flag wording slips, and some are false alarms (a long answer the user asked for, a task the user asked for).
+- Transcript of the conversations since the last review: `<this skill's folder>/transcript.sh > <scratch>/transcript.txt` (or pass session files the user named, from `~/.ion/sessions/`). Read all of it. Times are UTC; give the user local times.
+- The numbers: `cd "$ION_REPO/ion-core" && npm run retro`. Use them as hints, not findings: rule hits flag wording slips, and some are false alarms (a long answer the user asked for, a task the user asked for).
 - The improvement list: `~/.ion/feedback.json`. Don't refile what's already open; note items whose status is wrong (e.g. "ready" but already in `git log main`).
-- `git -C ~/Dev/ion log --oneline -20`: what changed during the conversations. A problem after its fix was merged may just mean the fix wasn't loaded yet (ion-core reloads when idle; the ear needs `./ion`).
+- `git -C "$ION_REPO" log --oneline -20`: what changed during the conversations. A problem after its fix was merged may just mean the fix wasn't loaded yet (ion-core reloads when idle; the ear needs `./ion`).
 
 ## 2. Look for what went wrong for the user
 

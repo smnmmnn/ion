@@ -26,7 +26,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_LOG_REDACT` | on | `0` stops masking email addresses and the home folder in logs. See [Open-sourcing Ion](open-source.md#personal-data-in-logs) |
 | `ION_TIMEZONE` | the Mac's | Time zone for `current_time` |
 | `ION_IMPROVE_BUDGET_USD` | `3` | Spending limit per improvement build |
-| `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
+| `ION_REPO` | this repo | Repo the improvement loop builds and merges in. ion-core writes it to `~/.ion/repo` at startup so installed skills can find the repo |
 | `ION_RETRO` | on | `0` stops the numbers and the voice-error alarm after each conversation. See [Self-review](self-review.md) |
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
 | `ION_PORT` | `7811` | Port ion-core listens on (this Mac only) |

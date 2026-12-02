@@ -29,7 +29,7 @@
     },
     {
       "name": "ion-review",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Review Ion's recent conversations for what went wrong and file fixes on the improvement list.",
       "capabilities": ["ion.review"],
       "triggers": ["review ion", "retro", "how this morning went", "self-improvement"],

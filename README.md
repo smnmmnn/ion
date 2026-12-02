@@ -38,3 +38,7 @@ The full list, with what's on each page, is in [docs/README.md](docs/README.md).
 ## License
 
 Apache 2.0. See [LICENSE](LICENSE).
+
+## Security
+
+Please report vulnerabilities privately. See [SECURITY.md](SECURITY.md).

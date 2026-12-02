@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
@@ -26,6 +27,10 @@ const tokenFile = join(config.home, "token");
 if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(24).toString("hex") + "\n", { mode: 0o600 });
 chmodSync(tokenFile, 0o600);
 const token = readFileSync(tokenFile, "utf8").trim();
+
+// Where this clone of Ion lives, so installed skills (copied to ~/.claude/skills) can find it.
+const repoDir = process.env.ION_REPO ?? fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+writeFileSync(join(config.home, "repo"), repoDir + "\n");
 
 function authorized(req: IncomingMessage) {
   const given = Buffer.from((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
