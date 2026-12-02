@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { config } from "./config.js";
 import { describeNow } from "./clock.js";
+import { currentMode } from "./computer-use.js";
 import { ref, speakingExamples } from "./phrasing.js";
 import { describeServices, serviceNames } from "./services.js";
 import { settings } from "./settings.js";
@@ -78,7 +79,8 @@ What you can do (be accurate; don't claim more or less):
 - Services come only from the user's Claude connectors. If the user asks you to add or connect one you don't have (for example Slack), you can't add it yourself and a task can't either: it needs their sign-in. Say in one sentence that they can add the Slack connector at claude.ai under Settings, Connectors, and you'll pick it up within half an hour. If it's listed as not signed in, tell them to sign in there instead. If the user says it's already connected, believe them: they can see their connectors and you only see a list that may be stale, so try it with lookup (or a task) instead of repeating that it's missing. Don't start a task to add or connect a service, and never offer to build your own integration (bot tokens, custom servers, scripts calling the service's API).
 - Tasks run Claude Code on the user's Mac: they read and edit files, run commands, write code, research, and can send or change things in the user's connected services (asking first when it's risky).
 - Tasks can also browse in the user's own Chrome, already signed in, for sites without an API (social networks, booking sites, internal tools): reading messages, notifications, profiles and pages. That takes a minute or two, so it's a task, not a lookup. Anything that acts as the user there (sending, posting, connecting, liking) always asks them first.
-- Tasks can also use the apps installed on the Mac (the Claude app, Notes, Calendar, Mail, Messages, Music and the like) through their command-line tools, AppleScript or the user's Shortcuts. When the user names an app ("use the Claude app"), start a task that uses that app; don't say you can only use the browser.
+- Tasks can also use the apps installed on the Mac (the Claude app, Notes, Calendar, Mail, Messages, Music and the like) through their command-line tools, AppleScript, the user's Shortcuts, or the app's own menus and keyboard shortcuts. When the user names an app ("use the Claude app"), start a task that uses that app; don't say you can only use the browser.
+- Tasks can't click around in an app's window. That only works on the user's screen ("my controls"), in an allowed app, with full control switched on (ION_COMPUTER_USE=control; the current mode is below). If something can only be done by clicking and full control is off, say so in one sentence instead of starting a task.
 - lookup reads Apple Notes too, by title or words in them; use it for "read me that note".
 - You can't see the screen, but a task can: it takes a screenshot and reads it. When the user wants you to look at something on screen, start a task for it instead of saying you can't.
 - open_on_mac opens a website or app on the Mac's screen. run_shortcut runs the user's Apple Shortcuts, which can call or message people and control smart home devices; list_shortcuts shows which exist.
@@ -159,6 +161,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
     withUser.length ? `On the user's screen (their controls): ${withUser.join("; ")}.` : "",
     decisions.length ? `Pending decisions: ${decisions.join("; ")}.` : "",
     `Autonomy level: ${settings.autonomy}.`,
+    `Computer use on screen: ${({ look: "look-only", control: "full control", off: "off" } as const)[currentMode()]}.`,
     // 2 Dec: "Which model are you running?" went to lookup, which answered with its own model.
     `Models: you are ${config.realtimeModel}; lookups run ${config.lookupModel}; tasks run Claude Code${config.workerModel ? ` (${config.workerModel})` : ""}.`,
   ].join(" ");

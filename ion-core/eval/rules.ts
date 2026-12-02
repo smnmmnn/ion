@@ -134,7 +134,8 @@ export function checkTurns(turns: Turn[]): Issue[] {
     const called = (...names: string[]) => tools.some((t) => t.type === "tool" && names.includes(t.name));
     const vow = says.find((s) => s.type === "say" && /\b(i['’]ll (do better|improve|work on (that|it|this)|be more \w+|try to be|keep it shorter|make sure to|(make|turn|save) (that|it|this) (into |as )?a skill)|won['’]t happen again|next time i['’]ll)\b/i.test(s.text));
     if (vow && vow.type === "say" && !called("give_feedback")) add("false_feedback_promise", vow.text.slice(0, 80));
-    const noApps = says.find((s) => s.type === "say" && NO_APPS.test(s.text));
+    // Saying a click needs full control is right (computer use is look-only in tasks), not a refusal.
+    const noApps = says.find((s) => s.type === "say" && NO_APPS.test(s.text) && !/\bclick|full control|my controls/i.test(s.text));
     if (noApps && noApps.type === "say") add("apps_refused", noApps.text.slice(0, 80));
     const noSkills = says.find((s) => s.type === "say" && NO_SKILLS.test(s.text));
     if (noSkills && noSkills.type === "say") add("skills_denied", noSkills.text.slice(0, 80));

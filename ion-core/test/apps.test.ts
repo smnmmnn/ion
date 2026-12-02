@@ -36,4 +36,18 @@ test("eval flags saying apps can't be used", () => {
   assert.deepEqual(rules("Sorry, I can't use desktop apps."), ["apps_refused"]);
   assert.deepEqual(rules("I can only use the browser for that."), ["apps_refused"]);
   assert.deepEqual(rules("Starting that in the Claude app."), []);
+  // 2 Dec: tasks can't click in apps; saying so isn't refusing apps.
+  assert.deepEqual(rules("I can't click in that app without full control switched on."), []);
+});
+
+test("Ion knows tasks can't click in apps, and the current computer-use mode (2 Dec)", async () => {
+  const { INSTRUCTIONS, sessionUpdate } = await import("../src/realtime.js");
+  const { TaskStore } = await import("../src/store.js");
+  const { Workers } = await import("../src/workers.js");
+  const { Attention } = await import("../src/attention.js");
+  assert.match(INSTRUCTIONS, /Tasks can't click around in an app's window/);
+  assert.match(INSTRUCTIONS, /menus and keyboard shortcuts/);
+  const store = new TaskStore();
+  const s = sessionUpdate(store, new Workers(store, new Attention())).session as { instructions: string };
+  assert.match(s.instructions, /Computer use on screen: (look-only|full control|off)\./);
 });
