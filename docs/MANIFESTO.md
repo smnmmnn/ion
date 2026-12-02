@@ -1,41 +1,49 @@
 # The Shape of Work
 
-*The ideas behind Ion.*
+## Status quo
 
-## 1. The day built for execution
+Look at a typical workday: back-to-back meetings, always-on Slack, and maybe a protected deep-work block if you guard your calendar well. Around the desk and the laptop, we built the entire routine of knowledge work—open-plan offices, fixed chairs, and nine-hour stretches staring into a glowing rectangle.
 
-Look at how a modern workday is structured: back-to-back meetings, always-on Slack, and maybe a rare deep-work block if you guard your calendar well. We accepted fixed desks, open-plan offices, and nine-hour stretches at a laptop for one reason: human execution was the bottleneck. When moving work forward required a person sitting at a keyboard, designing your day to extract execution made sense.
+That setup made sense for one reason: human execution was the bottleneck. Moving work forward required someone sitting at a keyboard and operating interfaces directly.
 
-## 2. The bottleneck broke; the posture stayed
+## The challenge
 
-Execution is no longer the bottleneck. Software agents are rapidly becoming better than humans at mechanical computer work—navigating apps, synthesizing analysis, writing code, moving workflows forward. Inside AI-native teams, work now moves in fruit-fly years: what used to take a quarter happens in days, and rigid role boundaries dissolve as individuals can take problems directly from start to finish.
+That bottleneck is breaking. Software agents are rapidly becoming better than humans at mechanical computer tasks—pulling together an analysis, a draft, or a working prototype in minutes.
 
-Yet instead of changing the shape of the workday, we crammed ten times the speed into the same desk-bound container. Walk into an AI-native company today and you see people lined up like battery hens, hunched over glowing rectangles for ten hours a day, sedentarily switching context every few seconds between five parallel instances of Codex, Grok, and Claude Code.
+Once execution is cheap, raw speed stops being worth optimizing for. Supersonic airplanes existed for decades, yet they came with trade-offs that made them uneconomical. Once you have the capability, the harder job is slowing down enough to hold direction—working at a pace where your thinking, and your soul, can stay on the journey.
 
-It is the widest imaginable evolutionary mismatch between what humans are built for and how we spend our waking hours. Sitting motionless at a screen wears down your body, and standing desks or ergonomic chairs only patch the symptoms of a broken model. Worse, it turns you into a meat proxy—bouncing endlessly between meetings and generated artifacts, approving output at machine speed while quietly outsourcing your own thinking.
+The scarce input now is judgment. And the quality of your judgment is downstream of the quality of your inputs.
 
-## 3. Judgment is downstream of your inputs
+If your only inputs are Slack threads, calendar invites, and terminal logs, your judgment degrades. Designing a day that protects it looks uncomfortably different from what we currently call a productive day. What used to look like rest becomes the actual work: a long walk, an afternoon at a museum, a serendipitous conversation with someone outside your field, quiet gaps where nothing asks for your attention.
 
-Supersonic airplanes existed for decades, and we still retired them; once capability is abundant, raw speed stops being worth optimizing for. The job shifts from speeding things up to slowing down enough to hold direction—working at a pace where your judgment, and your soul, can stay on the journey.
+Agents also carry nothing like a human hierarchy of needs—no craving for connection, approval, growth, belonging, or pleasure. When software handles the execution, the hours you actually spend with other people become exponentially more valuable. All of it is prep for the only part of the work that still requires you.
 
-When execution becomes cheap, the scarce resource is judgment: the quality of your thinking. And the quality of your judgment is downstream of the quality of your inputs.
+## The paradox
 
-## 4. What looked like rest is now the work
+In theory, agents should have freed us from the desk to protect our judgment.
 
-If your only inputs are Slack threads, calendar invites, and spinning terminal tabs, your judgment decays. Designing a day that protects it looks uncomfortably different from what we currently call a "productive day."
+In practice, the opposite happened. Walk into an AI-native team today and you see people lined up like battery hens, hunched over glowing rectangles for ten hours a day, sedentarily switching context every few seconds between five instances of Codex, Grok, and Claude Code.
 
-The things that used to look like rest increasingly become the actual work: a long walk, an hour wandering through a museum, a serendipitous conversation with someone outside your field, quiet gaps where nothing pings you. They are the raw preparation for the only part of the job that still requires you.
+It is the widest imaginable evolutionary mismatch between what humans are built for and how we spend our days. Sitting still wears down your body, and standing desks or ergonomic chairs only treat the symptoms. Worse, supervising machine-speed software turns you into a meat proxy—bouncing between meetings and generated artifacts, approving outputs faster while thinking less.
 
-And because agents carry no human hierarchy of needs—no craving for connection, growth, belonging, or pleasure—spending your days orchestrating soulless software makes the hours you actually spend with other people exponentially more important.
+Why are we more glued to the desk now that agents are supposed to be doing the work?
 
-## 5. Work without a screen
+Because we built agents inside the old desk interface: chat windows, terminal tabs, and browser sidebars. We handed off doing the work, but kept directing the work trapped on a screen. We are starving our judgment at the exact moment judgment became the only thing that matters.
 
-There is one practical catch to living that day: your work still lives inside Mac apps and connected services. If stepping away from your laptop brings execution to a halt, you stay chained to the desk.
+## What has to change
 
-Ion exists to resolve that problem at the root by breaking the link between computer work and sitting at a computer.
+There is a pragmatic rule for hard problems: resolve the problem, or absolve yourself of it. You cannot solve a broken model of work with willpower, calendar blocks, or a better chair.
 
-Put your AirPods in, say "Hey Ion," and leave the desk. Tell it where you want to end up, and stay on the decisions while Ion handles the software underneath across your Mac apps and connected services. You can work on your own, from anywhere, with your head up.
+What has to change is deeper than any single tool. For fifty years, humans bent their bodies, schedules, and attention to fit the machine—sitting where the computer sat, moving at its cadence, keeping our eyes locked to its screen. That bargain only held while software could not act on its own.
 
-While Ion works through a task, you keep the quiet gaps. Instead of sitting in front of a browser and reflexively opening another tab or scrolling a feed, you stay inside your own head.
+That bargain is over. Computing has to bend back around the human.
 
-Leaving the desk doesn't mean giving up control. Some steps genuinely belong on a display—reviewing something visual, tuning nuance, making a final call. Whenever a step is easier on screen, take the controls; when you hand them back, Ion picks up where you left off. And unless you raise its autonomy, it always checks before doing anything irreversible, like sending, publishing, or deleting.
+That means breaking the assumption that work is a posture—that moving things forward requires sitting still and staring at a display. Execution belongs in the background, running without constant supervision. Thinking, moving, and living belong back in the foreground, because that is where clear judgment comes from.
+
+The screen does not disappear, but it stops being the default stage of your day. It becomes a workbench you step up to when craft genuinely demands your eyes and hands, while you remain in charge of what matters and what cannot be undone.
+
+What comes next does not have to be a faster way to sit still. It looks more like the oldest way humans ever knew how to think: on their feet, speaking aloud, with a clear head and a day built for better inputs.
+
+Go for a walk.
+
+— Ion
