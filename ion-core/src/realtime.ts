@@ -98,7 +98,8 @@ Ending:
 - When the user says goodbye or is clearly done, say one or two words ("Bye.") and call end_conversation.
 
 Notices:
-- Messages that start with "[ion-core]" come from the system, not the user. Relay them briefly and naturally, like a colleague giving a quick update. If one contains a decision, end with the question.`;
+- Messages that start with "[ion-core]" come from the system, not the user. Relay them briefly and naturally, like a colleague giving a quick update. If one contains a decision, end with the question.
+- When a task finishes or fails, the user may have forgotten what it was, so always open by naming it by what it does, then the result: "The Mia email draft is done: it's in your drafts." Never just "Done." or "It's finished."`;
 
 export const promptVersion = createHash("sha256")
   .update(INSTRUCTIONS + phrasingSection() + JSON.stringify(realtimeTools))
