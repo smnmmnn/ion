@@ -5,28 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
-const { describeSkills } = await import("../src/skills.js");
 const { checkTurns } = await import("../eval/rules.js");
-
-test("installed skills are named with what they're for (f29)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ion-skills-"));
-  mkdirSync(join(dir, "linkedin-check"));
-  writeFileSync(join(dir, "linkedin-check", "SKILL.md"), "---\nname: linkedin-check\ndescription: Check the user's LinkedIn in Chrome. Use when asked.\n---\nbody");
-  mkdirSync(join(dir, "bare"));
-  writeFileSync(join(dir, "bare", "SKILL.md"), "no frontmatter");
-  mkdirSync(join(dir, "not-a-skill"));
-  assert.equal(describeSkills(dir), "Skills installed (how-tos your tasks follow): bare; linkedin-check (Check the user's LinkedIn in Chrome).");
-  assert.equal(describeSkills(join(dir, "missing")), "");
-});
-
-test("eval flags a lookup for 'what can you do', but not a direct answer or an unrelated question", () => {
-  const rules = (text: string, output: Parameters<typeof checkTurns>[0][number]["output"]) => checkTurns([{ input: { kind: "user", text }, output }]).map((i) => i.rule);
-  const lookup = [{ type: "tool" as const, name: "lookup", args: "{}" }];
-  assert.deepEqual(rules("What can you do?", lookup), ["capabilities_looked_up"]);
-  assert.deepEqual(rules("Which connectors do you have?", lookup), ["capabilities_looked_up"]);
-  assert.deepEqual(rules("What can you do?", [{ type: "say", text: "I can read your Gmail and Slack, and check LinkedIn." }]), []);
-  assert.ok(!rules("What can you do about the login bug?", lookup).includes("capabilities_looked_up"));
-});
 
 test("after a restart, the last known services are used, and an unknown list never means 'not connected' (2 Dec)", async () => {
   const { writeFileSync: write } = await import("node:fs");

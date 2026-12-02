@@ -93,7 +93,7 @@ class RealtimeText {
 }
 
 async function replay(evalCase: EvalCase, maxTurns: number): Promise<Turn[]> {
-  const update = sessionUpdate(new TaskStore(), new Workers(new TaskStore(), new Attention())) as {
+  const update = sessionUpdate() as {
     session: Record<string, unknown>;
   };
   update.session.output_modalities = ["text"];

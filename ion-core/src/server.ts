@@ -158,7 +158,7 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/realtime/session") {
     try {
-      const { instructions, toolNames, ...session } = await mintRealtimeSession(store, workers);
+      const { instructions, toolNames, ...session } = await mintRealtimeSession();
       const sessionId = startSession({
         backend: session.backend,
         model: session.model,

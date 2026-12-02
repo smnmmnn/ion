@@ -57,7 +57,9 @@ When Ion starts a task, it says what the task is doing, never that it's done: yo
 
 ## What the voice model is told
 
-As little as possible. Its instructions are a few sentences: it's Ion, the user's chief of staff, there so you can leave the desk while it and its agents do the computer work, and your time while work runs is yours to think ([Principles](PRINCIPLES.md)); it acts through its tools; `[ion-core]` messages are updates from Ion, with ids in a `[ref: …]` tag for tool calls (`INSTRUCTIONS` in `ion-core/src/realtime.ts`). After that come facts only: connected services, installed skills, the time, open tasks and decisions, the autonomy level and the models.
+As little as possible, and the same in every session. Its whole prompt is a short hand-written text on who Ion is and how it works with you (`IDENTITY` in `ion-core/src/realtime.ts`, after the [Principles](PRINCIPLES.md)): own the computer work, protect your thinking space, speak for the ear, stay calm and steady. Then one sentence saying that `[ion-core]` messages are updates from Ion, with ids in a `[ref: …]` tag for tool calls.
+
+Nothing else is preloaded. The model fetches what it needs when it needs it: the time with `current_time`, tasks and decisions with `list_tasks` or `whats_new`, and your services, Ion's own setup or the models it runs on through `lookup`, which has your connectors and Ion's docs. Decisions waiting for you still reach it on their own, as updates from ion-core.
 
 Everything Ion can do is its tools, each described in a sentence (`ion-core/src/tools.ts`). Tool results and updates are plain facts ("started", `"login fix" finished. All tests pass.`); nothing tells the model what to say or how to phrase it. How long to talk, how to name a task, when to ask: that's left to the model.
 

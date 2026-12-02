@@ -49,24 +49,6 @@ export function installedSkills(dir = join(homedir(), ".claude", "skills")): Set
   );
 }
 
-/**
- * One line naming the installed skills and what each is for, so the voice model can answer
- * "what can you do?" concretely instead of in generalities (feedback f29). Uses the first
- * sentence of each SKILL.md description, capped so the prompt stays small.
- */
-export function describeSkills(dir = join(homedir(), ".claude", "skills"), max = 25): string {
-  const items = [...installedSkills(dir)]
-    .sort()
-    .slice(0, max)
-    .map((name) => {
-      const md = readFileSync(join(dir, name, "SKILL.md"), "utf8");
-      const desc = md.match(/^description:\s*["']?(.+?)["']?\s*$/m)?.[1] ?? "";
-      const first = desc.split(/(?<=\.)\s/)[0].replace(/\.$/, "").slice(0, 120);
-      return first ? `${name} (${first})` : name;
-    });
-  return items.length ? `Skills installed (how-tos your tasks follow): ${items.join("; ")}.` : "";
-}
-
 export interface Recommendation {
   name: string;
   description: string;

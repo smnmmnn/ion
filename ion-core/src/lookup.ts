@@ -43,7 +43,7 @@ export async function lookup(question: string): Promise<LookupResult> {
         cwd: config.defaultCwd,
         abortController: abort,
         model: config.lookupModel,
-        systemPrompt: `${LOOKUP_PROMPT}\n${describeNow()} Use this for "today", "this week" and similar.\n${describeServices()}`,
+        systemPrompt: `${LOOKUP_PROMPT}\n${describeNow()} Use this for "today", "this week" and similar.\n${describeServices()}\nIon's models: its voice is ${config.realtimeModel}; quick lookups like this one run ${config.lookupModel}; tasks run Claude Code${config.workerModel ? ` (${config.workerModel})` : ""}.`,
         // Built-in tools limited to reading; connector (MCP) tools stay available.
         tools: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "ToolSearch"],
         mcpServers: { "apple-notes": notesServer },

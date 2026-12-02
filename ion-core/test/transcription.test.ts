@@ -17,6 +17,6 @@ test("the transcriber is told the names it got wrong on 1 Dec, and the user's pr
   // 2 Dec: an example answer in the hint came back as the user's words ("Yes, go ahead."), which a yes-check would trust.
   assert.doesNotMatch(p, /go ahead|"No\."/i);
   const store = new TaskStore();
-  const s = sessionUpdate(store, new Workers(store, new Attention())).session as { audio: { input: { transcription: { prompt?: string } } }; instructions: string };
+  const s = sessionUpdate().session as { audio: { input: { transcription: { prompt?: string } } }; instructions: string };
   assert.match(s.audio.input.transcription.prompt ?? "", /^Hey Ion\./);
 });

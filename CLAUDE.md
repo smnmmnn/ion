@@ -4,7 +4,7 @@ Ion is a thin voice layer over tools. Keep it that way.
 
 ## Don't box in the voice model
 
-- The voice prompt (`INSTRUCTIONS` in `ion-core/src/realtime.ts`) says who Ion is and where it is, nothing about how to behave. Don't add rules, banned phrases, examples or wording to it.
+- The voice prompt is `IDENTITY` in `ion-core/src/realtime.ts`, written by hand by the user (who Ion is and how it works with them), plus one line on how ion-core's messages look. Don't edit `IDENTITY`, and don't add rules, banned phrases, examples, wording or preloaded context to the prompt. The model fetches what it needs through its tools.
 - Tool descriptions say what a tool does, in a sentence. Tool results and ion-core's updates are facts. Neither tells the model what to say.
 - When the voice model gets something wrong, don't patch the prompt. Catch it afterwards: add or adjust a check in `ion-core/eval/rules.ts`, and let Ion's review of its recorded conversations find it (`skills/ion-review`). The transcripts in `~/.ion/sessions` are the record.
 - If the model lacked something, give it the missing fact or tool in code, not an instruction.

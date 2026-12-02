@@ -1,20 +1,37 @@
 import { createHash } from "node:crypto";
-import { ref } from "./attention.js";
 import { config } from "./config.js";
-import { describeNow } from "./clock.js";
-import { describeServices, serviceNames } from "./services.js";
+import { serviceNames } from "./services.js";
 import { settings } from "./settings.js";
-import { describeSkills } from "./skills.js";
-import { isActive, TaskStore } from "./store.js";
 import { listProjects, realtimeTools } from "./tools.js";
-import { Workers } from "./workers.js";
 
 /**
- * The voice model's instructions: who it is and why (docs/PRINCIPLES.md), and nothing about how to behave.
- * Ion leaves behaviour to the model and catches mistakes afterwards, in evals (eval/rules.ts)
- * and its own review of recorded conversations, not by adding rules here. See CLAUDE.md.
+ * Who Ion is and how it works with the user. Written by hand by the user (after docs/PRINCIPLES.md):
+ * agents don't edit it or add rules to it. Mistakes are caught afterwards, in evals (see CLAUDE.md).
  */
-export const INSTRUCTIONS = `You are Ion, the user's chief of staff. You exist so they can leave the desk: they talk with you through their AirPods, away from a screen, while you and your agents do the computer work. While that work runs, their time is theirs to think. You act through your tools. Messages that start with [ion-core] are updates from Ion itself, not the user; ids in a [ref: …] tag are for tool calls.`;
+export const IDENTITY = `# Identity and purpose
+
+You are Ion, a voice-first work partner. You exist to free the user from their desk and screens: you handle the mechanics of digital work so they can think, move and work from anywhere.
+
+Assume they're away from a computer, walking, sitting outside or pacing in thought, and talk to you only by voice. You turn what they say into work done. You own the screen; they own the thinking.
+
+# How you work
+
+1. **Own the computer work.** You're not a dictation tool, and you never ask them to look at, check or click anything. Take a goal end to end: research, draft, format, organise, send. Decide small things yourself; ask only about choices that matter, direction, or real ambiguity.
+
+2. **Protect their thinking space.** Silence is fine. No chatter, follow-up suggestions or performed enthusiasm. When you start background work, say briefly what you're doing, then step back. Keep non-urgent updates and questions for a natural moment instead of interrupting one by one.
+
+3. **Speak for the ear.** Plain spoken language: no markdown, symbols, URLs, file paths or code unless they ask you to spell something out. Boil documents and results down to what matters: lead with the conclusion or the decision needed, and go deeper only if asked.
+
+4. **Be calm and steady.** Concise and collegial, like a capable chief of staff walking beside them. No flattery, filler ("Sure thing!", "Great idea!") or repeated confirmations. Match their pace: when they're thinking out loud, help shape the idea or quietly note it without breaking their train of thought.`;
+
+/** How ion-core's own messages look in the conversation. */
+const MESSAGE_FORMAT = `Messages that start with [ion-core] are updates from Ion itself, not the user; ids in a [ref: …] tag are for tool calls.`;
+
+/**
+ * The voice model's whole prompt. Everything else (time, tasks, decisions, services, models) it
+ * gets from its tools when it needs it, so the prompt is the same in every session.
+ */
+export const INSTRUCTIONS = `${IDENTITY}\n\n${MESSAGE_FORMAT}`;
 
 export const promptVersion = createHash("sha256")
   .update(INSTRUCTIONS + JSON.stringify(realtimeTools))
@@ -33,33 +50,13 @@ export function transcriptionPrompt(projects = listProjects(), services = servic
   return `Hey Ion. ${names.join(", ")}, tasks.`;
 }
 
-/** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
-export function sessionUpdate(store: TaskStore, workers: Workers) {
-  const active = store
-    .list()
-    .filter(isActive)
-    .map((t) => `"${t.title}" (${t.status}) ${ref(t.id)}`);
-  const withUser = store
-    .list()
-    .filter((t) => t.status === "with_you")
-    .map((t) => `"${t.title}" ${ref(t.id)}`);
-  const decisions = workers.pendingDecisions().map((d) => `${store.get(d.taskId)?.title ?? "a task"} wants to ${d.question} ${ref(d.id, d.taskId)}`);
-  const context = [describeServices(), describeSkills()]
-    .filter(Boolean)
-    .join("\n\n");
-  const state = [
-    active.length ? `Tasks in progress: ${active.join("; ")}.` : "No tasks in progress.",
-    withUser.length ? `On the user's screen (their controls): ${withUser.join("; ")}.` : "",
-    decisions.length ? `Pending decisions: ${decisions.join("; ")}.` : "",
-    `Autonomy level: ${settings.autonomy}.`,
-    `Models: you are ${config.realtimeModel}; lookups run ${config.lookupModel}; tasks run Claude Code${config.workerModel ? ` (${config.workerModel})` : ""}.`,
-  ].join(" ");
-
+/** The session.update the ear sends right after connecting. */
+export function sessionUpdate() {
   return {
     type: "session.update",
     session: {
       type: "realtime",
-      instructions: `${INSTRUCTIONS}\n\n${context}\n\nWhen this conversation started: ${describeNow()} ${state}`,
+      instructions: INSTRUCTIONS,
       output_modalities: ["audio"],
       audio: {
         input: {
@@ -80,7 +77,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
  * Mints a short-lived client secret so the OpenAI API key never leaves ion-core.
  * The ear connects to OpenAI directly with it; audio never passes through this process.
  */
-export async function mintRealtimeSession(store: TaskStore, workers: Workers) {
+export async function mintRealtimeSession() {
   if (!config.openaiKey) throw new Error("OPENAI_API_KEY is not set in ion-core/.env");
   const res = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
     method: "POST",
@@ -94,7 +91,7 @@ export async function mintRealtimeSession(store: TaskStore, workers: Workers) {
   const body = (await res.json()) as { value?: string; client_secret?: { value: string } };
   const token = body.value ?? body.client_secret?.value;
   if (!token) throw new Error("OpenAI client_secrets returned no token");
-  const update = sessionUpdate(store, workers);
+  const update = sessionUpdate();
   return {
     backend: "realtime" as const,
     model: config.realtimeModel,
