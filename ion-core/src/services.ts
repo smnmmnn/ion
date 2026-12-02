@@ -76,6 +76,11 @@ export function parseServices(stdout: string): Service[] {
   return found;
 }
 
+/** Names of the user's services, for speech recognition hints. */
+export function serviceNames(): string[] {
+  return services.map((s) => s.name);
+}
+
 /** For tests: set the known services directly. */
 export function setServicesForTest(list: Service[]) {
   services = list;

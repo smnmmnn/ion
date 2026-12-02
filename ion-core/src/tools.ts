@@ -61,7 +61,7 @@ function brief(t: Task) {
 
 /** How to ask before a merge: what the improvement is and what it changes, not just "it changes my code". */
 const MERGE_ASK =
-  "Name the improvement and say in one sentence what it changes for the user, from its ready notice or feedback_status, e.g. 'The LinkedIn skill: workers go straight to your messages and requests. Merge it?'. Then call again with user_confirmed true after their clear yes.";
+  "Name the improvement and say in one sentence what it changes for the user, from its ready notice or feedback_status, e.g. 'The shorter updates change: finished tasks are told in one sentence. Merge it?'. Then call again with user_confirmed true after their clear yes.";
 
 /** An improvement's speakable name, for questions. */
 const speakable = (l: FeedbackLoop, id: string) => {
@@ -208,7 +208,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "open_on_mac",
-    description: "Open a website or an app on the user's Mac screen, e.g. 'linkedin.com' or 'Calendar'. Only useful if they will look at the screen.",
+    description: "Open a website or an app on the user's Mac screen, e.g. 'github.com' or 'Calendar'. Only useful if they will look at the screen.",
     properties: { target: { type: "string", description: "A URL or domain, or an app name." } },
     required: ["target"],
     async run(a) {
@@ -244,13 +244,13 @@ const TOOLS: Tool[] = [
           return {
             task: brief(r.task),
             say_like: template("controlsGivenRunning"),
-            note: "The work carries on in Terminal in front of them; they watch and steer it there. Don't say it stopped. Anything it was waiting to ask is theirs to decide on screen. When they say 'your controls' or close it, Ion takes it back.",
+            note: "The work carries on in a terminal window in front of them; they watch and steer it there. Don't say it stopped. Anything it was waiting to ask is theirs to decide on screen. When they say 'your controls' or close it, Ion takes it back.",
           };
         }
         return {
           task: brief(r.task),
           say_like: template("controlsGiven"),
-          note: "It's open in Terminal, where they can carry on typing. When they say 'your controls' or close it, Ion takes it back.",
+          note: "It's open in a terminal window, where they can carry on typing. When they say 'your controls' or close it, Ion takes it back.",
         };
       } catch (err) {
         return { error: firstLine(err), tasks: store.list().slice(0, 5).map(brief) };

@@ -3,8 +3,8 @@ import Observation
 import SwiftUI
 
 // The task overview: a desktop window listing Ion's tasks, for when the user is at the screen.
-// Data comes from ion-core's GET /tasks/overview (shaped in ion-core/src/overview.ts); "Open in
-// Terminal" calls POST /tasks/<id>/show, the same handover as saying "my controls".
+// Data comes from ion-core's GET /tasks/overview (shaped in ion-core/src/overview.ts); "Open
+// Session" calls POST /tasks/<id>/show, the same handover as saying "my controls".
 
 // MARK: Data
 
@@ -88,7 +88,7 @@ final class CoreTaskSource: TaskSource {
             let result: Result<String, Error>
             if let error { result = .failure(error) }
             else if let message = obj?["error"] as? String { result = .failure(NSError(domain: "ion", code: 0, userInfo: [NSLocalizedDescriptionKey: message])) }
-            else { result = .success(obj?["note"] as? String ?? "Opened in Terminal.") }
+            else { result = .success(obj?["note"] as? String ?? "Opened in your terminal.") }
             DispatchQueue.main.async { done(result) }
         }.resume()
     }
@@ -294,7 +294,7 @@ private struct TaskDetailView: View {
                     Button {
                         model.open(task.id)
                     } label: {
-                        Label("Open in Terminal", systemImage: "terminal")
+                        Label("Open Session", systemImage: "terminal")
                     }
                     .keyboardShortcut("o", modifiers: .command)
                     .disabled(task.opensAs == nil)
@@ -302,7 +302,7 @@ private struct TaskDetailView: View {
                     Button("Copy Summary") { model.copySummary(task.id) }
                 }
                 if task.opensAs == "handover" {
-                    Text("Still running: it moves to Terminal and keeps going there, with you steering. Say \"your controls\" to hand it back.")
+                    Text("Still running: it moves to your terminal and keeps going there, with you steering. Say \"your controls\" to hand it back.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
@@ -350,7 +350,7 @@ struct TaskOverviewView: View {
                     }
                 }
                 .contextMenu(forSelectionType: String.self) { ids in
-                    Button("Open in Terminal") { model.open(ids.first) }
+                    Button("Open Session") { model.open(ids.first) }
                     Button("Show Folder") { model.revealFolder(ids.first) }
                     Button("Copy Summary") { model.copySummary(ids.first) }
                 } primaryAction: { ids in
@@ -461,7 +461,7 @@ final class DemoTaskSource: TaskSource {
     }
 
     func show(_ id: String, _ done: @escaping @MainActor (Result<String, Error>) -> Void) {
-        done(.success("Demo: would open \(id) in Terminal."))
+        done(.success("Demo: would open \(id) in your terminal."))
     }
 }
 

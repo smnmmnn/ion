@@ -2,12 +2,13 @@
  * Who has the controls of a task, like two pilots: Ion (in the background, by voice) or the user
  * (on screen). Exactly one of them at a time, so only one process ever writes to the session.
  *
- * "My controls" stops Ion's worker and opens the real session in Terminal, where unfinished work
+ * "My controls" stops Ion's worker and opens the real session in a terminal window (ION_TERMINAL), where unfinished work
  * carries on straight away, so the user watches it and steers. "Your controls", or
  * closing that session on screen, gives the task back to Ion, which reads what the user did and
  * carries on if there's work left.
  */
 import type { Attention } from "./attention.js";
+import { config } from "./config.js";
 import { log } from "./log.js";
 import { notice } from "./phrasing.js";
 import { isClaudeSession, parsePs, type Proc } from "./sessions.js";
@@ -24,6 +25,29 @@ const CLOSE_WAIT_MS = 5_000;
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const appleString = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+/**
+ * How to open a new window running `command` in the user's terminal app. "Terminal" and "iTerm" are
+ * driven by AppleScript; anything else is a shell command template with {command} in it.
+ */
+export function terminalLaunch(terminal: string, command: string): { file: string; args: string[] } {
+  const app = terminal.trim();
+  if (/^terminal(\.app)?$/i.test(app))
+    return { file: "osascript", args: ["-e", `tell application "Terminal" to do script ${appleString(command)}`, "-e", 'tell application "Terminal" to activate'] };
+  if (/^iterm2?(\.app)?$/i.test(app))
+    return {
+      file: "osascript",
+      args: [
+        "-e", 'tell application "iTerm"',
+        "-e", "create window with default profile",
+        "-e", `tell current session of current window to write text ${appleString(command)}`,
+        "-e", "activate",
+        "-e", "end tell",
+      ],
+    };
+  if (!app.includes("{command}")) throw new Error(`ION_TERMINAL must be Terminal, iTerm, or a command containing {command}; it is "${app}".`);
+  return { file: "/bin/sh", args: ["-c", app.replaceAll("{command}", shellQuote(command))] };
+}
 
 /** What the screen session is told when the user takes over work that isn't finished, so it keeps going. */
 export const CARRY_ON = "Carry on with the task where you left off. I've taken over on screen and I'm watching; I may interrupt to steer.";
@@ -49,7 +73,7 @@ export function screenSessions(procs: Proc[], sessionIds: string[], self = proce
 export interface ScreenDeps {
   /** Screen sessions for these session ids. */
   find(sessionIds: string[]): Promise<Map<string, number[]>>;
-  /** Run a shell command in a new Terminal window and bring it to the front. */
+  /** Run a shell command in a new terminal window and bring it to the front. */
   open(command: string): Promise<void>;
   /** Close a screen session (SIGTERM, or SIGKILL when forced). */
   close(pid: number, force: boolean): void;
@@ -64,7 +88,8 @@ const realScreen: ScreenDeps = {
     return screenSessions(parsePs(stdout), ids);
   },
   async open(command) {
-    await sh("osascript", ["-e", `tell application "Terminal" to do script ${appleString(command)}`, "-e", 'tell application "Terminal" to activate'], { timeout: 10_000 });
+    const { file, args } = terminalLaunch(config.terminal, command);
+    await sh(file, args, { timeout: 10_000 });
   },
   close(pid, force) {
     try {
@@ -128,7 +153,7 @@ export class Controls {
     } catch (err) {
       // Nobody has it on screen: hand it straight back so the work isn't left stopped.
       this.workers.takeControls(task.id);
-      throw new Error(`Could not open Terminal: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`);
+      throw new Error(`Could not open ${config.terminal.includes("{command}") ? "the terminal" : config.terminal}: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`);
     }
     return { task: given, alreadyOnScreen: false, keepsGoing };
   }

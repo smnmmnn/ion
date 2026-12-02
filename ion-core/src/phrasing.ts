@@ -37,7 +37,7 @@ export const DEFAULT_PHRASES = {
   feedbackLogged: "Logged: {summary}, priority {priority}. Build it now?",
   // Handing a task over, as pilots do: the reply confirms who now has it.
   controlsGiven: "Your controls.",
-  controlsGivenRunning: "Your controls. It's still going in Terminal.",
+  controlsGivenRunning: "Your controls. It's still going on your screen.",
   controlsTaken: "My controls.",
 } as const;
 

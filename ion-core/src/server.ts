@@ -199,10 +199,10 @@ const server = createServer(async (req, res) => {
   }
   const show = req.method === "POST" ? req.url?.match(/^\/tasks\/(t\d+)\/show$/) : null;
   if (show) {
-    // "Open in Terminal" in the overview window: the same handover as the user saying "my controls".
+    // "Open Session" in the overview window: the same handover as the user saying "my controls".
     try {
       const r = await controls.give(show[1]);
-      const note = r.alreadyOnScreen ? "It's already open on your screen." : r.keepsGoing ? "The work carries on in Terminal; say \"your controls\" to hand it back." : "Open in Terminal.";
+      const note = r.alreadyOnScreen ? "It's already open on your screen." : r.keepsGoing ? "The work carries on in your terminal; say \"your controls\" to hand it back." : "Open in your terminal.";
       log("task.shown", { id: show[1], from: "overview" });
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ opened: r.task.title, note }));
     } catch (err) {

@@ -72,7 +72,7 @@ Impact counts double, because one daily annoyance matters more than several nice
                 │
              verifying  ion-core checks: commits exist, npm test + typecheck pass, protected files touched?
               │      │
-          failed    ready ──"merge it" + yes──► merged  (local merge into main, skills installed)
+          failed    ready ──"merge it" + yes──► merged  (local merge into main or ION_BASE_BRANCH, skills installed)
 ```
 
 Ion tells you about each step that needs you:

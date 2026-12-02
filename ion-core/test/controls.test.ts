@@ -8,7 +8,7 @@ process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 const { Attention } = await import("../src/attention.js");
 const { TaskStore } = await import("../src/store.js");
 const { Workers } = await import("../src/workers.js");
-const { CARRY_ON, Controls, screenCommand, screenSessions } = await import("../src/controls.js");
+const { CARRY_ON, Controls, screenCommand, screenSessions, terminalLaunch } = await import("../src/controls.js");
 const { parsePs } = await import("../src/sessions.js");
 const { realtimeTools, ToolHandler } = await import("../src/tools.js");
 const { INSTRUCTIONS } = await import("../src/realtime.js");
@@ -89,6 +89,20 @@ test("the screen opens the task's own session, never a copy", () => {
   assert.equal(screenCommand({ cwd: "/tmp", sessionId: "x; rm -rf ~" }), undefined);
 });
 
+test("my controls opens in the user's own terminal app", () => {
+  const cmd = `cd '/tmp' && claude --resume ${SID}`;
+  const terminal = terminalLaunch("Terminal", cmd);
+  assert.equal(terminal.file, "osascript");
+  assert.ok(terminal.args.some((a) => a.includes('tell application "Terminal" to do script')));
+  const iterm = terminalLaunch("iTerm", cmd);
+  assert.ok(iterm.args.some((a) => a.includes("write text")), "iTerm gets the command typed into a new window");
+  assert.deepEqual(terminalLaunch("open -na Ghostty --args -e /bin/zsh -lc {command}", "echo it's"), {
+    file: "/bin/sh",
+    args: ["-c", "open -na Ghostty --args -e /bin/zsh -lc 'echo it'\\''s'"],
+  });
+  assert.throws(() => terminalLaunch("Ghostty", cmd), /\{command\}/);
+});
+
 test("a session open on screen is found by its id; Ion's own workers don't count", () => {
   const procs = parsePs(
     [
@@ -105,7 +119,7 @@ test("'my controls' on a running task moves the work to the screen, where it kee
   const { store, attention, sdk, screen, run, dispatch } = setup();
   const t = await dispatch("fix login test");
   const r = await run("give_controls");
-  assert.equal(r.say_like, "Your controls. It's still going in Terminal.");
+  assert.equal(r.say_like, "Your controls. It's still going on your screen.");
   assert.match(String(r.note), /Don't say it stopped/);
   const task = t.task();
   assert.equal(task.status, "with_you");

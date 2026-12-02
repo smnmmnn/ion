@@ -26,8 +26,8 @@ It's a normal Mac window, not a popover. You read it, then switch to something e
 
 - **Open it:** "Show Tasks…" in Ion's menu-bar menu (⌘T while the menu is open). Phase 2 adds a voice command and a global shortcut.
 - **Move around:** ↑/↓ choose a task, ⌘F filters by title, project or detail text.
-- **Open in Terminal:** double-click a row, press Return, press ⌘O, or click the button. This hands the task over the same way saying "my controls" does (`Controls.give`): its own session opens in Terminal, and a running task keeps going there with the user steering. Saying "your controls" hands it back.
-- **Right-click** a row for Open in Terminal, Show Folder and Copy Summary.
+- **Open Session:** double-click a row, press Return, press ⌘O, or click the button. This hands the task over the same way saying "my controls" does (`Controls.give`): its own session opens in Terminal, and a running task keeps going there with the user steering. Saying "your controls" hands it back.
+- **Right-click** a row for Open Session, Show Folder and Copy Summary.
 - **Decisions** are shown but not answered here yet. The window says "Answer by voice or with a nod". See Phase 2.
 - It updates every 2 seconds while it's open, and stops checking when you close it.
 
@@ -38,7 +38,7 @@ Nothing in the window can stop, delete or approve anything, so a click can't do 
 ```
 ion-ear  TaskOverviewWindow (SwiftUI, NavigationSplitView)
    │  GET  /tasks/overview         every 2 s while open
-   │  POST /tasks/<id>/show        Open in Terminal
+   │  POST /tasks/<id>/show        Open Session
    ▼
 ion-core  overview.ts  taskOverview(store.list(), workers.pendingDecisions())
           controls.ts  controls.give(id)          ← also used by the give_controls voice tool
@@ -83,4 +83,4 @@ ion-core  overview.ts  taskOverview(store.list(), workers.pendingDecisions())
 - **The window could be used to approve things** once answering lands (Phase 2). Approvals from the screen must use the same decision ids and the same "answer once" rule as nods, so a click and a nod at the same moment can't both count. `workers.answer()` already handles that.
 - **Private data:** results can include email or message text. The window is local, shows only what `GET /tasks` already returned, and saves nothing.
 - **Off-screen snapshots** (`--tasks-snapshot`) draw the sidebar's selected row and icons badly (a black selection, faint icons), because the frosted sidebar background doesn't draw off screen. The real window still needs checking on screen.
-- **Not yet tested by hand:** clicking Open in Terminal in the real window. It uses the same handover as `give_controls`.
+- **Not yet tested by hand:** clicking Open Session in the real window. It uses the same handover as `give_controls`.
