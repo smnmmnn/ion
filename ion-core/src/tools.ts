@@ -71,7 +71,7 @@ const firstLine = (err: unknown) => (err instanceof Error ? err.message.split("\
 const TOOLS: Tool[] = [
   {
     name: "lookup",
-    description: "Answers a question from the user's email, calendar, meeting notes, documents, files or the web. Read-only; takes 5 to 15 seconds.",
+    description: "Answers a question from the user's connected services, files or the web. Read-only; takes 5 to 15 seconds. It can't open websites in the user's browser (LinkedIn and other sites) or Mac apps: those are tasks.",
     properties: { question: { type: "string", description: "The question, complete and self-contained, with any names or dates the user mentioned." } },
     required: ["question"],
     async run(a) {
@@ -82,7 +82,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "dispatch_task",
-    description: "Starts a background task: Claude Code on the user's Mac, which can edit files and code, run commands, browse in their Chrome, use Mac apps and their connected services. Tasks run in parallel; the result arrives later as an update.",
+    description: "Starts a background task: Claude Code on the user's Mac. It can edit files and code, run commands, use their connected services and Mac apps, and browse websites in their Chrome (LinkedIn and others), following the installed skills. Tasks run in parallel; the result arrives later as an update.",
     properties: {
       title: { type: "string", description: "A few words, e.g. 'fix failing login test'." },
       instructions: { type: "string", description: "Everything the task needs. It can't hear this conversation." },
@@ -337,7 +337,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "give_feedback",
-    description: "Records feedback about Ion: a bug, an improvement, a skill to gain, or praise. Improvements and skills go on the improvement list and can be built on their own branch.",
+    description: "Records feedback about Ion: a bug, an improvement, a skill to gain, or praise, including when the user asks to log or note something about Ion. It goes on the improvement list, where it can be built on its own branch. No task is needed for this.",
     properties: {
       what: { type: "string", description: "The user's own words, close to verbatim, with any example they gave." },
       summary: { type: "string", description: "One short speakable line, e.g. 'shorter task updates'." },
@@ -367,7 +367,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "feedback_status",
-    description: "The improvement list, or one item by id or words from its summary.",
+    description: "The improvement list (changes to Ion itself), or one item by id or words from its summary. 'Build' and 'merge' refer to these improvements.",
     properties: { feedback_id: { type: "string" } },
     async run(a, ctx) {
       await loop(ctx).reconcile().catch(() => []); // a git hiccup shouldn't hide the list

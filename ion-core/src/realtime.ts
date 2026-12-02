@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { config } from "./config.js";
 import { serviceNames } from "./services.js";
 import { settings } from "./settings.js";
+import { installedSkills } from "./skills.js";
 import { listProjects, realtimeTools } from "./tools.js";
 
 /**
@@ -28,10 +29,23 @@ Assume they're away from a computer, walking, sitting outside or pacing in thoug
 const MESSAGE_FORMAT = `Messages that start with [ion-core] are updates from Ion itself, not the user; ids in a [ref: …] tag are for tool calls.`;
 
 /**
- * The voice model's whole prompt. Everything else (time, tasks, decisions, services, models) it
- * gets from its tools when it needs it, so the prompt is the same in every session.
+ * How Ion is built: only facts that decide which tool to try first and that no single tool
+ * description covers (2 Dec: without them Ion asked lookup for LinkedIn, started a task to log
+ * feedback, and looked for "merge" in the wrong place). Facts a tool returns (time, tasks,
+ * decisions) and anything about manner stay out; see CLAUDE.md.
  */
-export const INSTRUCTIONS = `${IDENTITY}\n\n${MESSAGE_FORMAT}`;
+const SYSTEM_MAP = `How you're built: lookup reads the user's connected services, files and the web in seconds. Tasks are Claude Code on the Mac, for anything that changes things, takes several steps, or needs a website or app. Feedback about you becomes an improvement, built on its own branch and merged on the user's yes. Ids are for tool calls; people say names.`;
+
+/** The voice model's whole prompt. The only per-session parts are the names of connected services and installed skills. */
+export function instructions(services = serviceNames(true), skills = [...installedSkills()].sort()): string {
+  const names = [
+    services.length ? `Connected services: ${services.join(", ")}.` : "",
+    skills.length ? `Installed skills: ${skills.join(", ")}.` : "",
+  ].filter(Boolean).join(" ");
+  return [IDENTITY, SYSTEM_MAP + (names ? `\n${names}` : ""), MESSAGE_FORMAT].join("\n\n");
+}
+
+export const INSTRUCTIONS = `${IDENTITY}\n\n${SYSTEM_MAP}\n\n${MESSAGE_FORMAT}`;
 
 export const promptVersion = createHash("sha256")
   .update(INSTRUCTIONS + JSON.stringify(realtimeTools))
@@ -56,7 +70,7 @@ export function sessionUpdate() {
     type: "session.update",
     session: {
       type: "realtime",
-      instructions: INSTRUCTIONS,
+      instructions: instructions(),
       output_modalities: ["audio"],
       audio: {
         input: {

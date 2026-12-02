@@ -77,8 +77,8 @@ export function parseServices(stdout: string): Service[] {
 }
 
 /** Names of the user's services, for speech recognition hints. */
-export function serviceNames(): string[] {
-  return services.map((s) => s.name);
+export function serviceNames(connectedOnly = false): string[] {
+  return services.filter((s) => !connectedOnly || s.connected).map((s) => s.name);
 }
 
 /** For tests: set the known services directly. */
