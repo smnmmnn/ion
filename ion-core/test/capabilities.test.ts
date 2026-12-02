@@ -33,3 +33,22 @@ test("eval flags a lookup for 'what can you do', but not a direct answer or an u
   assert.deepEqual(rules("What can you do?", [{ type: "say", text: "I can read your Gmail and Slack, and check LinkedIn." }]), []);
   assert.ok(!rules("What can you do about the login bug?", lookup).includes("capabilities_looked_up"));
 });
+
+test("after a restart, the last known services are used, and an unknown list never means 'not connected' (2 Dec)", async () => {
+  const { writeFileSync: write } = await import("node:fs");
+  const { describeServices, setServicesForTest } = await import("../src/services.js");
+  setServicesForTest([]);
+  assert.match(describeServices(), /hasn't loaded yet. Don't tell the user a service is missing/);
+  // A fresh module load reads the cached list written by the last refresh.
+  write(join(process.env.ION_HOME!, "services.json"), JSON.stringify([{ name: "Slack", about: "Slack messages", connected: true }]));
+  const fresh = await import(`../src/services.js?reload=${Date.now()}`);
+  assert.match(fresh.describeServices(), /Connected services.*Slack/);
+});
+
+test("Ion believes the user when they say a connector is already connected", () => {
+  assert.match(INSTRUCTIONS, /If the user says it's already connected, believe them/);
+  const rules = (text: string, output: Parameters<typeof checkTurns>[0][number]["output"]) => checkTurns([{ input: { kind: "user", text }, output }]).map((i) => i.rule);
+  // The real exchange from 2 Dec.
+  assert.ok(rules("The connection is active. You just need to trigger a task.", [{ type: "say", text: "I'll check for new messages as soon as the system registers the connection." }]).includes("connected_service_refused"));
+  assert.deepEqual(rules("I already connected it. Please fire a task for Claude to check it.", [{ type: "tool", name: "lookup", args: "{}" }]), []);
+});

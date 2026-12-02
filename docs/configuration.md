@@ -47,6 +47,7 @@ ion-ear reads `~/.ion/ear.json`. See [The ear](ear.md) for every key.
 | `ear.json` | Ear settings |
 | `tasks.json` | The task list |
 | `feedback.json` | The improvement list |
+| `services.json` | The last list of your Claude connectors, so Ion still knows them right after a restart |
 | `sessions/`, `core.log.jsonl`, `ear.log` | Logs. See [Development](development.md#logs) |
 | `eval-cases/`, `evals/` | Eval cases and results. See [Evals](evals.md) |
 | `retro.json`, `retro.jsonl` | Which conversations were checked, and the numbers for each |
