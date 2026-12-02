@@ -42,6 +42,7 @@ export const RULES: Record<string, string> = {
   false_queue: "Says a newly started task is queued or waiting, though tasks run in parallel",
   done_on_dispatch: "Says a task is done (\"Saved a new note\") right after starting it",
   connected_service_refused: "The user says a service is already connected, but Ion repeats that it isn't instead of trying it",
+  unnamed_finish: "Reports a finished or failed task without saying which task it was",
   capabilities_looked_up: "Calls lookup or starts a task to say what Ion can do or which connectors or skills it has, instead of answering from its prompt",
 };
 
@@ -73,6 +74,19 @@ const NO_SKILLS = /\b(don['’]?t|do not) have (any )?skills\b|\b(can['’]?t|ca
 export const WANTS_DETAIL = /\b(explain|tell me (more|about|everything)|more detail|in detail|details?|walk me through|go (through|over)|elaborate|read (it|that|them|me|out)|summar(y|i[sz]e)|full (story|list|version|rundown)|break (it|that) down|why)\b/i;
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
+
+/** A task-finished notice, '"draft reply to Mia" is done.' or '... failed:' (f32: the user couldn't tell which task had finished). */
+const FINISHED_NOTICE = /"([^"]+)" (?:is done|failed)\b/;
+const TITLE_STOPWORDS = new Set(["the", "and", "for", "with", "from", "into", "about", "task", "this", "that", "your", "new"]);
+
+/** Whether a reply names the task: it shares a word with the title (by its first four letters, so "fixing" matches "fix"). */
+export function namesTask(reply: string, title: string): boolean {
+  const stem = (w: string) => w.toLowerCase().slice(0, 4);
+  const key = title.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !TITLE_STOPWORDS.has(w.toLowerCase())).map(stem);
+  if (!key.length) return true;
+  const said = new Set(reply.split(/[^\p{L}\p{N}]+/u).map(stem));
+  return key.some((k) => said.has(k));
+}
 
 export function checkTurns(turns: Turn[]): Issue[] {
   const issues: Issue[] = [];
@@ -122,6 +136,10 @@ export function checkTurns(turns: Turn[]): Issue[] {
     if (turn.input.kind === "user" && COST_QUESTION.test(turn.input.text) && !tools.some((t) => t.type === "tool" && t.name === "spending")) add("cost_unchecked", turn.input.text.slice(0, 80));
     if (turn.input.kind === "user" && LOCAL_GIT.test(turn.input.text) && !tools.length && says.some((s) => s.type === "say" && ASKS_BACK.test(s.text))) {
       add("local_work_confirmed", turn.input.text.slice(0, 80));
+    }
+    if (turn.input.kind === "notice" && says.length) {
+      const title = FINISHED_NOTICE.exec(turn.input.text)?.[1];
+      if (title && !namesTask(says[0].type === "say" ? says[0].text : "", title)) add("unnamed_finish", title);
     }
     if (says.length > 1) add("double_reply", says.map((s) => s.text.slice(0, 40)).join(" | "));
 

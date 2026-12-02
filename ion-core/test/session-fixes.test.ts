@@ -216,9 +216,9 @@ test("ids stay out of speech: ref tags, title lookup, spoken_id eval", async () 
 
   const notice = { kind: "notice" as const, text: `"fix failing login test" is done. [ref: task ${login.id}]` };
   const bad = check([{ input: notice, output: [{ type: "say", text: `Task ${login.id.slice(1)} is done.` }] }]);
-  assert.deepEqual(bad.map((i) => i.rule), ["spoken_id"]);
+  assert.deepEqual(bad.map((i) => i.rule), ["spoken_id", "unnamed_finish"]);
   for (const text of ["On it, t12.", "Decision two needs you.", "f4 is ready."]) {
-    assert.deepEqual(check([{ input: notice, output: [{ type: "say", text }] }]).map((i) => i.rule), ["spoken_id"], text);
+    assert.deepEqual(check([{ input: notice, output: [{ type: "say", text }] }]).map((i) => i.rule).filter((r) => r !== "unnamed_finish"), ["spoken_id"], text);
   }
   assert.deepEqual(check([{ input: notice, output: [{ type: "say", text: phrase("progressDone", { title: "The login fix", detail: "all tests pass" }) }] }]).map((i) => i.rule), []);
 });
@@ -249,4 +249,19 @@ test("a headset reported connected twice greets once; taking it off and on greet
   assert.equal(attention.headsetOn, true);
   assert.equal(attention.headset(false), false);
   assert.equal(attention.headset(true), true);
+});
+
+test("f32: a finished task is named when it's reported", async () => {
+  const { checkTurns: check, namesTask } = await import("../eval/rules.js");
+  const { INSTRUCTIONS } = await import("../src/realtime.js");
+  assert.match(INSTRUCTIONS, /When a task finishes or fails[^\n]*naming it/);
+  const done = { kind: "notice" as const, text: '[ion-core] "draft reply to Mia" is done. Saved in Gmail drafts. [ref: task t4]' };
+  const failed = { kind: "notice" as const, text: '[ion-core] "fix failing login test" failed: tests still red. [ref: task t5]' };
+  const rules = (input: typeof done, text: string) => check([{ input, output: [{ type: "say", text }] }]).map((i) => i.rule);
+  assert.deepEqual(rules(done, "Done. It's saved."), ["unnamed_finish"]);
+  assert.deepEqual(rules(done, "The Mia email draft is done: it's in your drafts."), []);
+  assert.deepEqual(rules(failed, "The login fix failed; the tests are still red."), []);
+  assert.deepEqual(rules(failed, "That didn't work, still red."), ["unnamed_finish"]);
+  assert.equal(namesTask("Done.", "the task"), true);
+  assert.deepEqual(check([{ input: { kind: "user", text: '"x" is done' }, output: [{ type: "say", text: "Okay." }] }]).map((i) => i.rule), []);
 });
