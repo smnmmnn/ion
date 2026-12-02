@@ -41,8 +41,10 @@ ion-core holds the OpenAI key and starts each voice session.
 ## When Ion speaks up
 
 ion-core decides when to interrupt you:
-- **now:** decisions and failures, as soon as nobody is talking.
+- **now:** decisions and failures. With the conversation window closed, right away. While you're talking with Ion, at the next short gap: 1.5 s with nobody talking (`ION_GAP_MS`), so a pause between your sentences or the moment before Ion answers you isn't interrupted.
 - **soon:** finished tasks, after 4 s of quiet (`ION_LULL_MS`).
+
+Updates that arrive while you're talking or explaining something wait in this queue; nothing is spoken over you or over Ion's answer to you.
 - **digest:** held until you ask "what's new?".
 
 If you don't answer a decision, Ion asks again after a minute, up to three times.

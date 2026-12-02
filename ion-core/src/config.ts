@@ -34,6 +34,8 @@ export const config = {
   dictateTimeoutMs: Number(process.env.ION_DICTATE_TIMEOUT_MS ?? 6000),
   /** How long the user must be quiet before a "soon" notice is spoken. */
   lullMs: Number(process.env.ION_LULL_MS ?? 4000),
+  /** During a conversation, how long nobody must talk before a "now" notice (decision, failure) is spoken. */
+  gapMs: Number(process.env.ION_GAP_MS ?? 1500),
   /** Review each finished conversation and propose fixes (src/retro.ts). ION_RETRO=0 turns it off. */
   retro: process.env.ION_RETRO !== "0",
   /** Time zone for current_time and the date in instructions. Empty: the Mac's. */

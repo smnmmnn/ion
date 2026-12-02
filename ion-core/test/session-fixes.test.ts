@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 process.env.ION_LULL_MS = "30";
+process.env.ION_GAP_MS = "50";
 const { Attention } = await import("../src/attention.js");
 const { TaskStore } = await import("../src/store.js");
 const { Workers } = await import("../src/workers.js");
@@ -49,6 +50,33 @@ test("'soon' waits while someone is speaking", async () => {
   await sleep(60);
   (attention as unknown as { tick(): void }).tick();
   assert.deepEqual(sent, []);
+});
+
+test("mid-conversation, a 'now' notice waits for a short gap instead of cutting into a pause (f27)", async () => {
+  const attention = new Attention();
+  const sent: string[] = [];
+  attention.attach((m) => (m.type === "announce" ? (sent.push(m.text), true) : true));
+  attention.headsetOn = true;
+  attention.push("The build failed.", "now");
+  attention.setVoiceState("user_speaking");
+  attention.setVoiceState("listening"); // the user just paused, or Ion is about to answer them
+  const tick = () => (attention as unknown as { tick(): void }).tick();
+  tick();
+  assert.deepEqual(sent, [], "not straight into the pause");
+  await sleep(80);
+  tick();
+  assert.deepEqual(sent, ["The build failed."]);
+});
+
+test("with the window closed, a 'now' notice is spoken right away", () => {
+  const attention = new Attention();
+  const sent: string[] = [];
+  attention.attach((m) => (m.type === "announce" ? (sent.push(m.text), true) : true));
+  attention.headsetOn = true;
+  attention.setVoiceState("idle");
+  attention.push("The build failed.", "now");
+  (attention as unknown as { tick(): void }).tick();
+  assert.deepEqual(sent, ["The build failed."]);
 });
 
 test("balanced autonomy runs unfamiliar local commands but still asks before risky ones", async () => {
