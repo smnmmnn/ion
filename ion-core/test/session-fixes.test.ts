@@ -7,11 +7,14 @@ import { test } from "node:test";
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 process.env.ION_LULL_MS = "30";
 process.env.ION_GAP_MS = "50";
+process.env.ION_SOON_MAX_WAIT_MS = "150";
 const { Attention } = await import("../src/attention.js");
 const { TaskStore } = await import("../src/store.js");
 const { Workers } = await import("../src/workers.js");
 const { settings } = await import("../src/settings.js");
 const { checkTurns } = await import("../eval/rules.js");
+const { ToolHandler } = await import("../src/tools.js");
+const { config } = await import("../src/config.js");
 
 type Permission = { behavior: string };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -77,6 +80,59 @@ test("with the window closed, a 'now' notice is spoken right away", () => {
   attention.push("The build failed.", "now");
   (attention as unknown as { tick(): void }).tick();
   assert.deepEqual(sent, ["The build failed."]);
+});
+
+test("a 'soon' notice that waited too long for a lull takes a short gap mid-conversation", async () => {
+  const lull = config.lullMs;
+  config.lullMs = 10_000; // a lively conversation: a real lull never comes
+  try {
+    const attention = new Attention();
+    const sent: string[] = [];
+    attention.attach((m) => (m.type === "announce" ? (sent.push(m.text), true) : true));
+    attention.headsetOn = true;
+    const tick = () => (attention as unknown as { tick(): void }).tick();
+    attention.push("Task t3 is done. [ref: task t3]", "soon");
+    attention.setVoiceState("user_speaking");
+    attention.setVoiceState("listening");
+    await sleep(70); // a short gap, but the notice is still fresh
+    tick();
+    assert.deepEqual(sent, [], "fresh: still waits for a lull");
+    await sleep(120); // now past ION_SOON_MAX_WAIT_MS
+    tick();
+    assert.deepEqual(sent, ["Task t3 is done. [ref: task t3]"]);
+  } finally {
+    config.lullMs = lull;
+  }
+});
+
+test("updates the user already got another way are dropped, decisions stay", () => {
+  const attention = new Attention();
+  attention.push("\"Research\" is done. Thirty voices. [ref: task t93]", "soon");
+  attention.push("The improvement is built. Merge it? [ref: feedback f29]", "soon");
+  attention.push("Task t93 wants to push. [ref: decision d1, task t93]", "now", "d1");
+  assert.equal(attention.forget("t93").length, 1);
+  assert.equal(attention.forget("f29").length, 1);
+  assert.deepEqual(attention.takeAll().map((n) => n.decisionId), ["d1"]);
+});
+
+test("list_tasks hands over untold results once, get_task drops them", async () => {
+  const store = new TaskStore();
+  const attention = new Attention();
+  const tools = new ToolHandler(store, new Workers(store, attention), attention);
+  const a = store.create({ title: "voice research", instructions: "", cwd: "/tmp" });
+  const b = store.create({ title: "readiness check", instructions: "", cwd: "/tmp" });
+  store.update(a.id, { status: "done", summary: "thirty voices" });
+  store.update(b.id, { status: "done", summary: "nearly ready" });
+  attention.push(`"voice research" is done. [ref: task ${a.id}]`, "soon");
+  attention.push(`"readiness check" is done. [ref: task ${b.id}]`, "soon");
+
+  const first = (await tools.handle("get_task", JSON.stringify({ task_id: b.id }))) as Record<string, unknown>;
+  assert.equal(first.status, "done");
+  const listed = (await tools.handle("list_tasks", "{}")) as { not_yet_told?: string[] };
+  assert.deepEqual(listed.not_yet_told, ["voice research"]);
+  const again = (await tools.handle("list_tasks", "{}")) as { not_yet_told?: string[] };
+  assert.equal(again.not_yet_told, undefined);
+  assert.equal(attention.pendingCount(), 0);
 });
 
 test("balanced autonomy runs unfamiliar local commands but still asks before risky ones", async () => {

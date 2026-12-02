@@ -15,8 +15,16 @@ export interface Notice {
   priority: Priority;
   createdAt: number;
   decisionId?: string;
-  /** Already said once and cut off: not repeated again. */
+  /** Not repeated if talked over: already said once, or a greeting. */
   repeat?: boolean;
+  /** Task and feedback ids from the notice's [ref: …] tag. */
+  about: string[];
+}
+
+/** "… [ref: task t93, decision d4]" → ["t93", "d4"] */
+function refsIn(text: string): string[] {
+  const tag = /\[ref: ([^\]]+)\]/.exec(text);
+  return tag ? tag[1].split(/,\s*/).map((r) => r.trim().split(/\s+/).pop()!) : [];
 }
 
 const RANK: Record<Priority, number> = { now: 0, soon: 1, digest: 2 };
@@ -59,7 +67,7 @@ export class Attention {
   }
 
   push(text: string, priority: Priority, decisionId?: string): Notice {
-    const notice: Notice = { id: `n${++this.counter}`, text, priority, createdAt: Date.now(), decisionId };
+    const notice: Notice = { id: `n${++this.counter}`, text, priority, createdAt: Date.now(), decisionId, about: refsIn(text) };
     this.queue.push(notice);
     this.queue.sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.createdAt - b.createdAt);
     log("notice.queued", { id: notice.id, priority, text });
@@ -87,6 +95,22 @@ export class Attention {
     this.queue = this.queue.filter((n) => !predicate(n));
   }
 
+  /**
+   * The user already has this task's or improvement's news some other way (Ion read them the result,
+   * or the improvement got merged): drop its queued updates so they aren't told twice. On 2 Dec a
+   * "built, shall I merge it?" update was spoken minutes after the merge, and a task result twice
+   * after Ion had already read it out. Decisions stay: they still need an answer.
+   */
+  forget(id: string): string[] {
+    const stale = this.queue.filter((n) => !n.decisionId && n.about.includes(id));
+    if (stale.length) {
+      this.queue = this.queue.filter((n) => !stale.includes(n));
+      log("notice.dropped", { about: id, ids: stale.map((n) => n.id) });
+    }
+    if (this.lastSpoken && !this.lastSpoken.decisionId && this.lastSpoken.about.includes(id)) this.lastSpoken = undefined;
+    return stale.map((n) => n.text);
+  }
+
   has(predicate: (n: Notice) => boolean) {
     return this.queue.some(predicate);
   }
@@ -103,8 +127,8 @@ export class Attention {
     return this.voiceState !== "idle";
   }
 
-  pendingCount() {
-    return this.queue.length;
+  pendingCount(predicate: (n: Notice) => boolean = () => true) {
+    return this.queue.filter(predicate).length;
   }
 
   private tick() {
@@ -119,7 +143,12 @@ export class Attention {
     // Mid-conversation, "now" still waits for a short gap: a pause between your sentences, or the
     // moment before Ion answers you, isn't a gap (f27: updates cut in while the user was explaining).
     const gap = this.voiceState === "idle" || quietFor >= config.gapMs;
-    const next = this.queue.find((n) => (n.priority === "now" && gap) || (n.priority === "soon" && quietFor >= config.lullMs));
+    // A "soon" that has waited long for a lull takes a short gap instead: in a lively conversation four
+    // quiet seconds may never come (2 Dec: three task results waited five minutes, then "why didn't you tell me?").
+    const overdue = (n: Notice) => now - n.createdAt >= config.soonMaxWaitMs;
+    const next = this.queue.find(
+      (n) => (n.priority === "now" && gap) || (n.priority === "soon" && (quietFor >= config.lullMs || (overdue(n) && gap))),
+    );
     if (!next) return;
     if (!this.send({ type: "announce", id: next.id, text: next.text, decisionId: next.decisionId })) return;
     this.queue = this.queue.filter((n) => n !== next);
