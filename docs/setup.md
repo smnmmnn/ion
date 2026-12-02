@@ -61,8 +61,9 @@ The first `./ion` asks for every macOS permission Ion needs, one after another, 
 
 - **The ear:** microphone, speech recognition (for the wake phrase) and motion (for nod and shake). Motion is only asked when AirPods are connected.
 - **Tasks:** whether Ion may control Notes, Calendar, Reminders, Mail, Messages, Music, Finder and System Events. These open the apps and only read; nothing is sent or changed. The grant goes to `node`, the same program that runs tasks.
+- **Reading the screen:** Screen Recording and Accessibility, so a task can read an app's window and, as a last resort, click through it. Nothing is captured or clicked while asking. If macOS opens System Settings instead of asking, switch `node` on there. Screen Recording starts working after the next `./ion` restart.
 
-It prints what was allowed and what was denied, with where to fix it. Run `./ion permissions` any time to go through it again, for example after saying no by mistake. Two things it can't ask for: site access for the Claude extension in Chrome (set in the extension), and Accessibility for `node`, only needed if tasks should click through app windows (add it in System Settings, Privacy & Security, Accessibility).
+It prints what was allowed and what was denied, with where to fix it. Run `./ion permissions` any time to go through it again, for example after saying no by mistake. One thing it can't ask for: site access for the Claude extension in Chrome (set in the extension).
 
 Without this step, macOS asks for motion access the first time Ion waits for a nod, and for each app the first time a task uses it.
 
