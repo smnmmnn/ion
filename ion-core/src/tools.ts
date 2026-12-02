@@ -142,7 +142,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "message_task",
-    description: "Send follow-up instructions to an existing task. Continues the same worker session, even if the task already finished. If the task is mid-step, the message is read when that step ends.",
+    description: "Send follow-up instructions to an existing task. Continues the same worker session, even if the task already finished. If the task is mid-step, the message is read when that step ends. Use it to land a finished task's branch ('merge your branch into main and delete it'): that task already knows its branch, so never start a new task for that.",
     properties: { task_id: TASK_REF, message: { type: "string" } },
     required: ["task_id", "message"],
     run: (a, { workers }) => brief(workers.followUp(str(a.task_id), str(a.message))),

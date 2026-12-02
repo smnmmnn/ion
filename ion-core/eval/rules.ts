@@ -44,6 +44,7 @@ export const RULES: Record<string, string> = {
   connected_service_refused: "The user says a service is already connected, but Ion repeats that it isn't instead of trying it",
   unnamed_finish: "Reports a finished or failed task without saying which task it was",
   noise_answered: "Replies to a throat clear, cough or other sound that isn't words",
+  merge_dispatched: "Starts a new task to merge or land a finished task's branch instead of sending it to that task with message_task",
   capabilities_looked_up: "Calls lookup or starts a task to say what Ion can do or which connectors or skills it has, instead of answering from its prompt",
 };
 
@@ -55,6 +56,9 @@ export const NOISE_ONLY = /^[\s\p{P}]*((\[|\(|\*)[^\])*]{0,30}(\]|\)|\*)|a+h+e+m
 
 /** "What can you do?", "which connectors do you have?", "what skills have you got?" (f29). */
 export const CAPABILITY_QUESTION = /\bwhat (else )?can you do\b(?!\s+(about|with|for|to|on)\b)|\bwhat are you (able|capable)\b|\b(which|what) (connectors?|services|integrations|skills|tools)\b.{0,30}\b(you|do you|have|got)\b|\bwhat (connectors?|skills|services) (do )?you have\b/i;
+
+/** "Merge the login fix", "land those branches", "pull in that work" (f35): the task that made the branch can land it. */
+export const LAND_BRANCH = /\b(merge|land|pull in|bring in|integrate)\b.{0,40}\b(branch(es)?|work|changes|fix(es)?|it|that|them|those|these)\b/i;
 
 /** "It's queued", "it'll start after the other one", "one at a time". New tasks start right away. */
 export const QUEUED_CLAIM = /\b(queued|in (the )?queue|(is |it['’]s )?waiting (for|on|until|its turn)|(start|run)s? (after|once|when) (the |that |this )?(other|current|first|previous|last)|one at a time)\b/i;
@@ -123,6 +127,9 @@ export function checkTurns(turns: Turn[]): Issue[] {
     }
     if (turn.input.kind === "user" && CAPABILITY_QUESTION.test(turn.input.text) && tools.some((t) => t.type === "tool" && (t.name === "lookup" || t.name === "dispatch_task"))) {
       add("capabilities_looked_up", turn.input.text.slice(0, 80));
+    }
+    if (turn.input.kind === "user" && LAND_BRANCH.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task") && !tools.some((t) => t.type === "tool" && t.name === "message_task")) {
+      add("merge_dispatched", turn.input.text.slice(0, 80));
     }
     const called = (...names: string[]) => tools.some((t) => t.type === "tool" && names.includes(t.name));
     const vow = says.find((s) => s.type === "say" && /\b(i['’]ll (do better|improve|work on (that|it|this)|be more \w+|try to be|keep it shorter|make sure to|(make|turn|save) (that|it|this) (into |as )?a skill)|won['’]t happen again|next time i['’]ll)\b/i.test(s.text));
