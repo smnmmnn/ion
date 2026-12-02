@@ -18,7 +18,6 @@ import Testing
     }
 
     @Test func aMuteGestureCountsAsAPress() {
-        // Call mode: the mic is open and the press arrives as the mute gesture, not a media key.
         var f = activated()
         #expect(f.judge(.mute, at: t0.addingTimeInterval(30)) == .press)
         #expect(f.judge(.unmute, at: t0.addingTimeInterval(40)) == .press)

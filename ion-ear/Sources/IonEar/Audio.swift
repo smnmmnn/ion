@@ -15,7 +15,6 @@ nonisolated final class MicCapture: @unchecked Sendable {
     var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
     /// Loudness 0…1 of each captured chunk, for the notch waveform.
     var onLevel: (@Sendable (Float) -> Void)?
-    /// Called on the main thread each time capture starts, including restarts after a device change.
     var onStarted: (@MainActor () -> Void)?
     private(set) var running = false
 

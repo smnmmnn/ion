@@ -155,17 +155,11 @@ final class WakeWordDetector {
     }
 }
 
-/// Decides which raw stem events count as a press. Kept free of MediaPlayer and AVFAudio so it
-/// can be tested without AirPods.
 nonisolated struct StemPressFilter {
-    /// Where a raw event came from. `mute` / `unmute` are the AirPods mute gesture (the mic is in
-    /// call mode); the others are media keys (the AirPods are in their music mode).
     enum Source: String, Sendable { case play, pause, playPause = "play/pause", mute, unmute }
     enum Verdict: Equatable { case press, connecting, duplicate }
 
-    /// macOS sends "play" (or a mute change) a few seconds after a headset connects; that isn't a press.
     var connectGrace: TimeInterval = 6
-    /// One press can arrive through more than one path.
     var duplicateWindow: TimeInterval = 0.5
     private var activatedAt = Date.distantPast
     private var lastPress = Date.distantPast
@@ -183,19 +177,11 @@ nonisolated struct StemPressFilter {
     }
 }
 
-/// AirPods stem presses. They reach the Mac in one of two ways, depending on the AirPods' mode:
-/// - music mode (the mic is off, or recording in high quality): as play/pause media keys;
-/// - call mode (the mic is open in the low-latency headset mode, 16 or 24 kHz): as the mute
-///   gesture, delivered to `AVAudioApplication`'s input-mute handler.
-/// Both are caught. Every raw event is logged with its path, so a press that goes missing
-/// shows which path it should have come through.
 final class StemControls {
     var onPress: (() -> Void)?
     private var targets: [(MPRemoteCommand, Any)] = []
     private var filter = StemPressFilter()
     private var muteHandlerOn = false
-    /// Set while Ion itself unmutes: AVAudioApplication calls the handler again for that, and
-    /// it isn't a press. Read from whatever thread the handler runs on.
     private let unmuting = OSAllocatedUnfairLock(initialState: false)
 
     func activate() {
@@ -219,8 +205,6 @@ final class StemControls {
         registerMuteHandler()
     }
 
-    /// Call when the mic has (re)started. The mute gesture belongs to an open input, so the
-    /// handler is registered again once there is one.
     func inputStarted() {
         guard !targets.isEmpty else { return }
         registerMuteHandler()
@@ -243,7 +227,6 @@ final class StemControls {
         let unmuting = self.unmuting
         do {
             try AVAudioApplication.shared.setInputMuteStateChangeHandler { @Sendable [weak self] muted in
-                // Ion's own unmute below calls back here, on the same thread; that isn't a press.
                 if unmuting.withLock({ $0 }) { return true }
                 DispatchQueue.main.async { self?.muteGesture(muted) }
                 return true
@@ -257,7 +240,6 @@ final class StemControls {
     }
 
     private func muteGesture(_ muted: Bool) {
-        // Ion never mutes: the press is the signal. Undo the mute so the mic keeps sending sound.
         if muted || AVAudioApplication.shared.isInputMuted {
             unmuting.withLock { $0 = true }
             defer { unmuting.withLock { $0 = false } }

@@ -24,7 +24,6 @@ let package = Package(
                 .linkedFramework("Speech"),
             ]
         ),
-        // Logic that runs without AirPods or a microphone. `swift test` in ion-ear.
         .testTarget(
             name: "IonEarTests",
             dependencies: ["IonEar"],

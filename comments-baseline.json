@@ -1,6 +1,6 @@
 {
   "about": "Comments allowed per file. This only goes down: see docs/development.md#comments. Lower it with `npm run comments -- --update`.",
-  "total": 180,
+  "total": 175,
   "files": {
     "ion-core/src/realtime.ts": 11,
     "ion-core/src/server.ts": 15,
@@ -10,7 +10,7 @@
     "ion-ear/scripts/bundle.sh": 4,
     "ion-ear/Sources/IonEar/AppController.swift": 45,
     "ion-ear/Sources/IonEar/Audio.swift": 18,
-    "ion-ear/Sources/IonEar/Inputs.swift": 30,
-    "ion-ear/Sources/IonEar/TaskOverview.swift": 20
+    "ion-ear/Sources/IonEar/Inputs.swift": 26,
+    "ion-ear/Sources/IonEar/TaskOverview.swift": 19
   }
 }

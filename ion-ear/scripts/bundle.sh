@@ -8,7 +8,6 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/IonEar "$APP/Contents/MacOS/IonEar"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-# The icon Finder, the Dock, Cmd-Tab and System Settings show. Redraw it with scripts/make-icon.swift.
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # macOS ties permissions to the signature. An ad-hoc one changes with every build, so permissions
 # (Device Control for pasting, the mic) would reset each time. Sign with ION_SIGN_IDENTITY if set,

@@ -469,7 +469,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func stemPressed() {
-        // StemControls has already logged the press and the path it came through.
         talkKeyPressed(source: "press")
     }
 
