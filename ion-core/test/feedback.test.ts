@@ -105,7 +105,7 @@ test("ask mode proposes; build -> worker commits -> verified -> ready -> merge (
   assert.equal(loop.onTaskFinished({ ...d.task, status: "done", summary: "Done notices are now one sentence." }), true);
   await loop.settled;
   assert.equal(loop.get("f1")!.status, "ready");
-  assert.match(notices.at(-1)!, /"shorter task updates" is built and tested.*ready to merge.*\[ref: feedback f1\]/);
+  assert.match(notices.at(-1)!, /"shorter task updates" is built.*merge it\? \[ref: feedback f1\]/);
   assert.equal(loop.get("the shorter updates one")?.id, "f1");
 
   const merged = await loop.merge("f1");
@@ -165,7 +165,8 @@ test("a build that changed a protected file can't be merged by voice, even if a 
 
   assert.equal(loop.get(item.id)!.status, "ready");
   assert.deepEqual(loop.get(item.id)!.protectedTouched, ["ion-core/src/policy.ts"]);
-  assert.match(notices.at(-1)!, /can only be merged on screen/);
+  assert.match(notices.at(-1)!, /only be reviewed and merged on screen/);
+  assert.doesNotMatch(notices.at(-1)!, /Want me to merge/);
 
   await assert.rejects(loop.merge(item.id), /protected files .*won't merge it by voice/);
   assert.equal(existsSync(join(repo, "ion-core", "src", "policy.ts")), false, "main untouched");

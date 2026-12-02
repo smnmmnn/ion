@@ -31,7 +31,7 @@ The voice model fills in this record with `give_feedback`:
 | `effort` | Ion's guess: 1 small tweak · 2 a few files · 3 a new part |
 | `touches_safety` | Whether it changes what Ion may do without asking. Also set when your words mention permissions, asking, pushing, sending, deleting, money or secrets |
 
-Missing ratings default to the middle. Ion asks at most one follow-up question, and only when it's unclear what should change. Then it tells you what it wrote down.
+Missing ratings default to the middle. Ion asks at most one follow-up question, and only when it's unclear what should change. Then it says what it wrote down and the priority: "Logged: shorter task updates, priority two. Build it now?" (template `feedbackLogged` in `src/phrasing.ts`).
 
 ## What happens to each kind
 

@@ -22,7 +22,7 @@ ion-ear handles everything you hear and say:
 - It listens for "hey Ion" on the device. It keeps the last 2.5 s of audio, so the words right after "hey Ion" aren't lost.
 - It opens a conversation window that closes after 10 s of quiet.
 - It sends your audio to the voice model and plays the replies. You can talk over Ion to interrupt it.
-- It handles stem presses, head nods and shakes, the talk shortcut (⌥Space) and Ion's look in the notch.
+- It handles stem presses, head nods and shakes, the talk shortcut (⌃Space) and Ion's look in the notch.
 
 The voice model hears your audio directly. A separate transcriber writes down what you said, for the logs, for reviews and for checking a spoken yes. It gets a short hint with the names it tends to get wrong (Ion, Claude, Claude Code, your connectors and your project folders; only names, since the transcriber sometimes writes the hint itself down as your words), and so does the voice model: for example, "test" usually means "task" (`transcriptionPrompt` and `vocabulary` in `ion-core/src/realtime.ts`).
 
@@ -33,6 +33,8 @@ More in [The ear](ear.md).
 ion-core holds the OpenAI key and starts each voice session.
 
 **Voice.** Ion speaks through OpenAI Realtime. ion-core gives ion-ear a 10-minute token, and ion-ear talks to OpenAI directly, so audio never passes through ion-core.
+
+**Instructions.** The voice model's instructions open with your own description of who Ion is and how it works with you (`IDENTITY` in `ion-core/src/realtime.ts`, after the [Principles](PRINCIPLES.md)). The working rules follow: how to speak, when to look something up or start a task, decisions, what Ion can do. Then come your connected services, installed skills, recent tasks and what's going on right now.
 
 **Tools.** ion-core runs the tools the voice model calls: quick lookups, tasks, settings and more. See [Voice tools](voice-tools.md).
 
@@ -53,14 +55,24 @@ If you talk over an update before you've said anything back, Ion assumes you did
 
 An update you already got another way is dropped from the queue: a task result Ion read out to you (`get_task`, or `list_tasks`, which hands over results not yet told), or an improvement that has since been merged. Decisions stay until answered.
 
-When Ion starts a task, it says what the task is doing, never that it's done: you hear about the result when it finishes. Work that needs a running task's result (refine the note that task is still saving) goes to that same task, which runs it next, instead of a second task that would race it.
+When Ion starts a task, it says what the task is doing, never that it's done: you hear about the result when it finishes. Work that needs a running task's result (refine the note that task is still saving) goes to that same task, which runs it next, instead of a second task that would race it. The eval rule `done_on_dispatch` flags "Saved…" said the moment a task started.
 
-## What the voice model is told
+## How long Ion talks
 
-As little as possible. Its whole prompt is a short hand-written text on who Ion is and how it works with you (`IDENTITY` in `ion-core/src/realtime.ts`, after the [Principles](PRINCIPLES.md)): own the computer work, protect your thinking space, speak for the ear, stay calm and steady. Then a short map of how Ion is built (lookup reads your connected services; tasks are for anything that changes things, takes several steps or needs a website or app; feedback becomes an improvement that's built and merged on your yes), with the names of your connected services and installed skills. Last, one sentence saying that `[ion-core]` messages are updates from Ion, with ids in a `[ref: …]` tag for tool calls. The map holds only facts the model needs to pick the right tool first: on 2 Dec, without them, it asked lookup for LinkedIn and looked for "merge" in the wrong place.
+Most answers are one short sentence. When you ask Ion to explain something, go into detail, walk you through it, read something out or sum up several things, it says as much as the answer needs instead of stopping at a fixed word count. If it would run past a minute or so, Ion gives the main points and you can ask for the rest.
 
-Nothing else is preloaded. The model fetches what it needs when it needs it: the time with `current_time`, tasks and decisions with `list_tasks` or `whats_new`, and details about your services, Ion's own setup or the models it runs on through `lookup`, which has your connectors and Ion's docs. Decisions waiting for you still reach it on their own, as updates from ion-core.
+Ion answers each thing you say once. When it needs to look something up or start a task, it does that quietly first and then speaks, instead of saying "I'll start a task…" and then confirming it again.
 
-Everything Ion can do is its tools, each described in a sentence (`ion-core/src/tools.ts`). Tool results and updates are plain facts ("started", `"login fix" finished. All tests pass.`); nothing tells the model what to say or how to phrase it. How long to talk, how to name a task, when to ask: that's left to the model.
+## How Ion talks about tasks
 
-Mistakes are caught afterwards, not prevented with more rules: the eval rules (`ion-core/eval/rules.ts`) check recorded conversations for things like ids said out loud (`spoken_id`) or "done" said the moment a task started (`done_on_dispatch`), and Ion's own review files what went wrong. Safety doesn't rely on the prompt: a spoken yes is checked against what you actually said, and risky steps go through the policy in code.
+Ion names tasks, decisions and improvements by what they do ("the login fix"), never by their id ("t12"). The messages ion-core sends the voice model end with a tag like `[ref: task t3]`, which the model uses for tool calls and never reads out. Task tools also accept words from a task's title. The eval rule `spoken_id` flags any id Ion says out loud.
+
+## Phrasing templates
+
+Everything ion-core tells the voice model to say comes from templates in `ion-core/src/phrasing.ts`, and so do the example phrases in its instructions. You can override any of them in `~/.ion/phrasing.json`, for example:
+
+```json
+{ "taskDone": "Finished {title}. {result}" }
+```
+
+New wording for messages applies straight away. New wording for the examples applies from the next conversation.

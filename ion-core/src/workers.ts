@@ -2,7 +2,7 @@ import { query, type CanUseTool, type PermissionResult } from "@anthropic-ai/cla
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { log } from "./log.js";
-import { tagged } from "./attention.js";
+import { notice } from "./phrasing.js";
 import { classify, WORKER_PERMISSIONS } from "./policy.js";
 import { settings, type Autonomy } from "./settings.js";
 import path from "node:path";
@@ -139,7 +139,7 @@ export class Workers {
       d.announcedAt = undefined;
       const task = this.store.get(d.taskId);
       log("decision.reminder", { id: d.id, reminders: d.reminders });
-      this.attention.push(tagged(`Still unanswered: "${task?.title ?? "a task"}" wants to ${d.question}. It's paused until the user answers.`, d.id, d.taskId), "now", d.id);
+      this.attention.push(notice("decisionReminder", { title: task?.title ?? "a task", question: d.question }, d.id, d.taskId), "now", d.id);
     }
   }
 
@@ -319,8 +319,8 @@ export class Workers {
       const id = `d${++this.decisionCounter}`;
       this.decisions.set(id, { id, taskId: task.id, question, options, createdAt: this.now(), reminders: 0, resolve });
       this.store.update(task.id, { status: "waiting_decision" });
-      const choices = options.length > 2 || options[0] !== "yes" ? ` Options: ${options.join(", ")}.` : "";
-      this.attention.push(tagged(`"${task.title}" asks the user's OK to ${question}.${choices}`, id, task.id), "now", id);
+      const choices = options.length > 2 || options[0] !== "yes" ? ` Options: ${options.join(", ")}.` : " Yes or no?";
+      this.attention.push(notice("decision", { title: task.title, question, choices }, id, task.id), "now", id);
       signal.addEventListener("abort", () => {
         if (this.decisions.delete(id)) {
           this.attention.drop((n) => n.decisionId === id);
@@ -438,8 +438,8 @@ export class Workers {
       return finished;
     }
     if (this.onFinished?.(done)) return finished;
-    if (finalStatus === "done") this.attention.push(tagged(`"${done.title}" finished. ${done.summary ?? ""}`.trim(), done.id), "soon");
-    if (finalStatus === "failed") this.attention.push(tagged(`"${done.title}" failed: ${done.error ?? "unknown error"}`, done.id), "now");
+    if (finalStatus === "done") this.attention.push(notice("taskDone", { title: done.title, result: done.summary }, done.id), "soon");
+    if (finalStatus === "failed") this.attention.push(notice("taskFailed", { title: done.title, error: done.error ?? "unknown error" }, done.id), "now");
     return finished;
   }
 }

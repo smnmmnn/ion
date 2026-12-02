@@ -15,13 +15,13 @@ These are optional. Without them, Ion still runs but does less:
 
 | Without | What you lose |
 |---|---|
-| AirPods | The wake phrase while the window is closed, and nodding yes or shaking no. Use ⌥Space and the Mac's own mic. Other headphones: set `headsetMatch` in `ear.json` ([The ear](ear.md)); nods only work on headphones macOS reports head motion for |
+| AirPods | The wake phrase while the window is closed, and nodding yes or shaking no. Use ⌃Space and the Mac's own mic. Other headphones: set `headsetMatch` in `ear.json` ([The ear](ear.md)); nods only work on headphones macOS reports head motion for |
 | The Claude in Chrome extension | Tasks that browse websites as you. Set `ION_WORKER_CHROME=0` so tasks don't try |
 | Connectors at claude.ai | Lookups and tasks in Gmail, Slack, your calendar and the like. Ion reads the list with `claude mcp list` |
 | Terminal.app | "My controls" opens tasks there. For iTerm or another terminal, set `ION_TERMINAL` |
 | Apple's apps (Notes, Shortcuts, Mail…) | Reading notes, running shortcuts, the `mac-apps` skill |
 | `jq` | The `ion-review` skill |
-| English | Wake phrases and the updates ion-core sends are in English. Set `wakeLocale` and `wakePhrases` in `ear.json` for another language; Ion still answers in the language you speak |
+| English | Wake phrases, the voice's instructions and its spoken updates are in English. Set `wakeLocale` and `wakePhrases` in `ear.json` for another language; Ion still answers in the language you speak |
 
 Your connectors and project folders are passed to speech recognition as hints, so their names are heard right more often.
 
@@ -70,6 +70,6 @@ macOS ties these permissions to the app's signature. Run `ion-ear/scripts/make-s
 
 ## 4. Talk
 
-Put your AirPods in and say "hey Ion, what can you do?" Without AirPods, press ⌥Space.
+Put your AirPods in and say "hey Ion, what can you do?" Without AirPods, press ⌃Space.
 
 Settings are in [Configuration](configuration.md).

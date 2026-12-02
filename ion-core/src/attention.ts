@@ -21,18 +21,6 @@ export interface Notice {
   about: string[];
 }
 
-/** The ids an update is about, as a trailing tag the voice model uses for tool calls: `[ref: task t3, decision d1]`. */
-export function ref(...ids: (string | undefined)[]): string {
-  const named = ids.filter(Boolean).map((id) => `${id!.startsWith("d") ? "decision" : id!.startsWith("f") ? "feedback" : "task"} ${id}`);
-  return named.length ? `[ref: ${named.join(", ")}]` : "";
-}
-
-/** An update's text with its ref tag. */
-export function tagged(text: string, ...ids: (string | undefined)[]): string {
-  const tag = ref(...ids);
-  return tag ? `${text} ${tag}` : text;
-}
-
 /** "… [ref: task t93, decision d4]" → ["t93", "d4"] */
 function refsIn(text: string): string[] {
   const tag = /\[ref: ([^\]]+)\]/.exec(text);
@@ -97,7 +85,7 @@ export class Attention {
     if (!n || n.repeat || n.decisionId || now - n.at > INTERRUPT_WINDOW_MS) return;
     if (lastUserWordsAt !== undefined && lastUserWordsAt >= n.at) return; // they'd already replied to it
     this.lastSpoken = undefined;
-    const again = this.push(`The user talked over this update, so they may not have heard it: ${n.text}`, n.priority === "now" ? "now" : "soon");
+    const again = this.push(`You were cut off while saying this; say it again briefly: ${n.text}`, n.priority === "now" ? "now" : "soon");
     again.repeat = true;
     log("notice.repeated", { id: n.id, as: again.id });
   }

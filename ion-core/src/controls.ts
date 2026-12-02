@@ -7,9 +7,10 @@
  * closing that session on screen, gives the task back to Ion, which reads what the user did and
  * carries on if there's work left.
  */
+import type { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { log } from "./log.js";
-import { tagged, type Attention } from "./attention.js";
+import { notice } from "./phrasing.js";
 import { isClaudeSession, parsePs, type Proc } from "./sessions.js";
 import type { Task, TaskStore } from "./store.js";
 import { sh } from "./util.js";
@@ -196,7 +197,7 @@ export class Controls {
         if (this.store.get(t.id)?.status !== "with_you") continue;
         const back = this.workers.takeControls(t.id);
         log("controls.closed_on_screen", { id: t.id, carryingOn: back.carryingOn });
-        if (back.changed && back.carryingOn) this.attention.push(tagged(`The user closed "${t.title}" on screen, so Ion has it again and carries on.`, t.id), "soon");
+        if (back.changed && back.carryingOn) this.attention.push(notice("controlsBack", { title: t.title }, t.id), "soon");
       }
     } catch (err) {
       log("controls.watch_failed", { error: String(err) });

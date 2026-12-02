@@ -30,7 +30,7 @@ test("an update the user talked over is said again once; not if they had already
   a.interrupted(spokenAt - 5_000); // their last words came before the update
   assert.equal(a.pendingCount(), 1);
   deliver();
-  assert.match(said.at(-1)!, /^The user talked over this update, so they may not have heard it: "list Claude chats" is done/);
+  assert.match(said.at(-1)!, /^You were cut off while saying this; say it again briefly: "list Claude chats" is done/);
   a.interrupted(spokenAt - 5_000);
   assert.equal(a.pendingCount(), 0, "only repeated once");
 

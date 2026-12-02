@@ -40,6 +40,7 @@ ion-ear reads `~/.ion/ear.json`. See [The ear](ear.md) for every key.
 | File | What's in it |
 |---|---|
 | `settings.json` | Autonomy and voice |
+| `phrasing.json` | Your own wording for what Ion says. See [How Ion works](how-it-works.md#phrasing-templates) |
 | `ear.json` | Ear settings |
 | `tasks.json` | The task list |
 | `feedback.json` | The improvement list |

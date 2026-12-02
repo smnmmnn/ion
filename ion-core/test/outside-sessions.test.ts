@@ -7,6 +7,7 @@ import { test } from "node:test";
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 const { isClaudeSession, outsideSessions, parseCwds, parsePs, spokenAge } = await import("../src/sessions.js");
 const { realtimeTools } = await import("../src/tools.js");
+const { INSTRUCTIONS } = await import("../src/realtime.js");
 
 const APP = "/Users/me/Library/Application Support/Claude/claude-code/2.1.331/abc/claude.app/Contents/MacOS/claude";
 const PS = [
@@ -43,4 +44,5 @@ test("ages read well aloud", () => {
 
 test("the voice model knows it can report outside sessions", () => {
   assert.ok(realtimeTools.some((t) => t.name === "list_outside_sessions"));
+  assert.match(INSTRUCTIONS, /list_outside_sessions/);
 });

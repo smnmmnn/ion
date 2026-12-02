@@ -175,7 +175,7 @@ test("a spoken decision nobody answered is repeated after a minute", () => {
   advance(31_000);
   (workers as unknown as { remind(): void }).remind();
   const [reminder] = attention.takeAll();
-  assert.match(reminder.text, /Still unanswered.*\[ref: decision d\d+, task t\d+\]/);
+  assert.match(reminder.text, /Still waiting on you.*\[ref: decision d\d+, task t\d+\]/);
   assert.equal(reminder.decisionId, d.id);
 });
 
@@ -201,7 +201,7 @@ test("eval rules flag the problems seen in the first live session", () => {
 
 test("ids stay out of speech: ref tags, title lookup, spoken_id eval", async () => {
   const { TaskStore } = await import("../src/store.js");
-  const { ref } = await import("../src/attention.js");
+  const { ref, phrase } = await import("../src/phrasing.js");
   const { checkTurns: check } = await import("../eval/rules.js");
   assert.equal(ref("d2", "t3"), "[ref: decision d2, task t3]");
   assert.equal(ref("f4"), "[ref: feedback f4]");
@@ -220,7 +220,26 @@ test("ids stay out of speech: ref tags, title lookup, spoken_id eval", async () 
   for (const text of ["On it, t12.", "Decision two needs you.", "f4 is ready."]) {
     assert.deepEqual(check([{ input: notice, output: [{ type: "say", text }] }]).map((i) => i.rule), ["spoken_id"], text);
   }
-  assert.deepEqual(check([{ input: notice, output: [{ type: "say", text: "The login fix is done; all tests pass." }] }]).map((i) => i.rule), []);
+  assert.deepEqual(check([{ input: notice, output: [{ type: "say", text: phrase("progressDone", { title: "The login fix", detail: "all tests pass" }) }] }]).map((i) => i.rule), []);
+});
+
+test("phrasing templates: defaults, ~/.ion/phrasing.json overrides, clean placeholders", async () => {
+  const { writeFileSync, rmSync } = await import("node:fs");
+  const { join: j } = await import("node:path");
+  const { phrase, notice, template, DEFAULT_PHRASES } = await import("../src/phrasing.js");
+  const { phrasingSection } = await import("../src/realtime.js");
+  assert.equal(notice("taskDone", { title: "fix login test", result: "All tests pass." }, "t3"), '"fix login test" is done. All tests pass. [ref: task t3]');
+  assert.equal(phrase("taskDone", { title: "fix login test" }), '"fix login test" is done.');
+  const file = j(process.env.ION_HOME!, "phrasing.json");
+  writeFileSync(file, JSON.stringify({ taskDone: "Finished {title}. {result}", bogus: "x", dispatched: "" }));
+  try {
+    assert.equal(notice("taskDone", { title: "the README", result: "Looks good." }, "t9"), 'Finished "the README". Looks good. [ref: task t9]');
+    assert.equal(template("dispatched"), DEFAULT_PHRASES.dispatched, "empty override ignored");
+    assert.match(phrasingSection(), /On it, fixing the login test\./);
+    assert.doesNotMatch(phrasingSection(), /\b[tdf]\d+\b|\{\w+\}/);
+  } finally {
+    rmSync(file);
+  }
 });
 
 test("a headset reported connected twice greets once; taking it off and on greets again", () => {

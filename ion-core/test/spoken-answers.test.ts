@@ -24,7 +24,7 @@ test("checkSpoken: nothing heard, unclear, the opposite, or the wanted answer", 
   let now = 1_000_000;
   const clock = () => now;
   forgetHeard();
-  assert.match((await checkSpoken("yes", "merge it", clock))!.error, /hasn't answered/);
+  assert.match((await checkSpoken("yes", "merge it", clock))!.error, /haven't heard/);
   heardUser("Běr.", now);
   assert.match((await checkSpoken("yes", "merge it", clock))!.error, /isn't a clear yes/);
   heardUser("Nono.", now);
@@ -32,7 +32,7 @@ test("checkSpoken: nothing heard, unclear, the opposite, or the wanted answer", 
   heardUser("Yeah, go ahead.", now);
   assert.equal(await checkSpoken("yes", "merge it", clock), undefined);
   now += 120_000; // a yes from two minutes ago doesn't answer a new question
-  assert.match((await checkSpoken("yes", "merge it", clock))!.error, /hasn't answered/);
+  assert.match((await checkSpoken("yes", "merge it", clock))!.error, /haven't heard/);
 });
 
 test("a yes that arrives just after the tool call still counts", async () => {
@@ -83,6 +83,7 @@ test("merging and dropping an improvement need the user's own yes, not just user
   heardUser("Nono."); // 09:53 this morning, taken as a yes to merge
   const merge = await act("merge");
   assert.equal(merge.not_merged, true);
+  assert.match(String(merge.how_to_ask), /Name the improvement/);
   heardUser("Ice cream.");
   assert.equal((await act("discard")).not_dropped, true);
 });

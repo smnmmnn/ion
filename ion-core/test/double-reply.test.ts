@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
+const { INSTRUCTIONS } = await import("../src/realtime.js");
 const { checkTurns } = await import("../eval/rules.js");
+
+test("instructions forbid announcing a tool call before making it, for every tool", () => {
+  assert.match(INSTRUCTIONS, /Speak once per turn/);
+  assert.match(INSTRUCTIONS, /including dispatch_task and give_feedback/);
+  assert.match(INSTRUCTIONS, /"I'll start a task to…"/);
+  assert.match(INSTRUCTIONS, /call dispatch_task with complete instructions \(silently\), then confirm once/);
+});
 
 test("eval flags an announcement before a task plus a confirmation after it", () => {
   const rules = checkTurns([
