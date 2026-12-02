@@ -4,15 +4,6 @@
 
 Why we built it: [The Shape of Work](docs/MANIFESTO.md).
 
-## What it's like
-
-> **You:** Hey Ion, what did Mia want in her last email?\
-> **Ion:** She wants to move Thursday's review to Friday at ten.\
-> **You:** Tell her Friday works, and move it in my calendar.\
-> **Ion:** Replying to Mia and moving the review.\
-> **Ion** *(a minute later)*: The Mia reply says "Friday at ten works, see you then." Send it? *(you nod)*\
-> **Ion** *(at the next pause)*: The Mia reply is sent, and the review is on Friday at ten.
-
 ## Features
 
 - **Talk, don't look.** Say "hey Ion", press an AirPods stem, or press ⌃Space. Ion answers in a sentence or two. Talk over it to cut it off.
