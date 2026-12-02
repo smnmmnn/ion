@@ -132,7 +132,7 @@ Feedback, in the user's words: "${f.what}"
 Summary: ${f.summary}
 Kind: ${f.kind}. Area: ${f.area}. Priority: P${f.priority}.
 ${f.source === "self" ? `\nIon found this itself, reviewing its own recorded conversations; the user hasn't said it but asked for it to be built. Evidence:\n${(f.evidence ?? []).map((e) => `- ${e}`).join("\n")}\nEval cases live in ~/.ion/eval-cases (read them, don't copy them into the repo). When one is named, check your fix with \`npm run eval -- <case> --no-judge\` in ion-core.\n` : ""}
-Where you are: a dedicated git worktree of the Ion repo on branch ${f.branch}, made from main. docs/how-it-works.md explains the architecture (ion-core is TypeScript, ion-ear is Swift); docs/README.md lists the other pages. ion-core/node_modules is linked in already.
+Where you are: a dedicated git worktree of the Ion repo on branch ${f.branch}, made from ${config.baseBranch}. docs/how-it-works.md explains the architecture (ion-core is TypeScript, ion-ear is Swift); docs/README.md lists the other pages. ion-core/node_modules is linked in already.
 
 Scope:
 - Make the smallest change that addresses this feedback. No refactors, upgrades or new dependencies unless there is no other way; say so if you add one.
@@ -361,7 +361,7 @@ export class FeedbackLoop {
       () => true,
       () => false,
     );
-    await git(this.repo, branchExists ? ["worktree", "add", f.worktree, f.branch] : ["worktree", "add", "-b", f.branch, f.worktree, "main"]);
+    await git(this.repo, branchExists ? ["worktree", "add", f.worktree, f.branch] : ["worktree", "add", "-b", f.branch, f.worktree, config.baseBranch]);
     // Link dependencies so the worker can run tests, and keep the link out of commits.
     const nm = join(this.repo, "ion-core", "node_modules");
     if (existsSync(nm) && existsSync(join(f.worktree, "ion-core")) && !existsSync(join(f.worktree, "ion-core", "node_modules"))) {
@@ -399,14 +399,14 @@ export class FeedbackLoop {
       return this.startNext();
     }
     this.setStatus(f, "verifying");
-    const commits = (await git(f.worktree!, ["rev-list", "--count", `main..${f.branch}`])).trim();
+    const commits = (await git(f.worktree!, ["rev-list", "--count", `${config.baseBranch}..${f.branch}`])).trim();
     if (commits === "0") {
       f.outcome = `No changes were committed. Worker said: ${task.summary ?? ""}`;
       this.setStatus(f, "failed", "no commits");
       this.notify(notice("improvementNoChange", { summary: f.summary, result: task.summary }, f.id), "soon");
       return this.startNext();
     }
-    const changed = (await git(f.worktree!, ["diff", "--name-only", `main...${f.branch}`])).split("\n").filter(Boolean);
+    const changed = (await git(f.worktree!, ["diff", "--name-only", `${config.baseBranch}...${f.branch}`])).split("\n").filter(Boolean);
     f.protectedTouched = changed.filter((c) => PROTECTED_PATHS.some((p) => c === p || c.startsWith(p + "/")));
     const check = await this.verify(f.worktree!);
     f.outcome = `${task.summary ?? ""}\n\nChecks: ${check.ok ? "tests and typecheck pass" : "FAILED"}\n${check.output}`.trim();
@@ -432,15 +432,15 @@ export class FeedbackLoop {
     if (next) await this.build(next.id);
   }
 
-  /** Merge a ready branch into main and install any new skills. Local only; never pushes. */
+  /** Merge a ready branch into the main branch (ION_BASE_BRANCH) and install any new skills. Local only; never pushes. */
   async merge(id: string): Promise<{ merged: string; files: string[]; skillsInstalled: string[]; note: string }> {
     const f = this.must(id);
     if (f.status !== "ready") throw new Error(`${f.id} is ${f.status}, not ready to merge.`);
     const branch = (await git(this.repo, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
-    if (branch !== "main") throw new Error(`The Ion repo is on ${branch}, not main. Merge on screen instead.`);
+    if (branch !== config.baseBranch) throw new Error(`The Ion repo is on ${branch}, not ${config.baseBranch}. Merge on screen instead.`);
     const dirty = (await git(this.repo, ["status", "--porcelain", "--untracked-files=no"])).trim();
     if (dirty) throw new Error("The Ion repo has uncommitted changes, so I won't merge into it. Commit or stash them first.");
-    const files = (await git(this.repo, ["diff", "--name-only", `main...${f.branch}`])).split("\n").filter(Boolean);
+    const files = (await git(this.repo, ["diff", "--name-only", `${config.baseBranch}...${f.branch}`])).split("\n").filter(Boolean);
     // Checked again here, from the branch as it is now: changes to the files that decide what Ion
     // may do never go in by voice, however they were made.
     const protectedFiles = files.filter((c) => PROTECTED_PATHS.some((p) => c === p || c.startsWith(p + "/")));
@@ -526,15 +526,15 @@ export class FeedbackLoop {
       if (!["proposed", "queued", "ready", "failed", "parked"].includes(f.status)) continue;
       let how: string | undefined;
       if (f.status === "ready" && f.branch) {
-        const merged = await git(this.repo, ["merge-base", "--is-ancestor", f.branch, "main"]).then(
+        const merged = await git(this.repo, ["merge-base", "--is-ancestor", f.branch, config.baseBranch]).then(
           () => true,
           () => false,
         );
-        if (merged) how = `merged into main outside the loop (${f.branch})`;
+        if (merged) how = `merged into ${config.baseBranch} outside the loop (${f.branch})`;
       }
       if (!how) {
-        const commit = (await git(this.repo, ["log", "main", "-E", `--grep=^(Merge )?${f.id}:`, "--format=%h", "-1"]).catch(() => "")).trim();
-        if (commit) how = `fixed on main outside the loop (commit ${commit})`;
+        const commit = (await git(this.repo, ["log", config.baseBranch, "-E", `--grep=^(Merge )?${f.id}:`, "--format=%h", "-1"]).catch(() => "")).trim();
+        if (commit) how = `fixed on ${config.baseBranch} outside the loop (commit ${commit})`;
       }
       if (!how) continue;
       await this.removeWorktree(f, false);

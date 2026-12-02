@@ -40,10 +40,10 @@ OpenAI costs (the voice and dictation) are only included if you set `OPENAI_ADMI
 
 A task is either with Ion (in the background, by voice) or with you (on screen), never both. That way only one process ever writes to its Claude Code session.
 
-- **"My controls"** (or "show me the login fix", "let me take that one"): Ion stops its own worker and opens the task's real session in Terminal. If the work wasn't finished, it keeps going there straight away, so you watch it and steer it (Esc to interrupt, or type). Ion answers "Your controls. It's still going in Terminal." A finished task just opens, ready for you to type, and Ion answers "Your controls." The step the worker was in the middle of starts over on screen. If the worker was waiting on a question for you, you decide it on screen instead. Ion says nothing more about the task while you have it.
+- **"My controls"** (or "show me the login fix", "let me take that one"): Ion stops its own worker and opens the task's real session in a terminal window (Terminal, or what `ION_TERMINAL` says). If the work wasn't finished, it keeps going there straight away, so you watch it and steer it (Esc to interrupt, or type). Ion answers "Your controls. It's still going on your screen." A finished task just opens, ready for you to type, and Ion answers "Your controls." The step the worker was in the middle of starts over on screen. If the worker was waiting on a question for you, you decide it on screen instead. Ion says nothing more about the task while you have it.
 - **"Your controls"** (or "take it from here"): Ion closes the session on your screen if it's still open, answers "My controls.", reads what you did there, and carries on if there's work left. Add what you want next: "your controls, and add a test for logout".
 - **Closing the session on screen** gives the task back too. If Ion was mid-work when you took it, it says "My controls on the login fix…" and carries on. A finished task just goes back to the list.
-- If the session never shows up on screen within a minute (Terminal didn't open), Ion takes the task back.
+- If the session never shows up on screen within a minute (the terminal didn't open), Ion takes the task back.
 
 Ion finds your screen session by looking for `claude --resume <session id>` in the process list. If you open the session some other way (the `claude --resume` picker, or the Claude app), Ion can't see it and takes the task back after a minute, so use "my controls" to open it. Every task's session also shows up in `claude --resume`, titled `[ion t3] …`.
 

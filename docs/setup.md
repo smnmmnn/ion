@@ -1,6 +1,29 @@
 # Setup
 
-You need a Mac with macOS 26 or later, AirPods (or the Mac's own mic and speakers), an OpenAI API key, and Claude Code signed in.
+## What you need
+
+Ion doesn't start without these:
+
+- A Mac with macOS 26 or later. Ion is Mac-only: the ear is a Swift menu-bar app.
+- Xcode or the Swift 6.2 toolchain, to build the ear.
+- Node 22 or later.
+- Claude Code, installed, signed in and on your PATH. Your plan needs the models Ion uses (lookups default to `claude-haiku-5-5`; see [Configuration](configuration.md)).
+- An OpenAI API key, for the voice, transcription and dictation.
+- This repo as a git clone. The improvement loop builds on `main`; if your main branch has another name, set `ION_BASE_BRANCH`.
+
+These are optional. Without them, Ion still runs but does less:
+
+| Without | What you lose |
+|---|---|
+| AirPods | The wake phrase while the window is closed, and nodding yes or shaking no. Use ⌥Space and the Mac's own mic. Other headphones: set `headsetMatch` in `ear.json` ([The ear](ear.md)); nods only work on headphones macOS reports head motion for |
+| The Claude in Chrome extension | Tasks that browse websites as you. Set `ION_WORKER_CHROME=0` so tasks don't try |
+| Connectors at claude.ai | Lookups and tasks in Gmail, Slack, your calendar and the like. Ion reads the list with `claude mcp list` |
+| Terminal.app | "My controls" opens tasks there. For iTerm or another terminal, set `ION_TERMINAL` |
+| Apple's apps (Notes, Shortcuts, Mail…) | Reading notes, running shortcuts, the `mac-apps` skill |
+| `jq` | The `ion-review` skill |
+| English | Wake phrases, the voice's instructions and its spoken updates are in English. Set `wakeLocale` and `wakePhrases` in `ear.json` for another language; Ion still answers in the language you speak |
+
+If Ion keeps mishearing a name (a company, a tool, a person), say "remember the name …": the voice model reads Ion's memory. Your connectors and project folders are passed to speech recognition as hints on their own.
 
 ## 1. Check Claude Code
 

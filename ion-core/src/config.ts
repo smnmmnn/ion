@@ -23,6 +23,13 @@ export const config = {
   workerModel: process.env.ION_WORKER_MODEL || undefined,
   /** Give tasks the user's Chrome (Claude in Chrome) for sites without an API. ION_WORKER_CHROME=0 turns it off. */
   workerChrome: process.env.ION_WORKER_CHROME !== "0",
+  /**
+   * Where "my controls" opens a task's session: "Terminal" (default), "iTerm", or a shell command with
+   * {command} where the session's command goes, e.g. "open -na Ghostty --args -e /bin/zsh -lc {command}".
+   */
+  terminal: process.env.ION_TERMINAL || "Terminal",
+  /** The Ion repo's main branch: improvements are built from it and merged into it. */
+  baseBranch: process.env.ION_BASE_BRANCH || "main",
   /** Model for the quick read-only `lookup` path. Picked for speed; any Claude Code model name works. */
   lookupModel: process.env.ION_LOOKUP_MODEL || "claude-haiku-5-5",
   lookupTimeoutMs: Number(process.env.ION_LOOKUP_TIMEOUT_MS ?? 25000),

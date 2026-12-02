@@ -11,6 +11,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_REALTIME_MODEL` | `gpt-realtime-2.1` | Realtime model |
 | `ION_VOICE` | `marin` | Voice |
 | `ION_PROJECTS_ROOT` | `~/Dev` | Where "in the X project" is looked up |
+| `ION_TERMINAL` | `Terminal` | Where "my controls" opens a task: `Terminal`, `iTerm`, or a command with `{command}` in it, like `open -na Ghostty --args -e /bin/zsh -lc {command}` |
 | `ION_DEFAULT_CWD` | `~` | Working folder for tasks without a project |
 | `ION_WORKER_MODEL` | your Claude Code default | Model for workers |
 | `ION_WORKER_CHROME` | on | `0` stops tasks from using your Chrome |
@@ -25,6 +26,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_LOG_REDACT` | on | `0` stops masking email addresses and the home folder in logs. See [Open-sourcing Ion](open-source.md#personal-data-in-logs) |
 | `ION_TIMEZONE` | the Mac's | Time zone for `current_time` |
 | `ION_IMPROVE_BUDGET_USD` | `3` | Spending limit per improvement build |
+| `ION_BASE_BRANCH` | `main` | The repo's main branch: improvements are built from it and merged into it |
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in. ion-core writes it to `~/.ion/repo` at startup so installed skills can find the repo |
 | `ION_RETRO` | on | `0` stops the numbers and the voice-error alarm after each conversation. See [Self-review](self-review.md) |
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
