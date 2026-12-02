@@ -26,7 +26,6 @@ ion-core sends the audio to OpenAI speech-to-text (`ION_TRANSCRIBE_MODEL`). Then
 - removes filler words, stutters, and the word "dictate" itself
 - applies your corrections ("no wait…", "scratch that")
 - fixes punctuation, and turns "new line" and "new paragraph" into line breaks
-- spells names the way `~/.ion/memory.md` does
 
 It never answers or rewrites what you said. If its answer is much longer, drops half the text, or takes longer than `ION_DICTATE_TIMEOUT_MS`, simple rules clean the text instead. `ION_DICTATE_MODEL=off` always uses the rules.
 

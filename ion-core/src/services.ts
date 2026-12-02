@@ -94,7 +94,7 @@ export function startServiceRefresh() {
 /** One sentence the voice model and lookups can use. */
 export function describeServices(): string {
   if (!services.length)
-    return "The list of connected services hasn't loaded yet. Don't tell the user a service is missing or not connected: try it with lookup or a task, and if it isn't connected the result will say so.";
+    return "The list of connected services hasn't loaded yet.";
   const fmt = (s: Service) => (s.about ? `${s.name} (${s.about})` : s.name);
   const on = services.filter((s) => s.connected).map(fmt);
   const off = services.filter((s) => !s.connected).map((s) => s.name);

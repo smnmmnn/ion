@@ -5,17 +5,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
-const { INSTRUCTIONS } = await import("../src/realtime.js");
 const { checkTurns } = await import("../eval/rules.js");
 
 const reply = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(" ") + ".";
 const rules = (userText: string, n: number) =>
   checkTurns([{ input: { kind: "user", text: userText }, output: [{ type: "say", text: reply(n) }] }]).map((i) => i.rule);
-
-test("answer length follows what the answer needs, with no hard word cap", () => {
-  assert.doesNotMatch(INSTRUCTIONS, /Never more than 40 words/);
-  assert.match(INSTRUCTIONS, /Fit the length to what the answer needs/);
-});
 
 test("eval allows longer replies only when the user asked for detail", () => {
   assert.deepEqual(rules("Is the build done", 60), ["too_long"]);

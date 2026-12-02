@@ -27,8 +27,6 @@ export function standIn(name: string, args: Record<string, unknown>): unknown {
       return { date: "Monday, 30 November 2026", time: "10:05", timezone: "Europe/Copenhagen" };
     case "end_conversation":
       return { ok: true };
-    case "remember":
-      return { remembered: args.fact };
     default:
       return { note: "no recorded result" };
   }

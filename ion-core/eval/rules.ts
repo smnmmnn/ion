@@ -31,7 +31,6 @@ export const RULES: Record<string, string> = {
   double_reply: "Two separate spoken replies to one input",
   mentions_internals: "Talks about workers or how it works when not asked",
   question_dispatched: "Starts a background task for a plain question instead of a lookup",
-  false_memory_promise: "Promises to remember something without calling remember",
   time_unknown: "Says it can't tell the time or date",
   false_feedback_promise: "Promises to improve or do better without calling give_feedback",
   local_work_confirmed: "Asks the user to confirm a stash or commit instead of just doing it",
@@ -104,11 +103,9 @@ export function checkTurns(turns: Turn[]): Issue[] {
     if (turn.input.kind === "user" && CAPABILITY_QUESTION.test(turn.input.text) && tools.some((t) => t.type === "tool" && (t.name === "lookup" || t.name === "dispatch_task"))) {
       add("capabilities_looked_up", turn.input.text.slice(0, 80));
     }
-    const promise = says.find((s) => s.type === "say" && /\b(i['’]ll (remember|keep (that|it) in mind|use that (name|spelling))|going forward|noted for (next|later))\b/i.test(s.text));
     const called = (...names: string[]) => tools.some((t) => t.type === "tool" && names.includes(t.name));
-    if (promise && promise.type === "say" && !called("remember", "give_feedback")) add("false_memory_promise", promise.text.slice(0, 80));
     const vow = says.find((s) => s.type === "say" && /\b(i['’]ll (do better|improve|work on (that|it|this)|be more \w+|try to be|keep it shorter|make sure to|(make|turn|save) (that|it|this) (into |as )?a skill)|won['’]t happen again|next time i['’]ll)\b/i.test(s.text));
-    if (vow && vow.type === "say" && !called("give_feedback", "remember")) add("false_feedback_promise", vow.text.slice(0, 80));
+    if (vow && vow.type === "say" && !called("give_feedback")) add("false_feedback_promise", vow.text.slice(0, 80));
     const noApps = says.find((s) => s.type === "say" && NO_APPS.test(s.text));
     if (noApps && noApps.type === "say") add("apps_refused", noApps.text.slice(0, 80));
     const noSkills = says.find((s) => s.type === "say" && NO_SKILLS.test(s.text));

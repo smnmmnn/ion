@@ -48,6 +48,6 @@ curl -s -X POST "http://127.0.0.1:${ION_PORT:-7811}/feedback" \
   -d @<scratch>/findings.json
 ```
 
-`findings.json` is `{"items":[{"summary":"…","what":"…","kind":"bug|improvement|skill","area":"voice|tasks|lookup|memory|decisions|ear|skills|other","impact":1-3,"frequency":1-3,"urgency":1-3,"effort":1-3,"evidence":"review <date>, conversation <id>, <local time>: \"<quote>\""}]}`. `summary` is one short speakable line; `what` says what happened, the cause with `file:line`, and the fix. Items are marked as Ion's own findings. Never build or merge them: the user says "build it" to Ion.
+`findings.json` is `{"items":[{"summary":"…","what":"…","kind":"bug|improvement|skill","area":"voice|tasks|lookup|decisions|ear|skills|other","impact":1-3,"frequency":1-3,"urgency":1-3,"effort":1-3,"evidence":"review <date>, conversation <id>, <local time>: \"<quote>\""}]}`. `summary` is one short speakable line; `what` says what happened, the cause with `file:line`, and the fix. Items are marked as Ion's own findings. Never build or merge them: the user says "build it" to Ion.
 
 Then mark the review done: `touch ~/.ion/last-review`.

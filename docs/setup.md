@@ -21,9 +21,9 @@ These are optional. Without them, Ion still runs but does less:
 | Terminal.app | "My controls" opens tasks there. For iTerm or another terminal, set `ION_TERMINAL` |
 | Apple's apps (Notes, Shortcuts, Mail…) | Reading notes, running shortcuts, the `mac-apps` skill |
 | `jq` | The `ion-review` skill |
-| English | Wake phrases, the voice's instructions and its spoken updates are in English. Set `wakeLocale` and `wakePhrases` in `ear.json` for another language; Ion still answers in the language you speak |
+| English | Wake phrases and the updates ion-core sends are in English. Set `wakeLocale` and `wakePhrases` in `ear.json` for another language; Ion still answers in the language you speak |
 
-If Ion keeps mishearing a name (a company, a tool, a person), say "remember the name …": the voice model reads Ion's memory. Your connectors and project folders are passed to speech recognition as hints on their own.
+Your connectors and project folders are passed to speech recognition as hints, so their names are heard right more often.
 
 ## 1. Check Claude Code
 

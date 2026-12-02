@@ -19,5 +19,4 @@ test("the transcriber is told the names it got wrong on 1 Dec, and the user's pr
   const store = new TaskStore();
   const s = sessionUpdate(store, new Workers(store, new Attention())).session as { audio: { input: { transcription: { prompt?: string } } }; instructions: string };
   assert.match(s.audio.input.transcription.prompt ?? "", /^Hey Ion\./);
-  assert.match(s.instructions, /"Task" often comes out as "test"/);
 });

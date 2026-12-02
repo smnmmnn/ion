@@ -27,7 +27,8 @@ import type { EvalCase, Issue, OutputItem, Turn } from "./types.js";
 const realHome = process.env.ION_HOME ?? join(homedir(), ".ion");
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-eval-"));
 const { config } = await import("../src/config.js");
-const { sessionUpdate, promptVersion, INSTRUCTIONS } = await import("../src/realtime.js");
+const { sessionUpdate, promptVersion } = await import("../src/realtime.js");
+const { realtimeTools } = await import("../src/tools.js");
 const { TaskStore } = await import("../src/store.js");
 const { Attention } = await import("../src/attention.js");
 const { Workers } = await import("../src/workers.js");
@@ -140,7 +141,8 @@ async function replay(evalCase: EvalCase, maxTurns: number): Promise<Turn[]> {
 
 // ---------- Judge ----------
 
-const capabilities = INSTRUCTIONS.slice(INSTRUCTIONS.indexOf("What you can do"), INSTRUCTIONS.indexOf("Ending:")).trim();
+// What Ion can do is exactly its tools.
+const capabilities = realtimeTools.map((t) => `- ${t.name}: ${t.description}`).join("\n");
 
 function transcriptText(turns: Turn[]) {
   return turns

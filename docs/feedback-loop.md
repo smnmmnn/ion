@@ -9,7 +9,6 @@ Code: `ion-core/src/feedback.ts`. Tests: `ion-core/test/feedback.test.ts`. The l
 - "Hey Ion, feedback: your task updates are way too long."
 - "You should be able to book a table at a restaurant."
 - "That was wrong, the lookup missed the Mia email. Happens a lot."
-- "From now on, always answer in German." (a preference: saved to memory, nothing to build)
 - "Build it." · "How's the shorter updates change going?" · "What's on the improvement list?"
 - "Merge it." · "Park the restaurant one." · "Drop the German one." · "The lookup fix is actually urgent."
 - "Just fix small stuff yourself." · "Stop changing yourself."
@@ -24,19 +23,18 @@ The voice model fills in this record with `give_feedback`:
 |---|---|
 | `what` | Your words, close to how you said them, including any example ("like when you read out the whole path") |
 | `summary` | One short line Ion can say: "shorter task updates" |
-| `kind` | `bug`, `improvement`, `skill`, `preference` or `praise`. Decides what happens next |
-| `area` | `voice`, `tasks`, `lookup`, `memory`, `decisions`, `ear`, `skills` or `other` |
+| `kind` | `bug`, `improvement`, `skill` or `praise`. Decides what happens next |
+| `area` | `voice`, `tasks`, `lookup`, `decisions`, `ear`, `skills` or `other` |
 | `impact` | 1 nice to have · 2 noticeably better · 3 blocks you or annoys you daily |
 | `frequency` | 1 rarely · 2 weekly · 3 most conversations |
 | `urgency` | 1 whenever (the default) · 2 this week · 3 today |
 | `effort` | Ion's guess: 1 small tweak · 2 a few files · 3 a new part |
 | `touches_safety` | Whether it changes what Ion may do without asking. Also set when your words mention permissions, asking, pushing, sending, deleting, money or secrets |
 
-Missing ratings default to the middle. Ion asks at most one follow-up question, and only when it's unclear what should change. Then it says what it wrote down and the priority: "Logged: shorter task updates, priority two. Build it now?" (template `feedbackLogged` in `src/phrasing.ts`).
+Missing ratings default to the middle. Ion asks at most one follow-up question, and only when it's unclear what should change. Then it tells you what it wrote down.
 
 ## What happens to each kind
 
-- **preference:** saved to `~/.ion/memory.md` straight away. It applies from the next conversation.
 - **praise:** written down. Useful later as "keep doing this".
 - **bug, improvement, skill:** scored and proposed. Built when you say so.
 
@@ -62,7 +60,7 @@ Impact counts double, because one daily annoyance matters more than several nice
 ```
            give_feedback
                 │
-   preference/praise ──► noted
+   praise ──► noted
                 │
              proposed ──park──► parked        discard ──► declined (branch deleted)
                 │ "build it" (or auto_small)

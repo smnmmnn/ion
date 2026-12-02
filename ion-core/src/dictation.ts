@@ -1,6 +1,5 @@
 import { config } from "./config.js";
 import { log } from "./log.js";
-import { readMemory } from "./memory.js";
 
 /**
  * Dictation, like Wispr Flow: the ear records what the user says after "dictate", sends the
@@ -96,9 +95,6 @@ async function transcribe(audio: Buffer, sampleRate: number): Promise<string> {
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(wav(audio, sampleRate))], { type: "audio/wav" }), "dictation.wav");
   form.append("model", config.transcribeModel);
-  // Names and spellings from Ion's memory help the transcriber get them right.
-  const vocabulary = readMemory().slice(-800);
-  if (vocabulary) form.append("prompt", `Dictation for Ion. Names and terms the speaker uses:\n${vocabulary}`);
   const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST",
     headers: { Authorization: `Bearer ${config.openaiKey}` },
@@ -110,8 +106,7 @@ async function transcribe(audio: Buffer, sampleRate: number): Promise<string> {
 }
 
 async function cleanUp(raw: string, app?: string): Promise<string> {
-  const vocabulary = readMemory().slice(-1500);
-  const system = `${CLEANUP_PROMPT}${app ? `\nThe text goes into ${app}; match its usual style (chat is casual, email is complete sentences).` : ""}${vocabulary ? `\n\nVocabulary (from the user's memory):\n${vocabulary}` : ""}`;
+  const system = `${CLEANUP_PROMPT}${app ? `\nThe text goes into ${app}; match its usual style (chat is casual, email is complete sentences).` : ""}`;
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${config.openaiKey}`, "Content-Type": "application/json" },

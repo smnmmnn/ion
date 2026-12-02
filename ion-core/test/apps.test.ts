@@ -6,14 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
-const { INSTRUCTIONS } = await import("../src/realtime.js");
 const { checkTurns } = await import("../eval/rules.js");
-
-test("Ion knows tasks can use the Mac's installed apps, not only the browser", () => {
-  assert.match(INSTRUCTIONS, /Tasks can also use the apps installed on the Mac/);
-  assert.match(INSTRUCTIONS, /don't say you can only use the browser/);
-  assert.doesNotMatch(INSTRUCTIONS, /click around in desktop apps/);
-});
 
 test("workers get a skill for using Mac apps", () => {
   const skill = fileURLToPath(new URL("../../skills/mac-apps/SKILL.md", import.meta.url));

@@ -71,15 +71,15 @@ export const ANSWER_WINDOW_MS = 60_000;
 export async function checkSpoken(want: SpokenAnswer, what: string, now = Date.now): Promise<{ error: string; heard: string } | undefined> {
   const h = await recentWords(4000, 2000, now);
   if (!h || now() - h.at > ANSWER_WINDOW_MS) {
-    return { error: `I haven't heard the user answer. Ask them plainly: ${what}? Yes or no.`, heard: "" };
+    return { error: `Nothing was done: the user hasn't answered (${what}?).`, heard: "" };
   }
   const said = spokenAnswer(h.text);
   if (said === want) return undefined;
   if (said === undefined) {
-    return { error: `"${h.text}" isn't a clear ${want}. Nothing was done. Ask again in a few words: ${what}? Yes or no.`, heard: h.text };
+    return { error: `Nothing was done: "${h.text}" isn't a clear ${want} (${what}?).`, heard: h.text };
   }
   return {
-    error: `The user's last words, "${h.text}", sound like ${said}, not ${want}. Nothing was done. If they were answering something else, ask them plainly: ${what}? Yes or no.`,
+    error: `Nothing was done: the user's last words, "${h.text}", sound like ${said}, not ${want} (${what}?).`,
     heard: h.text,
   };
 }

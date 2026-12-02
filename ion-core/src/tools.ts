@@ -9,8 +9,6 @@ import { localNow } from "./clock.js";
 import { COST_PERIODS, spending, type CostPeriod } from "./costs.js";
 import { checkSpoken } from "./heard.js";
 import { lookup } from "./lookup.js";
-import { template } from "./phrasing.js";
-import { remember } from "./memory.js";
 import { Controls } from "./controls.js";
 import { findOutsideSessions } from "./sessions.js";
 import { AUTONOMY_LEVELS, settings, VOICES, type Autonomy } from "./settings.js";
@@ -61,9 +59,6 @@ function brief(t: Task) {
   return { id: t.id, title: t.title, status: t.status, project: t.project, activity: t.lastActivity, summary: t.summary, error: t.error };
 }
 
-/** How to ask before a merge: what the improvement is and what it changes, not just "it changes my code". */
-const MERGE_ASK =
-  "Name the improvement and say in one sentence what it changes for the user, from its ready notice or feedback_status, e.g. 'The shorter updates change: finished tasks are told in one sentence. Merge it?'. Then call again with user_confirmed true after their clear yes.";
 
 /** An improvement's speakable name, for questions. */
 const speakable = (l: FeedbackLoop, id: string) => {
@@ -76,23 +71,21 @@ const firstLine = (err: unknown) => (err instanceof Error ? err.message.split("\
 const TOOLS: Tool[] = [
   {
     name: "lookup",
-    description:
-      "Answer a question right now from the user's email, calendar, meeting notes, documents, files or the web. Read-only, takes about 5-15 seconds, and you get the answer back to say in this turn. Use it for any question that needs real data: 'what's my most important email', 'when is my next meeting', 'what did Mia send me'.",
+    description: "Answers a question from the user's email, calendar, meeting notes, documents, files or the web. Read-only; takes 5 to 15 seconds.",
     properties: { question: { type: "string", description: "The question, complete and self-contained, with any names or dates the user mentioned." } },
     required: ["question"],
     async run(a) {
       const r = await lookup(str(a.question));
       if (r.answer) return { answer: r.answer };
-      return { error: `Couldn't get a quick answer (${r.error}). Offer to start a task for it instead.` };
+      return { error: `Couldn't get a quick answer (${r.error}).` };
     },
   },
   {
     name: "dispatch_task",
-    description:
-      "Start a background task for real work: anything that changes something (code, files, sending, booking), takes many steps, or needs research longer than a quick lookup. Returns at once with a task id; it starts right away, in parallel with any other tasks (never queued), and the result is reported later. For a plain question, use lookup instead. If the new work needs the result of a task that's still running (refine the note that task is saving), don't start a second task: send it to that task with message_task, which runs it right after, or put both steps in one task. Never use it to add or build a connector to a service: connectors are Claude connectors the user adds at claude.ai.",
+    description: "Starts a background task: Claude Code on the user's Mac, which can edit files and code, run commands, browse in their Chrome, use Mac apps and their connected services. Tasks run in parallel; the result arrives later as an update.",
     properties: {
-      title: { type: "string", description: "Three to six words, speakable, e.g. 'fix failing login test'." },
-      instructions: { type: "string", description: "Complete, self-contained instructions for the worker, including everything the user said that matters. The worker can't hear this conversation: put any text it needs in here word for word (a draft you just wrote, a name, an address)." },
+      title: { type: "string", description: "A few words, e.g. 'fix failing login test'." },
+      instructions: { type: "string", description: "Everything the task needs. It can't hear this conversation." },
       project: { type: "string", description: "Project folder name if the task is about a codebase. Omit for general tasks." },
     },
     required: ["title", "instructions"],
@@ -110,14 +103,13 @@ const TOOLS: Tool[] = [
         task_id: task.id,
         title: task.title,
         project: project ?? null,
-        say_like: template("dispatched"),
-        note: "It has only started. Say what it's doing now, by what it does, never the id, and never that it's done ('Saved…', 'Created…', 'Sent…'): you'll hear when it finishes.",
+        status: "started",
       };
     },
   },
   {
     name: "list_tasks",
-    description: "List recent tasks with their status. Use before telling the user anything about task progress.",
+    description: "Recent tasks with their status, and decisions waiting for the user.",
     run(_a, { store, workers, attention }) {
       const tasks = store.list().slice(0, 10);
       // Results queued for the user ride along here, so Ion tells them now and doesn't announce them again later.
@@ -125,13 +117,13 @@ const TOOLS: Tool[] = [
       return {
         tasks: tasks.map(brief),
         pending_decisions: workers.pendingDecisions(),
-        ...(untold.length ? { not_yet_told: untold, note: "These finished and the user hasn't heard yet. Tell them each result briefly now." } : {}),
+        ...(untold.length ? { not_yet_told: untold } : {}),
       };
     },
   },
   {
     name: "get_task",
-    description: "Get the status, current activity and result of one task.",
+    description: "One task's status, current activity and result.",
     properties: { task_id: TASK_REF },
     required: ["task_id"],
     run(a, { store, attention }) {
@@ -143,22 +135,21 @@ const TOOLS: Tool[] = [
   },
   {
     name: "message_task",
-    description: "Send follow-up instructions to an existing task. Continues the same worker session, even if the task already finished. If the task is mid-step, the message is read when that step ends.",
+    description: "Sends follow-up instructions to a task, running or finished. A running task reads it when its current step ends.",
     properties: { task_id: TASK_REF, message: { type: "string" } },
     required: ["task_id", "message"],
     run: (a, { workers }) => brief(workers.followUp(str(a.task_id), str(a.message))),
   },
   {
     name: "cancel_task",
-    description: "Stop a running task.",
+    description: "Stops a running task.",
     properties: { task_id: TASK_REF },
     required: ["task_id"],
     run: (a, { workers }) => brief(workers.cancel(str(a.task_id))),
   },
   {
     name: "answer_decision",
-    description:
-      "Answer a pending decision a worker asked for, with the user's own yes or no to that question. Never answer one yourself or from words about something else; if their answer is unclear, ask again. Use the decision id from the notice's [ref: …] tag; never say it aloud.",
+    description: "Answers a decision a task is waiting on, with the user's own yes or no. Ion checks the answer against what the user said.",
     properties: {
       decision_id: { type: "string" },
       choice: { type: "string", description: "'yes', 'no', or one of the offered options." },
@@ -183,7 +174,6 @@ const TOOLS: Tool[] = [
           already_answered: r.decision.id,
           task_id: r.decision.taskId,
           choice: r.choice,
-          note: "This decision was already answered; nothing changed. Do not answer it again.",
         };
       }
       return { answered: r.decision.id, task_id: r.decision.taskId, choice: r.choice };
@@ -191,7 +181,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "whats_new",
-    description: "Get all updates and pending decisions not yet told to the user. Use when the user asks what's new, what's going on, or for a summary.",
+    description: "Updates and decisions not yet told to the user, and what's running.",
     run: (_a, { store, workers, attention }) => ({
       updates: attention.takeAll().map((n) => n.text),
       pending_decisions: workers.pendingDecisions(),
@@ -200,13 +190,12 @@ const TOOLS: Tool[] = [
   },
   {
     name: "list_projects",
-    description: "List project folders the workers can work in.",
+    description: "Project folders tasks can work in.",
     run: () => ({ projects: listProjects() }),
   },
   {
     name: "set_autonomy",
-    description:
-      "Change how much workers do without asking. careful: ask before anything unfamiliar. balanced (default): ask only before risky steps like pushing, sending, deleting or editing outside the project. autonomous: never ask. Use when the user says things like 'stop asking me', 'auto mode', 'I trust it', or 'ask me before everything'.",
+    description: "How much tasks do without asking: careful (asks before anything unfamiliar), balanced (the default; asks before risky steps like pushing, sending or deleting) or autonomous (never asks).",
     properties: {
       level: { type: "string", enum: AUTONOMY_LEVELS },
       task_id: { type: "string", description: "Only for this task. Omit to change it for all tasks." },
@@ -220,7 +209,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "open_on_mac",
-    description: "Open a website or an app on the user's Mac screen, e.g. 'github.com' or 'Calendar'. Only useful if they will look at the screen.",
+    description: "Opens a website or app on the Mac's screen.",
     properties: { target: { type: "string", description: "A URL or domain, or an app name." } },
     required: ["target"],
     async run(a) {
@@ -239,31 +228,22 @@ const TOOLS: Tool[] = [
   },
   {
     name: "give_controls",
-    description:
-      "The user takes a task over on the Mac's screen. Use when they say 'my controls' (as a pilot takes the controls), or want to see, pull up, open or take over a task. Opens its real session in Terminal; if Ion was working on it, the work keeps going there in front of them and they steer it. Ion says nothing more about it until they hand it back. If they don't say which task and only one is running, leave task_id out. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words from the note.",
+    description: "Opens a task's session in Terminal on the user's screen so they take it over ('my controls'). A running task keeps going there.",
     properties: { task_id: { ...TASK_REF, description: `${TASK_REF.description} Leave out when only one task is running.` } },
     async run(a, { store, controls }) {
       let ref = str(a.task_id);
       if (!ref) {
         const active = store.list().filter(isActive);
-        if (active.length !== 1) return { error: "Which task? Ask the user, naming them by what they do.", tasks: (active.length ? active : store.list().slice(0, 5)).map(brief) };
+        if (active.length !== 1) return { error: "More than one task could be meant.", tasks: (active.length ? active : store.list().slice(0, 5)).map(brief) };
         ref = active[0].id;
       }
       try {
         const r = await controls.give(ref);
-        if (r.alreadyOnScreen) return { task: brief(r.task), say_like: template("controlsGiven"), note: "It's already open on their screen." };
+        if (r.alreadyOnScreen) return { task: brief(r.task), already_on_screen: true };
         if (r.keepsGoing) {
-          return {
-            task: brief(r.task),
-            say_like: template("controlsGivenRunning"),
-            note: "The work carries on in a terminal window in front of them; they watch and steer it there. Don't say it stopped. Anything it was waiting to ask is theirs to decide on screen. When they say 'your controls' or close it, Ion takes it back.",
-          };
+          return { task: brief(r.task), on_screen: true, still_running: true };
         }
-        return {
-          task: brief(r.task),
-          say_like: template("controlsGiven"),
-          note: "It's open in a terminal window, where they can carry on typing. When they say 'your controls' or close it, Ion takes it back.",
-        };
+        return { task: brief(r.task), on_screen: true };
       } catch (err) {
         return { error: firstLine(err), tasks: store.list().slice(0, 5).map(brief) };
       }
@@ -271,23 +251,18 @@ const TOOLS: Tool[] = [
   },
   {
     name: "take_controls",
-    description:
-      "The user hands a task back to Ion: 'your controls', 'take it from here', 'you can carry on'. Closes its session on their screen if it's still open, reads what they did there, and carries on if there's work left. Put anything they want done next in message. Leave task_id out when only one task is with them. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words.",
+    description: "Hands a task on the user's screen back to Ion ('your controls'): closes it there and carries on if work is left.",
     properties: {
       task_id: { ...TASK_REF, description: `${TASK_REF.description} Leave out when the user has only one task on screen.` },
       message: { type: "string", description: "What they want Ion to do next with it, if they said." },
     },
     async run(a, { store, controls }) {
       const ref = str(a.task_id) || controls.onlyWithUser()?.id;
-      if (!ref) return { error: "Which task? Ask the user, naming them by what they do.", on_their_screen: store.list().filter((t) => t.status === "with_you").map(brief) };
+      if (!ref) return { error: "More than one task could be meant.", on_their_screen: store.list().filter((t) => t.status === "with_you").map(brief) };
       try {
         const r = await controls.take(ref, a.message ? str(a.message) : undefined);
-        if (!r.changed) return { task: brief(r.task), note: r.carryingOn ? "Ion already had the controls of this one; the message was passed on." : "Ion already had the controls of this one." };
-        return {
-          task: brief(r.task),
-          say_like: template("controlsTaken"),
-          note: [r.closedOnScreen ? "Ion closed it on their screen." : "", r.carryingOn ? "Ion is carrying on with it and will report when done." : "There was nothing left to do on it."].filter(Boolean).join(" "),
-        };
+        if (!r.changed) return { task: brief(r.task), already_with_ion: true, message_passed_on: r.carryingOn };
+        return { task: brief(r.task), closed_on_screen: r.closedOnScreen, carrying_on: r.carryingOn };
       } catch (err) {
         return { error: firstLine(err) };
       }
@@ -295,8 +270,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "list_outside_sessions",
-    description:
-      "List Claude Code sessions running on the Mac that Ion didn't start (in a terminal or the Claude app), with their folder and how long they've run. Use when the user asks what else is running, or about Claude sessions outside Ion's tasks. Ion can see these but not their progress, and can't message or stop them.",
+    description: "Claude Code sessions on the Mac that Ion didn't start, with their folder and running time. Ion can't message or stop them.",
     async run() {
       try {
         const sessions = await findOutsideSessions();
@@ -308,7 +282,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "list_shortcuts",
-    description: "List the user's Apple Shortcuts. Shortcuts can call people, send messages, control the home, and more.",
+    description: "The user's Apple Shortcuts.",
     async run() {
       const { stdout } = await sh("shortcuts", ["list"], { timeout: 15_000 });
       return { shortcuts: stdout.split("\n").filter(Boolean).slice(0, 150) };
@@ -316,7 +290,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "run_shortcut",
-    description: "Run one of the user's Apple Shortcuts by exact name. Shortcuts can call or message people, so say what it will do and get a clear yes first.",
+    description: "Runs one of the user's Apple Shortcuts by name. Shortcuts can call or message people. Needs user_confirmed after the user's yes.",
     properties: {
       name: { type: "string" },
       input: { type: "string", description: "Text passed to the shortcut as input, if it takes any." },
@@ -324,7 +298,7 @@ const TOOLS: Tool[] = [
     },
     required: ["name", "user_confirmed"],
     async run(a) {
-      if (!yes(a.user_confirmed)) return { error: "Tell the user what this shortcut will do and get a clear yes first, then call again with user_confirmed true." };
+      if (!yes(a.user_confirmed)) return { error: "Needs the user's yes first (user_confirmed)." };
       const dir = mkdtempSync(join(tmpdir(), "ion-shortcut-"));
       try {
         const out = join(dir, "output.txt");
@@ -350,7 +324,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "set_voice",
-    description: `Change Ion's speaking voice. Takes effect right after this reply, in a fresh session. Voices: ${VOICES.join(", ")}.`,
+    description: `Changes Ion's voice; a fresh session starts right after this reply. Voices: ${VOICES.join(", ")}.`,
     properties: { voice: { type: "string", enum: VOICES } },
     required: ["voice"],
     run(a, { control }) {
@@ -358,21 +332,12 @@ const TOOLS: Tool[] = [
       if (!(VOICES as readonly string[]).includes(voice)) return { error: `Unknown voice. Available: ${VOICES.join(", ")}.` };
       settings.set({ voice });
       control({ type: "reset_session" });
-      return { voice, note: "Say one short line; the new voice starts right after it." };
+      return { voice };
     },
   },
   {
-    name: "remember",
-    description:
-      "Save a lasting fact about the user to your memory: names and spellings, people they work with, preferences, corrections. Call it whenever the user corrects you or says 'remember'. Never say you'll remember something without calling this.",
-    properties: { fact: { type: "string", description: "One self-contained sentence, e.g. 'Sam Taylor (with an H) is a collaborator on the design project.'" } },
-    required: ["fact"],
-    run: (a) => ({ remembered: remember(str(a.fact)) }),
-  },
-  {
     name: "give_feedback",
-    description:
-      "Record the user's feedback about you: something to improve, a bug, a skill or capability to gain, a lasting preference, or praise. Call it whenever they say what you should do better or differently, 'you should be able to…', 'that was annoying', 'I wish you…'. Improvements and skills are stored, ranked and can be built on a separate branch. Preferences go straight to memory. Rate from what they said; ask at most one short question, and only if it's unclear what should change.",
+    description: "Records feedback about Ion: a bug, an improvement, a skill to gain, or praise. Improvements and skills go on the improvement list and can be built on their own branch.",
     properties: {
       what: { type: "string", description: "The user's own words, close to verbatim, with any example they gave." },
       summary: { type: "string", description: "One short speakable line, e.g. 'shorter task updates'." },
@@ -402,7 +367,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "feedback_status",
-    description: "The improvement list: open feedback items by priority and their build status, or one item by its id or words from its summary. Use before saying anything about improvements.",
+    description: "The improvement list, or one item by id or words from its summary.",
     properties: { feedback_id: { type: "string" } },
     async run(a, ctx) {
       await loop(ctx).reconcile().catch(() => []); // a git hiccup shouldn't hide the list
@@ -411,8 +376,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "act_on_feedback",
-    description:
-      "Act on a feedback item. build: start building it on its own branch (the user said 'build it', 'do it', 'go'). merge: put a built, tested improvement into Ion. First name it and say in one sentence what it changes for the user (not just 'it changes my code'), then merge only on their own clear yes. If the Ion repo has uncommitted changes, merge sets them aside and puts them back by itself; don't ask about them, just relay its set_aside note. discard: drop it and delete its branch (needs a yes). park: keep it for later. rerate: change impact, frequency, urgency or effort.",
+    description: "Acts on an improvement: build (on its own branch), merge or discard (both need user_confirmed after the user's yes), park, or rerate.",
     properties: {
       feedback_id: { type: "string", description: "The id from a tool result or [ref: …] tag, or words from its summary like 'shorter updates'." },
       action: { type: "string", enum: ["build", "merge", "discard", "park", "rerate"] },
@@ -430,17 +394,17 @@ const TOOLS: Tool[] = [
       switch (a.action) {
         case "build": {
           const f = await l.build(id, a.note ? str(a.note) : undefined);
-          return { ...l.brief(f), note: f.status === "queued" ? "Another improvement is building; this one starts next." : "Building on its own branch. I'll report when it's tested." };
+          return l.brief(f);
         }
         case "merge":
-          if (!yes(a.user_confirmed)) return { error: MERGE_ASK };
+          if (!yes(a.user_confirmed)) return { error: "Needs the user's yes first (user_confirmed)." };
           {
             const refused = await checkSpoken("yes", `merge ${speakable(l, id)}`);
-            if (refused) return { not_merged: true, ...refused, how_to_ask: MERGE_ASK };
+            if (refused) return { not_merged: true, ...refused };
           }
           return await mergeSettingAside(l, id);
         case "discard":
-          if (!yes(a.user_confirmed)) return { error: "Get a clear yes to drop it and delete its branch, then call again with user_confirmed true." };
+          if (!yes(a.user_confirmed)) return { error: "Needs the user's yes first (user_confirmed)." };
           {
             const refused = await checkSpoken("yes", `drop ${speakable(l, id)}`);
             if (refused) return { not_dropped: true, ...refused };
@@ -457,8 +421,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "set_improve_mode",
-    description:
-      "How the improvement loop builds. off: only log feedback. ask (default): propose each item, build when the user says so. auto_small: build small, safe fixes straight away; bigger or permission-related ones still wait. Merging always needs a yes. Use for 'just fix small stuff yourself' or 'stop changing yourself'.",
+    description: "How improvements get built: off (only logged), ask (the default; built when the user says so) or auto_small (small, safe ones build straight away). Merging always needs a yes.",
     properties: { mode: { type: "string", enum: IMPROVE_MODES } },
     required: ["mode"],
     run(a, ctx) {
@@ -469,13 +432,12 @@ const TOOLS: Tool[] = [
   },
   {
     name: "current_time",
-    description: "The user's current local time, date and time zone. Use for 'what time is it', 'what day is it', or anything relative to now.",
+    description: "The user's local time, date and time zone.",
     run: () => localNow(),
   },
   {
     name: "spending",
-    description:
-      "What Ion has cost: Claude Code task spend, plus OpenAI spend when an admin key is set. Use when the user asks what Ion costs, how much they've spent, or about the bill. Say the totals in dollars, rounded; if OpenAI is unavailable, say only Claude tasks are counted.",
+    description: "What Ion has cost: Claude task spend, plus OpenAI spend when an admin key is set.",
     properties: { period: { type: "string", enum: [...COST_PERIODS], description: "today, week (last 7 days), month (last 30 days) or all. Default month." } },
     run: (a, { store }) => {
       const period = (COST_PERIODS as readonly string[]).includes(str(a.period)) ? (str(a.period) as CostPeriod) : "month";
@@ -484,19 +446,18 @@ const TOOLS: Tool[] = [
   },
   {
     name: "dictate",
-    description:
-      "Type what the user says into the text field they have open on the Mac, cleaned up like dictation software (fillers and self-corrections removed). Use when they say 'dictate', 'take a dictation', 'type this' or 'write this into the field'. Words they already said after the request are included, so don't ask them to repeat anything. Call it without saying anything: a sound tells them to go ahead, and it ends when they stop talking.",
+    description: "Types what the user says next into the text field they have open on the Mac, cleaned up. The conversation closes while it runs.",
     run(_a, { control }) {
       control({ type: "dictate" });
-      return { ok: true, note: "Dictation is running on the Mac and this conversation has closed. Say nothing." };
+      return { ok: true, conversation_closed: true };
     },
   },
   {
     name: "end_conversation",
-    description: "Close the conversation when the user says goodbye, thanks that's all, or is clearly done. Say a short goodbye with it. Ion keeps working and will speak up for updates.",
+    description: "Closes the conversation. Ion keeps listening for the wake phrase.",
     run(_a, { control }) {
       control({ type: "end_conversation" });
-      return { ok: true, note: "Say a short goodbye. Ion keeps listening for the wake phrase and will speak up for updates." };
+      return { ok: true };
     },
   },
 ];

@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { config } from "./config.js";
 import { log } from "./log.js";
-import { remember } from "./memory.js";
-import { notice } from "./phrasing.js";
+import { tagged } from "./attention.js";
 import { settings } from "./settings.js";
 import type { Task, TaskExtras } from "./store.js";
 
@@ -21,8 +20,9 @@ import type { Task, TaskExtras } from "./store.js";
  */
 
 export type FeedbackKind = "bug" | "improvement" | "skill" | "preference" | "praise";
-export const FEEDBACK_KINDS: FeedbackKind[] = ["bug", "improvement", "skill", "preference", "praise"];
-export const FEEDBACK_AREAS = ["voice", "tasks", "lookup", "memory", "decisions", "ear", "skills", "other"] as const;
+// "preference" only remains on items from before Ion's memory was removed (2 Dec).
+export const FEEDBACK_KINDS: FeedbackKind[] = ["bug", "improvement", "skill", "praise"];
+export const FEEDBACK_AREAS = ["voice", "tasks", "lookup", "decisions", "ear", "skills", "other"] as const;
 
 export type FeedbackStatus =
   | "noted" // preference or praise: applied or logged straight away, nothing to build
@@ -137,7 +137,7 @@ Where you are: a dedicated git worktree of the Ion repo on branch ${f.branch}, m
 Scope:
 - Make the smallest change that addresses this feedback. No refactors, upgrades or new dependencies unless there is no other way; say so if you add one.
 - If it is too big or unclear, do the smallest useful part and say what's left. Don't guess at wide changes.
-- Voice behaviour (what Ion says, when it calls tools): change INSTRUCTIONS or tool descriptions in ion-core/src/realtime.ts or ion-core/src/tools.ts, and add a check to ion-core/eval/rules.ts when the rule can be checked.
+- Voice behaviour (what Ion says, when it calls tools): don't add rules, examples or wording to the voice prompt, tool descriptions or tool results. Ion leaves behaviour to the voice model and catches mistakes afterwards (see CLAUDE.md). Fix what the model was missing in code instead: a fact a tool should return, a tool that's missing, an update ion-core should send. Add a check to ion-core/eval/rules.ts so the mistake is caught if it comes back.
 - A new skill: if it's a capability for workers, write skills/<kebab-name>/SKILL.md at the repo root with name and description frontmatter (it gets installed into Claude Code when the user merges). If it's a new voice tool, add it to ion-core/src/tools.ts with a test.
 - Swift changes in ion-ear can't be tested here; keep them minimal and say they need a hardware check.
 
@@ -302,28 +302,21 @@ export class FeedbackLoop {
     this.items.set(item.id, item);
     log("feedback.added", { id: item.id, kind, area, score: item.score, priority: item.priority, safety: item.touchesSafety });
 
-    if (kind === "preference") {
-      remember(item.summary);
-      this.setStatus(item, "noted", "saved to memory");
-      return { item, next: "Saved to memory; it applies from the next conversation. Confirm in a few words." };
-    }
     if (kind === "praise") {
       this.setStatus(item, "noted");
-      return { item, next: "Logged. Thank them in two or three words." };
+      return { item, next: "Logged." };
     }
     this.setStatus(item, "proposed");
     // What Ion finds about itself is only ever proposed: the user decides what gets built.
-    if (item.source === "self") return { item, next: "Proposed from Ion's own review; waiting for the user." };
+    if (item.source === "self") return { item, next: "Proposed from Ion's own review; waits for the user." };
     if (this.mode === "auto_small" && autoBuildable(item)) {
       const started = await this.build(item.id);
-      return { item, next: `Small and safe, so building it now (${started.status}). Say so and that you'll report back.` };
+      return { item, next: `Small and safe, so it's building now (${started.status}).` };
     }
-    if (this.mode === "off") return { item, next: "Logged only; building is switched off. Say what you logged and its priority." };
+    if (this.mode === "off") return { item, next: "Logged only; building is switched off." };
     return {
       item,
-      next: item.touchesSafety
-        ? `Say what you logged and its priority, without the id. It touches what Ion is allowed to do, so ask plainly: "Build it now?"`
-        : `Say what you logged and its priority in one sentence, without the id, and ask "Build it now?"`,
+      next: item.touchesSafety ? "Proposed. It touches what Ion may do; it's built when the user says so." : "Proposed; it's built when the user says so.",
     };
   }
 
@@ -381,7 +374,7 @@ export class FeedbackLoop {
     f.costUsd = task.costUsd;
     this.settled = this.afterBuild(f, task).catch((err) => {
       this.setStatus(f, "failed", String(err));
-      this.notify(notice("improvementError", { summary: f.summary, error: String(err).slice(0, 120) }, f.id), "now");
+      this.notify(tagged(`Checking improvement "${f.summary}" failed: ${String(err).slice(0, 120)}`, f.id), "now");
     });
     return true;
   }
@@ -389,13 +382,13 @@ export class FeedbackLoop {
   private async afterBuild(f: Feedback, task: Task) {
     if (task.status === "cancelled") {
       this.setStatus(f, "parked", "build cancelled");
-      this.notify(notice("improvementCancelled", { summary: f.summary }, f.id), "soon");
+      this.notify(tagged(`Improvement "${f.summary}" was cancelled and parked.`, f.id), "soon");
       return this.startNext();
     }
     if (task.status !== "done") {
       f.outcome = task.error ?? "the worker failed";
       this.setStatus(f, "failed", f.outcome);
-      this.notify(notice("improvementFailed", { summary: f.summary, error: f.outcome.slice(0, 160) }, f.id), "now");
+      this.notify(tagged(`Improvement "${f.summary}" failed: ${f.outcome.slice(0, 160)}`, f.id), "now");
       return this.startNext();
     }
     this.setStatus(f, "verifying");
@@ -403,7 +396,7 @@ export class FeedbackLoop {
     if (commits === "0") {
       f.outcome = `No changes were committed. Worker said: ${task.summary ?? ""}`;
       this.setStatus(f, "failed", "no commits");
-      this.notify(notice("improvementNoChange", { summary: f.summary, result: task.summary }, f.id), "soon");
+      this.notify(tagged(`Improvement "${f.summary}" ended without a change. ${task.summary ?? ""}`.trim(), f.id), "soon");
       return this.startNext();
     }
     const changed = (await git(f.worktree!, ["diff", "--name-only", `${config.baseBranch}...${f.branch}`])).split("\n").filter(Boolean);
@@ -412,15 +405,15 @@ export class FeedbackLoop {
     f.outcome = `${task.summary ?? ""}\n\nChecks: ${check.ok ? "tests and typecheck pass" : "FAILED"}\n${check.output}`.trim();
     if (!check.ok) {
       this.setStatus(f, "failed", "checks failed on the branch");
-      this.notify(notice("improvementTestsFail", { summary: f.summary }, f.id), "now");
+      this.notify(tagged(`Improvement "${f.summary}" is built, but its tests fail.`, f.id), "now");
       return this.startNext();
     }
     this.setStatus(f, "ready", `${changed.length} files changed`);
     if (f.protectedTouched.length) {
       // A worker can change protected files with a shell command, which the per-edit check can't see.
-      this.notify(notice("improvementReadyProtected", { summary: f.summary, files: f.protectedTouched.join(", "), result: task.summary }, f.id), "soon");
+      this.notify(tagged(`Improvement "${f.summary}" is built and tested, but it changes protected files (${f.protectedTouched.join(", ")}), so it can only be merged on screen. ${task.summary ?? ""}`.trim(), f.id), "soon");
     } else {
-      this.notify(notice("improvementReady", { summary: f.summary, result: task.summary, warning: "" }, f.id), "soon");
+      this.notify(tagged(`Improvement "${f.summary}" is built and tested on its own branch, ready to merge. ${task.summary ?? ""}`.trim(), f.id), "soon");
     }
     return this.startNext();
   }

@@ -4,7 +4,7 @@ import { checkTurns } from "../eval/rules.js";
 import { config } from "./config.js";
 import type { Feedback, FeedbackInput, FeedbackStatus } from "./feedback.js";
 import { log } from "./log.js";
-import { notice } from "./phrasing.js";
+import { tagged } from "./attention.js";
 import { readEvents, turnsFromEvents, type LogEvent } from "./transcript.js";
 
 /**
@@ -264,7 +264,7 @@ export class Retro {
   private tell(created: Feedback[], when: string) {
     if (!created.length) return;
     const top = [...created].sort((a, b) => b.score - a.score)[0];
-    this.notify(notice("retroFound", { when, count: created.length === 1 ? "one thing" : `${created.length} things`, summary: top.summary }, top.id), "digest");
+    this.notify(tagged(`Ion's review of ${when} filed ${created.length === 1 ? "one thing" : `${created.length} things`} to fix in itself, the main one "${top.summary}".`, top.id), "digest");
   }
 
   private load(): RetroState {

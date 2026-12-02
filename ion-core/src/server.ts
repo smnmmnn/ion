@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { Attention } from "./attention.js";
+import { Attention, tagged } from "./attention.js";
 import { config } from "./config.js";
 import { dictate } from "./dictation.js";
 import { heardUser, lastHeard } from "./heard.js";
@@ -15,7 +15,6 @@ import { mintRealtimeSession, promptVersion } from "./realtime.js";
 import { settings } from "./settings.js";
 import { startServiceRefresh } from "./services.js";
 import { FeedbackLoop, type FeedbackInput } from "./feedback.js";
-import { notice } from "./phrasing.js";
 import { isActive, TaskStore } from "./store.js";
 import { ToolHandler } from "./tools.js";
 import { taskOverview } from "./overview.js";
@@ -84,7 +83,7 @@ async function onEarMessage(msg: EarMessage) {
       if (fresh && process.uptime() > 15) {
         const waiting = attention.pendingCount();
         const greeting = attention.push(
-          `The user just put their AirPods in. Greet them in a few words.${waiting ? ` Mention ${waiting} update${waiting > 1 ? "s" : ""} waiting and offer to go through them.` : ""}`,
+          `The user just put their AirPods in.${waiting ? ` ${waiting} update${waiting > 1 ? "s are" : " is"} waiting.` : ""}`,
           "now",
         );
         greeting.repeat = true; // a greeting talked over is not said again
@@ -122,7 +121,7 @@ async function onEarMessage(msg: EarMessage) {
         const r = workers.answer(undefined, msg.gesture === "nod" ? "yes" : "no", `answered with a head ${msg.gesture}`);
         // A repeated gesture for an already-answered decision is ignored, and so is its confirmation.
         if (!r.alreadyAnswered) {
-          attention.push(notice("gestureAnswered", { gesture: msg.gesture === "nod" ? "nodded: approved" : "shook their head: declined" }, r.decision.id), "now");
+          attention.push(tagged(`The user ${msg.gesture === "nod" ? "nodded: approved" : "shook their head: declined"}. It's already recorded.`, r.decision.id), "now");
         }
       } catch {
         // a gesture with no pending decision means nothing

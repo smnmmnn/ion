@@ -93,7 +93,7 @@ test("retro records every conversation's numbers, files voice errors as Ion's ow
   assert.equal(r.created[0].source, "self");
   assert.equal(r.created[0].status, "proposed");
   assert.equal(notices.length, 1);
-  assert.match(notices[0], /I logged one thing to fix in myself/);
+  assert.match(notices[0], /filed one thing to fix in itself/);
   assert.match(notices[0], /\[ref: feedback f\d\]$/);
   const lines = readFileSync(join(home, "retro.jsonl"), "utf8").trim().split("\n");
   assert.equal(lines.length, 2);
@@ -134,6 +134,6 @@ test("catchUp reviews recent sessions that never got a clean end, skipping the o
   const done = await retro.catchUp(dir, { skip: "open" });
   assert.deepEqual(done.map((r) => r.sessionId), ["old1"]);
   assert.equal(notices.length, 1);
-  assert.match(notices[0], /^Looking back at our last conversation, I logged one thing/);
+  assert.match(notices[0], /^Ion's review of our last conversation filed one thing/);
   assert.deepEqual(await retro.catchUp(dir, { skip: "open" }), []);
 });

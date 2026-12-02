@@ -11,7 +11,6 @@ const { Workers } = await import("../src/workers.js");
 const { CARRY_ON, Controls, screenCommand, screenSessions, terminalLaunch } = await import("../src/controls.js");
 const { parsePs } = await import("../src/sessions.js");
 const { realtimeTools, ToolHandler } = await import("../src/tools.js");
-const { INSTRUCTIONS } = await import("../src/realtime.js");
 
 const SID = "3f2a9c1e-1111-4222-8333-444455556666";
 const settle = async () => {
@@ -119,8 +118,8 @@ test("'my controls' on a running task moves the work to the screen, where it kee
   const { store, attention, sdk, screen, run, dispatch } = setup();
   const t = await dispatch("fix login test");
   const r = await run("give_controls");
-  assert.equal(r.say_like, "Your controls. It's still going on your screen.");
-  assert.match(String(r.note), /Don't say it stopped/);
+  assert.equal(r.on_screen, true);
+  assert.equal(r.still_running, true);
   const task = t.task();
   assert.equal(task.status, "with_you");
   assert.equal(task.unfinished, true);
@@ -148,8 +147,8 @@ test("'your controls' closes the screen session first, then Ion carries on from 
   await run("give_controls");
   screen.open.set(SID, [4242]);
   const r = await run("take_controls", { message: "also add a test for logout" });
-  assert.equal(r.say_like, "My controls.");
-  assert.match(String(r.note), /closed it on their screen/);
+  assert.equal(r.closed_on_screen, true);
+  assert.equal(r.carrying_on, true);
   assert.equal(screen.log.at(-1), "close 4242");
   const resumed = sdk.calls.at(-1)!;
   assert.equal(sdk.calls.length, 2);
@@ -168,10 +167,10 @@ test("handing back a finished task with nothing to do leaves it done", async () 
   assert.equal(t.task().status, "done");
   const given = await run("give_controls", { task_id: "readme" });
   assert.equal(t.task().unfinished, false);
-  assert.equal(given.say_like, "Your controls.");
+  assert.equal(given.on_screen, true);
   assert.equal(screen.log.at(-1), `open ${screenCommand(t.task())}`, "a finished task opens without a carry-on message");
   const r = await run("take_controls");
-  assert.match(String(r.note), /nothing left to do/);
+  assert.equal(r.carrying_on, false);
   assert.equal(t.task().status, "done");
   assert.equal(sdk.calls.length, 1, "no new worker");
 });
@@ -194,7 +193,7 @@ test("closing the session on screen gives it back to Ion, which says so and carr
   await controls.tick();
   assert.equal(t.task().status, "running");
   assert.equal(sdk.calls.length, 2);
-  assert.match(attention.takeAll()[0].text, /^My controls on "fix login test"/);
+  assert.match(attention.takeAll()[0].text, /^The user closed "fix login test" on screen/);
 });
 
 test("a session that never shows up on screen goes back to Ion after a minute", async () => {
@@ -215,14 +214,7 @@ test("asking for the controls of a task already on screen doesn't open a second 
   await run("give_controls");
   screen.open.set(SID, [4242]);
   const r = await run("give_controls", { task_id: "login" });
-  assert.match(String(r.note), /already open/);
+  assert.equal(r.already_on_screen, true);
   assert.equal(screen.log.filter((l) => l.startsWith("open")).length, 1);
 });
 
-test("the voice model knows the handover words", () => {
-  const names = realtimeTools.map((t) => t.name);
-  assert.ok(names.includes("give_controls") && names.includes("take_controls"));
-  assert.ok(!names.includes("show_task"));
-  assert.match(INSTRUCTIONS, /"My controls\." when you do/);
-  assert.match(INSTRUCTIONS, /"Your controls\." when they take it/);
-});

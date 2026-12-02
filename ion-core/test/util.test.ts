@@ -38,6 +38,6 @@ test("tool calls go to their handler; unknown tools and string booleans are hand
   const store = new TaskStore();
   const tools = new ToolHandler(store, new Workers(store, new Attention()), new Attention());
   assert.deepEqual(await tools.handle("nope", "{}"), { error: "Unknown tool nope" });
-  assert.match(String(((await tools.handle("run_shortcut", '{"name":"x","user_confirmed":false}')) as { error: string }).error), /clear yes/);
+  assert.match(String(((await tools.handle("run_shortcut", '{"name":"x","user_confirmed":false}')) as { error: string }).error), /user's yes/);
   assert.ok("time" in ((await tools.handle("current_time", "")) as object));
 });

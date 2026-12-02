@@ -6,10 +6,8 @@ import { test } from "node:test";
 
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 const { parseServices, describeServices, setServicesForTest } = await import("../src/services.js");
-const { INSTRUCTIONS } = await import("../src/realtime.js");
 const { checkTurns } = await import("../eval/rules.js");
 const { classify, isReadOnlyTool } = await import("../src/policy.js");
-const { realtimeTools } = await import("../src/tools.js");
 
 const LIST = `Checking MCP server health…
 
@@ -23,14 +21,6 @@ test("a Slack connector is recognised and described", () => {
   setServicesForTest(found);
   assert.match(describeServices(), /Slack \(Slack messages, channels and DMs\)/);
   assert.match(describeServices(), /not signed in.*Notion/);
-});
-
-test("Ion knows how a missing connector gets added", () => {
-  assert.match(INSTRUCTIONS, /only from the user's Claude connectors/);
-  assert.match(INSTRUCTIONS, /add the Slack connector at claude\.ai under Settings, Connectors/);
-  assert.match(INSTRUCTIONS, /never offer to build your own integration/);
-  const dispatch = realtimeTools.find((t: { name: string }) => t.name === "dispatch_task");
-  assert.match(dispatch?.description ?? "", /Claude connectors the user adds at claude\.ai/);
 });
 
 test("eval flags a task started to add a connector, but not naming connectors when asked", () => {

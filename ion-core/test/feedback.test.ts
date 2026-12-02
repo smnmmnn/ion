@@ -11,7 +11,6 @@ const { FeedbackLoop, score, autoBuildable, touchesProtectedFor } = await (async
   const w = await import("../src/workers.js");
   return { ...fb, touchesProtectedFor: w.touchesProtected };
 })();
-const { readMemory } = await import("../src/memory.js");
 const { checkTurns } = await import("../eval/rules.js");
 type Task = import("../src/store.js").Task;
 type TaskExtras = import("../src/store.js").TaskExtras;
@@ -59,11 +58,11 @@ test("rubric: score and priority bands", () => {
   assert.deepEqual(score({ impact: 1, frequency: 1, urgency: 1, effort: 3 }, "skill"), { score: 1, priority: 3 });
 });
 
-test("preference goes to memory, praise is just logged, nothing is dispatched", async () => {
+test("praise is just logged; a preference is an ordinary proposal now that memory is gone; nothing is dispatched", async () => {
   const { loop, workers } = setup();
   const p = await loop.add({ what: "Call me Alex, not Al.", summary: "Call the user Alex", kind: "preference" });
-  assert.equal(p.item.status, "noted");
-  assert.match(readMemory(), /Call the user Alex/);
+  assert.equal(p.item.kind, "improvement");
+  assert.equal(p.item.status, "proposed");
   const g = await loop.add({ what: "The lookup speed is great", kind: "praise" });
   assert.equal(g.item.status, "noted");
   assert.equal(workers.dispatched.length, 0);
@@ -106,7 +105,7 @@ test("ask mode proposes; build -> worker commits -> verified -> ready -> merge (
   assert.equal(loop.onTaskFinished({ ...d.task, status: "done", summary: "Done notices are now one sentence." }), true);
   await loop.settled;
   assert.equal(loop.get("f1")!.status, "ready");
-  assert.match(notices.at(-1)!, /"shorter task updates" is built.*merge it\? \[ref: feedback f1\]/);
+  assert.match(notices.at(-1)!, /"shorter task updates" is built and tested.*ready to merge.*\[ref: feedback f1\]/);
   assert.equal(loop.get("the shorter updates one")?.id, "f1");
 
   const merged = await loop.merge("f1");
@@ -166,8 +165,7 @@ test("a build that changed a protected file can't be merged by voice, even if a 
 
   assert.equal(loop.get(item.id)!.status, "ready");
   assert.deepEqual(loop.get(item.id)!.protectedTouched, ["ion-core/src/policy.ts"]);
-  assert.match(notices.at(-1)!, /only be reviewed and merged on screen/);
-  assert.doesNotMatch(notices.at(-1)!, /Want me to merge/);
+  assert.match(notices.at(-1)!, /can only be merged on screen/);
 
   await assert.rejects(loop.merge(item.id), /protected files .*won't merge it by voice/);
   assert.equal(existsSync(join(repo, "ion-core", "src", "policy.ts")), false, "main untouched");
