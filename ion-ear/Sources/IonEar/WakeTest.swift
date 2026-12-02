@@ -3,8 +3,7 @@ import Foundation
 
 /// `IonEar --wake-test <folder> [--out file]`
 /// Plays every .wav in the folder through the real wake detector (padded with silence, at 4x speed)
-/// and reports whether it woke Ion, started dictation or did nothing.
-/// Name clips `neg_*` when they should not trigger, `dictate_*` when they should start dictation.
+/// and reports whether it woke Ion or did nothing. Name clips `neg_*` when they should not trigger.
 final class WakeTest {
     private let clips: [URL]
     private let outPath: String?
@@ -35,7 +34,7 @@ final class WakeTest {
             let clip = queue.removeFirst()
             playClip(clip, into: detector) { got in
                 let name = clip.deletingPathExtension().lastPathComponent
-                let want = name.hasPrefix("neg_") ? "none" : name.hasPrefix("dictate") ? "dictate" : "wake"
+                let want = name.hasPrefix("neg_") ? "none" : "wake"
                 outcomes.append((name, got, got == want))
                 self.say("\(got == want ? "ok  " : "MISS") \(name): \(got) (want \(want))")
                 runNext(detector)
@@ -81,7 +80,6 @@ final class WakeTest {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(result) }
         }
         detector.onWake = { result = "wake"; complete() }
-        detector.onDictate = { result = "dictate"; complete() }
         detector.start()
         var index = 0
         Timer.onMain(after: 0.025, repeats: true) { timer in

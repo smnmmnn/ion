@@ -23,7 +23,6 @@ Then say "hey Ion, what can you do?" Full steps are in [Setup](docs/setup.md).
 - [Voice tools](docs/voice-tools.md)
 - [Safety](docs/safety.md)
 - [The ear](docs/ear.md)
-- [Dictation](docs/dictation.md)
 - [Configuration](docs/configuration.md)
 - [The improvement loop](docs/feedback-loop.md)
 - [Self-review](docs/self-review.md)

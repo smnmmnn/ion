@@ -4,8 +4,6 @@ import SwiftUI
 /// What the notch shows. Hidden when idle; grows a chin below the notch while a conversation is open.
 enum NotchState: Equatable {
     case idle, listening, userSpeaking, thinking, ionSpeaking
-    /// Recording a dictation that will be typed into the focused text field.
-    case dictating
 }
 
 final class NotchModel: ObservableObject {
@@ -211,7 +209,7 @@ private extension NotchState {
     var palette: Palette {
         switch self {
         case .idle: return .dim
-        case .listening, .userSpeaking, .dictating: return .you
+        case .listening, .userSpeaking: return .you
         case .thinking, .ionSpeaking: return .ion
         }
     }
@@ -223,12 +221,11 @@ private extension NotchState {
         case .userSpeaking: return "Hearing you"
         case .thinking: return "Working on it"
         case .ionSpeaking: return "Ion is speaking"
-        case .dictating: return "Dictating"
         }
     }
 
     /// "Resting" motion (slow, low swell) vs "realtime" motion driven by the voice level.
-    var followsVoice: Bool { self == .listening || self == .userSpeaking || self == .ionSpeaking || self == .dictating }
+    var followsVoice: Bool { self == .listening || self == .userSpeaking || self == .ionSpeaking }
 }
 
 /// One frame of motion, passed to the ribbon by value. It must be a value that changes every frame:
@@ -322,7 +319,7 @@ private struct Details: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(model.state == .idle ? Color.white : model.state.palette.light)
                 Spacer()
-                Text(model.state == .idle ? "\(model.hotkeyHint) or click to talk" : model.state == .dictating ? "\(model.hotkeyHint) to finish" : "\(model.hotkeyHint) to stop")
+                Text(model.state == .idle ? "\(model.hotkeyHint) or click to talk"  : "\(model.hotkeyHint) to stop")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.45))
             }
@@ -347,7 +344,7 @@ final class NotchDemo {
         let steps: [(NotchState, String)] = [
             (.listening, ""), (.userSpeaking, "You: what's on my calendar this afternoon?"),
             (.thinking, ""), (.ionSpeaking, "Ion: You have two meetings, the first at three."),
-            (.dictating, "Dictating: Hi Mia, thanks for the deck"), (.idle, ""),
+            (.idle, ""),
         ]
         var index = 0
         let start = Date()

@@ -15,9 +15,7 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
   "recordAudio": false,
   "logWakeTranscripts": false,
   "notch": true,
-  "hotkey": "option+space",
-  "dictateWords": "dictate",
-  "dictateSilenceSeconds": 2.5
+  "hotkey": "option+space"
 }
 ```
 
@@ -35,9 +33,9 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
 - `wakePhrasesAtPause`: phrases the recognizer often stops at, like "Hey I" for "Hey Ion". They wake Ion if you pause after them.
 - The recognizer often hears "Hey Ion" as "Hey I am". That wakes Ion too, but only when you start speaking with it (first words, or after a short silence), so "hey, I am…" mid-sentence doesn't.
 - `wakeLocale`: the language of the wake recognizer.
-- Recognition is Apple's SpeechAnalyzer, on device, biased toward "Ion" with hint words and a small custom language model. The model is built once into `~/.ion/wake-model`. The speech model downloads on first use; until it's ready, use the stem or the talk shortcut. The same recognizer shows your words while you dictate.
-- On 24 synthetic clips in three macOS voices, it woke on 11 of 12 wake phrases, started 3 of 3 dictations, and ignored all 9 near misses. On a later set of 10 (one voice), it got all 10 right.
-- `.build/debug/IonEar --wake-test <folder>` plays your own `.wav` clips through the detector. Name clips that shouldn't wake Ion `neg_*`, and dictations `dictate_*`.
+- Recognition is Apple's SpeechAnalyzer, on device, biased toward "Ion" with hint words and a small custom language model. The model is built once into `~/.ion/wake-model`. The speech model downloads on first use; until it's ready, use the stem or the talk shortcut.
+- On 24 synthetic clips in three macOS voices, it woke on 11 of 12 wake phrases and ignored all 9 near misses. On a later set of 10 (one voice), it got all 10 right.
+- `.build/debug/IonEar --wake-test <folder>` plays your own `.wav` clips through the detector. Name clips that shouldn't wake Ion `neg_*`.
 - `logWakeTranscripts` writes the last few words the wake recognizer heard to `~/.ion/ear.log`, to help you tune `wakePhrases`. It's off by default because it logs what people near you say.
 
 ## Stem press and talk shortcut
@@ -73,6 +71,3 @@ Hover over it to see the state, the last thing said, and the shortcut. Click it 
 
 `"recordAudio": true` also saves each conversation's audio, your side and Ion's, as WAV files next to its session log. It's off by default because it records the people around you too.
 
-## Dictation
-
-`dictateWords` and `dictateSilenceSeconds` are explained in [Dictation](dictation.md).

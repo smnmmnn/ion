@@ -42,7 +42,7 @@ interface CostsPage {
  * so it includes anything else using the same OpenAI account.
  */
 export async function openaiCosts(since: Date, fetcher: typeof fetch = fetch, adminKey = config.openaiAdminKey) {
-  if (!adminKey) return { unavailable: "Set OPENAI_ADMIN_KEY in ion-core/.env to include OpenAI voice and dictation costs." };
+  if (!adminKey) return { unavailable: "Set OPENAI_ADMIN_KEY in ion-core/.env to include OpenAI voice costs." };
   let usd = 0;
   let page: string | undefined;
   for (let i = 0; i < 10; i++) {

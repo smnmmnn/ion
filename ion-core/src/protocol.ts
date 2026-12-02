@@ -33,6 +33,4 @@ export type CoreMessage =
   /** Close the conversation window once the current reply has finished playing. */
   | { type: "end_conversation" }
   /** Start a fresh realtime session after the current reply, e.g. to apply a new voice. */
-  | { type: "reset_session" }
-  /** Close the conversation and start dictating into the focused text field (the dictate tool). */
-  | { type: "dictate" };
+  | { type: "reset_session" };

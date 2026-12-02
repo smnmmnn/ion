@@ -11,8 +11,7 @@ nonisolated struct HeardWord: Sendable {
 }
 
 /// On-device speech recognition with Apple's SpeechAnalyzer and DictationTranscriber. Nothing is
-/// sent anywhere. Used for the wake phrase and, while dictating, to show the words in the notch
-/// and tell when the user has stopped (the text that gets pasted comes from ion-core).
+/// sent anywhere. Used for the wake phrase.
 ///
 /// For the wake phrase it is biased toward "Ion" with contextual strings, which fix most
 /// mishearings ("Aion", "Zion", "Dion"), and a small custom language model built from the wake phrases.
@@ -20,13 +19,10 @@ nonisolated struct HeardWord: Sendable {
 /// Threads: `append` is called on the audio thread; everything else on the main thread. What
 /// `append` touches is behind `lock`.
 nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
-    enum Purpose { case wake, dictation }
-
     /// Called on the main thread with the session number `start` returned. Final results are
     /// settled; a volatile result replaces the previous volatile one.
     var onResult: (@MainActor (_ words: [HeardWord], _ isFinal: Bool, _ session: Int) -> Void)?
 
-    private let purpose: Purpose
     private let contextualStrings: [String]
     private var locale: Locale
     private var languageModel: SFSpeechLanguageModel.Configuration?
@@ -42,31 +38,23 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
 
     var ready: Bool { lock.withLock { _ready } }
 
-    init(purpose: Purpose, locale: Locale, contextualStrings: [String] = []) {
-        self.purpose = purpose
+    init(locale: Locale, contextualStrings: [String] = []) {
         self.locale = locale
         self.contextualStrings = contextualStrings
     }
 
     private func makeTranscriber() -> DictationTranscriber {
-        switch purpose {
-        case .wake:
-            var hints: Set<DictationTranscriber.ContentHint> = [.shortForm]
-            if let languageModel { hints.insert(.customizedLanguage(modelConfiguration: languageModel)) }
-            return DictationTranscriber(
-                locale: locale, contentHints: hints, transcriptionOptions: [],
-                reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange])
-        case .dictation:
-            return DictationTranscriber(
-                locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
-                reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [])
-        }
+        var hints: Set<DictationTranscriber.ContentHint> = [.shortForm]
+        if let languageModel { hints.insert(.customizedLanguage(modelConfiguration: languageModel)) }
+        return DictationTranscriber(
+            locale: locale, contentHints: hints, transcriptionOptions: [],
+            reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange])
     }
 
     /// Checks the language, downloads the speech model if needed and, for the wake phrase, builds
     /// the custom language model. Call once, before `start`. Returns whether the engine can run.
     func prepare() async -> Bool {
-        let tag = purpose == .wake ? "wake" : "dictation"
+        let tag = "wake"
         guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: locale) else {
             Log.info("\(tag): SpeechAnalyzer doesn't support \(locale.identifier)")
             return false
@@ -90,7 +78,7 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
                 return false
             }
         }
-        if purpose == .wake { languageModel = await buildLanguageModel() }
+        languageModel = await buildLanguageModel()
         let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [makeTranscriber()])
         return lock.withLock {
             analyzerFormat = format
@@ -148,7 +136,7 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
         }
         self.analyzer = analyzer
         let deliver = onResult
-        let tag = purpose == .wake ? "wake" : "dictation"
+        let tag = "wake"
         resultsTask = Task {
             do {
                 for try await result in transcriber.results {

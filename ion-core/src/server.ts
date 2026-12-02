@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Attention, tagged } from "./attention.js";
 import { config } from "./config.js";
-import { dictate } from "./dictation.js";
 import { heardUser, lastHeard } from "./heard.js";
 import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
 import { Retro } from "./retro.js";
@@ -204,8 +203,11 @@ const server = createServer(async (req, res) => {
     // Used by `npm run dev` to hold a restart until nothing is in flight. "conversation" is the
     // window being open, not the voice session, which stays connected while the AirPods are in.
     const active = store.list().filter(isActive).length;
+    // An improvement whose tests are still running counts too: on 2 Dec a reload in the
+    // seconds between a build finishing and its check ending left f31 marked failed.
+    const checking = feedback.list().filter((f) => f.status === "verifying").length;
     const status = {
-      runningTasks: active,
+      runningTasks: active + checking,
       pendingDecisions: workers.pendingDecisions().length,
       conversation: attention.inConversation,
       queuedUpdates: attention.pendingCount((n) => n.priority !== "digest"),
@@ -215,22 +217,6 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/feedback") {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ mode: feedback.improveMode, items: feedback.list() }, null, 2));
-    return;
-  }
-  if (req.method === "POST" && req.url === "/dictate") {
-    // Body: 16-bit mono PCM from the ear. Returns the cleaned text to paste.
-    try {
-      const audio = await readBody(req, 25 * 1024 * 1024);
-      const sampleRate = Number(req.headers["x-sample-rate"] ?? 24000);
-      const app = String(req.headers["x-ion-app"] ?? "").slice(0, 60) || undefined;
-      const result = await dictate(audio, { sampleRate, app });
-      // Lengths and timing only: dictated text can be private, so it isn't logged.
-      log("dictation.done", { seconds: +(audio.length / 2 / sampleRate).toFixed(1), app, chars: result.text.length, cleanup: result.cleanup, ms: result.ms });
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
-    } catch (err) {
-      log("dictation.failed", { error: String(err instanceof Error ? err.message : err) });
-      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err instanceof Error ? err.message : err) }));
-    }
     return;
   }
   if (req.method === "POST" && req.url === "/feedback") {

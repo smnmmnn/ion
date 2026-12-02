@@ -1,7 +1,7 @@
 #!/bin/bash
 # Creates a self-signed code-signing certificate, "Ion Local Signing", in your login keychain.
 # bundle.sh signs Ion with it, so every build has the same identity and macOS keeps its
-# permissions (Device Control / Accessibility for pasting dictations, microphone, speech)
+# permissions (microphone, speech, motion)
 # across rebuilds. Run once per Mac. The certificate is only used to sign Ion locally.
 set -euo pipefail
 NAME="Ion Local Signing"

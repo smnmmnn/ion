@@ -48,34 +48,6 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
         task?.send(.string(text)) { _ in }
     }
 
-    /// Send dictated audio (24 kHz PCM16) to ion-core; get back the cleaned-up text to paste.
-    func dictate(_ audio: Data, app: String?, _ completion: @escaping @MainActor (Result<String, Error>) -> Void) {
-        var request = URLRequest(url: Config.coreURL.appendingPathComponent("dictate"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 90
-        request.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        request.setValue(String(Int(realtimeSampleRate)), forHTTPHeaderField: "X-Sample-Rate")
-        // Only ASCII is safe in a header; the name is a style hint (chat vs email), nothing more.
-        if let app, let ascii = app.applyingTransform(.toLatin, reverse: false)?.applyingTransform(.stripDiacritics, reverse: false) {
-            request.setValue(String(ascii.unicodeScalars.filter { $0.isASCII && $0.value >= 32 }), forHTTPHeaderField: "X-Ion-App")
-        }
-        session.uploadTask(with: request, from: audio) { data, response, error in
-            let result: Result<String, Error>
-            let obj = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            if let error {
-                result = .failure(error)
-            } else if (response as? HTTPURLResponse)?.statusCode == 200, let text = obj?["text"] as? String {
-                result = .success(text)
-            } else {
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                let message = obj?["error"] as? String ?? data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                result = .failure(NSError(domain: "ion", code: code, userInfo: [NSLocalizedDescriptionKey: "ion-core /dictate \(code): \(message)"]))
-            }
-            DispatchQueue.main.async { completion(result) }
-        }.resume()
-    }
-
     /// Ask ion-core for a fresh voice session.
     func fetchRealtimeSession(_ completion: @escaping @MainActor (Result<VoiceSessionInfo, Error>) -> Void) {
         var request = URLRequest(url: Config.coreURL.appendingPathComponent("realtime/session"))

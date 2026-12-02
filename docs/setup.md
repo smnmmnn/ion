@@ -8,7 +8,7 @@ Ion doesn't start without these:
 - Xcode or the Swift 6.2 toolchain, to build the ear.
 - Node 22 or later.
 - Claude Code, installed, signed in and on your PATH. Your plan needs the models Ion uses (lookups default to `claude-haiku-5-5`; see [Configuration](configuration.md)).
-- An OpenAI API key, for the voice, transcription and dictation.
+- An OpenAI API key, for the voice and transcription.
 - This repo as a git clone. The improvement loop builds on `main`; if your main branch has another name, set `ION_BASE_BRANCH`.
 
 These are optional. Without them, Ion still runs but does less:
@@ -59,12 +59,12 @@ To run ion-core in a terminal instead, `./ion stop`, then `npm start` or `npm ru
 
 The first `./ion` asks for every macOS permission Ion needs, one after another, while you're at the screen, so a task doesn't fail later on a question nobody saw. Click Allow on each:
 
-- **The ear:** microphone, speech recognition, motion (for nod and shake) and Accessibility (so dictation can paste). Motion is only asked when AirPods are connected.
+- **The ear:** microphone, speech recognition (for the wake phrase) and motion (for nod and shake). Motion is only asked when AirPods are connected.
 - **Tasks:** whether Ion may control Notes, Calendar, Reminders, Mail, Messages, Music, Finder and System Events. These open the apps and only read; nothing is sent or changed. The grant goes to `node`, the same program that runs tasks.
 
 It prints what was allowed and what was denied, with where to fix it. Run `./ion permissions` any time to go through it again, for example after saying no by mistake. Two things it can't ask for: site access for the Claude extension in Chrome (set in the extension), and Accessibility for `node`, only needed if tasks should click through app windows (add it in System Settings, Privacy & Security, Accessibility).
 
-Without this step, macOS asks for motion access the first time Ion waits for a nod, for Accessibility the first time you dictate, and for each app the first time a task uses it.
+Without this step, macOS asks for motion access the first time Ion waits for a nod, and for each app the first time a task uses it.
 
 macOS ties these permissions to the app's signature. Run `ion-ear/scripts/make-signing-cert.sh` once before the first build: it adds a self-signed "Ion Local Signing" certificate to your login keychain, and `bundle.sh` signs with it, so the permissions survive rebuilds. Without it the app is signed ad hoc, and macOS forgets the permissions, Accessibility included, after each rebuild. `ION_SIGN_IDENTITY` picks another signing identity.
 

@@ -17,9 +17,6 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_WORKER_CHROME` | on | `0` stops tasks from using your Chrome |
 | `ION_LOOKUP_MODEL` | `claude-haiku-5-5` | Model for quick lookups |
 | `ION_LOOKUP_TIMEOUT_MS` | `25000` | When a lookup gives up |
-| `ION_TRANSCRIBE_MODEL` | `gpt-transcribe` | Speech-to-text model for dictation |
-| `ION_DICTATE_MODEL` | `gpt-4.1-mini` | Model that tidies dictated text. `off` uses simple rules only |
-| `ION_DICTATE_TIMEOUT_MS` | `6000` | How long the tidy-up may take before the rule-cleaned text is typed instead |
 | `ION_LULL_MS` | `4000` | Quiet time before a "soon" update is spoken |
 | `ION_GAP_MS` | `1500` | Quiet time mid-conversation before a "now" update (decision, failure) is spoken |
 | `ION_SOON_MAX_WAIT_MS` | `20000` | A "soon" update that has waited this long for a lull is spoken at the next short gap instead |

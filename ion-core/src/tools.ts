@@ -21,7 +21,7 @@ export interface ToolContext {
   store: TaskStore;
   workers: Workers;
   attention: Attention;
-  /** Sends control messages (end_conversation, reset_session, dictate) to the ear. */
+  /** Sends control messages (end_conversation, reset_session) to the ear. */
   control: (msg: CoreMessage) => void;
   feedback?: FeedbackLoop;
   /** Who has the controls of a task: Ion or the user on screen. */
@@ -442,14 +442,6 @@ const TOOLS: Tool[] = [
     run: (a, { store }) => {
       const period = (COST_PERIODS as readonly string[]).includes(str(a.period)) ? (str(a.period) as CostPeriod) : "month";
       return spending(store.list(), period);
-    },
-  },
-  {
-    name: "dictate",
-    description: "Types what the user says next into the text field they have open on the Mac, cleaned up. The conversation closes while it runs.",
-    run(_a, { control }) {
-      control({ type: "dictate" });
-      return { ok: true, conversation_closed: true };
     },
   },
   {

@@ -11,7 +11,6 @@ One page per topic. When something user-facing changes, update the page it belon
 - [Safety](safety.md): autonomy, what workers may do without asking, connectors.
 - [Skills and the registry](skills.md): what skills are, the registry manifest, and how Ion recommends one.
 - [The ear](ear.md): wake phrase, stem press, talk shortcut, notch, ear settings.
-- [Dictation](dictation.md): "Dictate …" and the text appears where you're typing.
 - [Configuration](configuration.md): every ion-core setting, and the files in `~/.ion`.
 
 **Improving Ion**

@@ -20,7 +20,7 @@ Ion can't see your screen, but a task can take a screenshot and read it, so "can
 
 `spending` tells you what Ion has cost today, in the last 7 days, the last 30 days (the default) or ever. Ask "what is Ion costing me?". It adds up the Claude cost of each task Ion ran, and names the priciest ones. Quick lookups and self-reviews aren't counted yet.
 
-OpenAI costs (the voice and dictation) are only included if you set `OPENAI_ADMIN_KEY`, because OpenAI's billing data needs an admin key, not the normal API key. Make one under Admin keys in the OpenAI dashboard. It covers your whole OpenAI account, so other apps on the same account show up too.
+OpenAI costs (the voice) are only included if you set `OPENAI_ADMIN_KEY`, because OpenAI's billing data needs an admin key, not the normal API key. Make one under Admin keys in the OpenAI dashboard. It covers your whole OpenAI account, so other apps on the same account show up too.
 
 ## Tasks
 
@@ -59,9 +59,6 @@ Tasks can also **use the apps on your Mac** (the Claude app, Notes, Calendar, Ma
 - `open_on_mac` opens a website or app.
 - `list_shortcuts` and `run_shortcut` run your Apple Shortcuts, which can call or message people or control your home. Ion asks you before running one.
 
-## Dictation
-
-`dictate` handles "hey Ion, dictate …" during a conversation. The conversation closes and the ear's dictation takes over. See [Dictation](dictation.md).
 
 ## Improving Ion
 

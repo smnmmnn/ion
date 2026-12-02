@@ -122,7 +122,7 @@ status() {
 }
 
 # Every macOS permission, asked once at setup rather than the first time a task needs it.
-# The ear asks for its own (mic, speech, Accessibility, motion) when launched with --ask-permissions.
+# The ear asks for its own (mic, speech, motion) when launched with --ask-permissions.
 # Automation for workers ("node wants to control Notes") is granted to whichever process asks,
 # so the probes run as a one-off launchd job with the same node as ion-core, not from this terminal.
 permissions() {
@@ -131,7 +131,7 @@ permissions() {
   plist="$ION_HOME/$label.plist"; out="$ION_HOME/permissions.out"
   mkdir -p "$ION_HOME"
   [ -d "$APP" ] || { say "ion-ear: building"; "$EAR/scripts/bundle.sh"; }
-  say "Ion's ear: answer the macOS questions (microphone, speech recognition, motion, Accessibility)"
+  say "Ion's ear: answer the macOS questions (microphone, speech recognition, motion)"
   pkill -x IonEar 2>/dev/null && sleep 1 || true
   open "$APP" --args --ask-permissions
   say "Tasks: macOS now asks, one app at a time, whether Ion may control Notes, Calendar, Mail and the rest. Click Allow."

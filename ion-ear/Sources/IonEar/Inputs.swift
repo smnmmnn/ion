@@ -3,12 +3,10 @@ import AVFAudio
 import CoreMotion
 import MediaPlayer
 
-/// Listens for the wake phrase, and for "Dictate" said first after a pause, with on-device speech
+/// Listens for the wake phrase with on-device speech
 /// recognition (SpeechAnalyzer, biased toward "Ion"; see OnDeviceSpeech.swift).
 final class WakeWordDetector {
     var onWake: (() -> Void)?
-    /// "Dictate" said as the first word after a pause (see Config.dictateWords).
-    var onDictate: (() -> Void)?
 
     private let engine: OnDeviceTranscriber
     private var session = 0
@@ -24,8 +22,7 @@ final class WakeWordDetector {
     /// `onReady` runs once the speech model is ready (it downloads on first use), or failed to be.
     init(onReady: (() -> Void)? = nil) {
         engine = OnDeviceTranscriber(
-            purpose: .wake, locale: Locale(identifier: Config.wakeLocale),
-            contextualStrings: Self.contextualStrings + Config.dictateWords)
+            locale: Locale(identifier: Config.wakeLocale), contextualStrings: Self.contextualStrings)
         engine.onResult = { [weak self] words, isFinal, session in self?.result(words, isFinal: isFinal, session: session) }
         Task { [engine] in
             if await engine.prepare() {
@@ -79,16 +76,10 @@ final class WakeWordDetector {
         heard(finalWords + volatileWords)
     }
 
-    /// Checks what has been heard so far for the wake phrase or "dictate".
+    /// Checks what has been heard so far for the wake phrase.
     private func heard(_ words: [HeardWord]) {
         let text = words.map(\.text).joined(separator: " ")
         pauseTimer?.invalidate()
-        if startsUtteranceWithDictate(words) {
-            Log.info("wake: heard \"\(text)\", starting dictation")
-            end()
-            onDictate?()
-            return
-        }
         if matches(text) {
             Log.info("wake: heard \"\(text)\"")
             return fire()
@@ -151,17 +142,6 @@ final class WakeWordDetector {
         for i in 0..<max(0, w.count - 1) where greetings.contains(w[i]) {
             let next = w[i + 1]
             guard names.contains(next) || (next == "i" && i + 2 < w.count && w[i + 2] == "am") else { continue }
-            if i == 0 { return true }
-            if let gap = gapBefore(i, in: words), gap >= 0.8 { return true }
-        }
-        return false
-    }
-
-    /// "Dictate …" at the start of an utterance (first word heard, or after 0.8 s of quiet).
-    /// Mid-sentence ("we shouldn't let them dictate the terms") it doesn't count.
-    private func startsUtteranceWithDictate(_ words: [HeardWord]) -> Bool {
-        guard onDictate != nil, !Config.dictateWords.isEmpty else { return false }
-        for (i, word) in words.enumerated() where Config.dictateWords.contains(normalized(word.text)) {
             if i == 0 { return true }
             if let gap = gapBefore(i, in: words), gap >= 0.8 { return true }
         }
@@ -294,8 +274,6 @@ final class HeadGestures {
 /// Short sounds instead of speech for low-stakes signals.
 enum Earcon: String {
     case open = "Tink", close = "Pop", done = "Glass", attention = "Ping", error = "Basso", headset = "Purr"
-    /// Dictation: go ahead and talk / got it, typing it in.
-    case dictateStart = "Bottle", dictateEnd = "Frog"
     /// Soft tick while a slow tool (like lookup) runs, so the silence doesn't feel like a dropout.
     case working = "Morse"
 
