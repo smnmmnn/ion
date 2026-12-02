@@ -2,7 +2,7 @@
 
 The ideas behind Ion. They guide what gets built and why.
 
-Ion keeps you heads-up. You say where you want to end up and stay on the decisions and the thinking; Ion handles the mechanics of the digital work underneath. You talk to it instead of looking at a screen, and it carries the work through end to end in your connected services and Mac apps. It asks before risky steps, such as sending, publishing or deleting, unless you raise its autonomy.
+Ion keeps you heads-up. You say where you want to end up and stay on the decisions and the thinking; Ion handles the mechanics of the digital work underneath. Most of the time you talk to it instead of looking at a screen, and it carries the work through end to end in your connected services and Mac apps. When a step is easier on screen, you take the controls; when you hand them back, Ion picks up where you left off. It asks before risky steps, such as sending, publishing or deleting, unless you raise its autonomy.
 
 1. **Leave the desk.** Knowledge work doesn't need an open-plan office or a fixed desk. Ion lets you work on your own, from anywhere.
 
