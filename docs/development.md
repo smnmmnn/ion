@@ -36,6 +36,8 @@ It only restarts the process: no git, no network. `npm start` runs without a wat
 All need the token from `~/.ion/token` as `Authorization: Bearer <token>`.
 
 - `GET /tasks`: the task list as JSON.
+- `GET /tasks/overview`: the task list for the task window: grouped, sorted and with a line of detail for each task.
+- `POST /tasks/<id>/show`: hands the task to the user in Terminal, the same as saying "my controls" (`give_controls`).
 - `GET /status`: `{ runningTasks, pendingDecisions, conversation }`. `npm run dev` uses it to decide when a restart is safe.
 - `GET /feedback`: the improvement list.
 - `POST /retro`: used by `npm run retro -- --apply`.

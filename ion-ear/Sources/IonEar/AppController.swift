@@ -20,6 +20,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem!
     private var notch: NotchOverlay?
+    private lazy var taskWindow = TaskOverviewWindow()
     private var hotkey: GlobalHotkey?
     private var headset: Headset?
     private var paused = false
@@ -764,6 +765,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(item(dictation != nil ? "Finish dictation" : "Dictate", #selector(toggleDictation)))
         if !lastDictation.isEmpty { menu.addItem(item("Copy last dictation", #selector(copyLastDictation))) }
         menu.addItem(item(paused ? "Resume Ion" : "Pause Ion", #selector(togglePause)))
+        menu.addItem(item("Show Tasks…", #selector(showTasks), key: "t"))
         menu.addItem(item("Open logs", #selector(openLogs)))
         menu.addItem(.separator())
         menu.addItem(item("Quit Ion", #selector(quit), key: "q"))
@@ -799,6 +801,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             core.send(["type": "headset", "connected": true, "name": headset.name])
         }
         refreshMenu()
+    }
+
+    @objc private func showTasks() {
+        taskWindow.show()
     }
 
     @objc private func openLogs() {

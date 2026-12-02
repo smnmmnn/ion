@@ -19,6 +19,7 @@ import { FeedbackLoop, type FeedbackInput } from "./feedback.js";
 import { notice } from "./phrasing.js";
 import { isActive, TaskStore } from "./store.js";
 import { ToolHandler } from "./tools.js";
+import { taskOverview } from "./overview.js";
 import { Workers } from "./workers.js";
 import { Controls } from "./controls.js";
 
@@ -189,6 +190,26 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/tasks") {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ tasks: store.list(), decisions: workers.pendingDecisions() }, null, 2));
+    return;
+  }
+  if (req.method === "GET" && req.url === "/tasks/overview") {
+    // The task overview window in ion-ear polls this while it's open.
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(taskOverview(store.list(), workers.pendingDecisions())));
+    return;
+  }
+  const show = req.method === "POST" ? req.url?.match(/^\/tasks\/(t\d+)\/show$/) : null;
+  if (show) {
+    // "Open in Terminal" in the overview window: the same handover as the user saying "my controls".
+    try {
+      const r = await controls.give(show[1]);
+      const note = r.alreadyOnScreen ? "It's already open on your screen." : r.keepsGoing ? "The work carries on in Terminal; say \"your controls\" to hand it back." : "Open in Terminal.";
+      log("task.shown", { id: show[1], from: "overview" });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ opened: r.task.title, note }));
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log("task.shown", { id: show[1], from: "overview", error });
+      res.writeHead(store.get(show[1]) ? 502 : 404, { "Content-Type": "application/json" }).end(JSON.stringify({ error }));
+    }
     return;
   }
   if (req.method === "GET" && req.url === "/status") {
