@@ -33,7 +33,7 @@ Read notes through AppleScript, the same way you create them. Never open the Not
 - Recent notes: `osascript -e 'tell application "Notes" to get name of notes 1 thru 5'` (newest first).
 - Search contents: `osascript -e 'tell application "Notes" to get name of every note whose plaintext contains "wifi password"'`
 
-A locked note returns no text; say it is locked rather than trying to unlock it. If osascript says it isn't allowed to control Notes, stop and say the user needs to allow it in System Settings, Privacy & Security, Automation.
+A locked note returns no text; say it is locked rather than trying to unlock it. If osascript says it isn't allowed to control Notes, stop and say the user needs to allow it in System Settings, Privacy & Security, Automation, or run `./ion permissions` in the Ion folder to be asked again.
 
 ## Be careful
 

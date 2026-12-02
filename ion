@@ -6,6 +6,7 @@
 #   ./ion stop             stop both
 #   ./ion status           is ion-core up, is the ear connected, is anything running
 #   ./ion logs             follow ion-core's and the ear's logs
+#   ./ion permissions      ask macOS for every permission Ion needs, now (the first ./ion does this too)
 #
 # ion-core runs as a launchd agent (dev.ion.core): it starts at login, comes back if it dies,
 # and still reloads itself after code changes (scripts/dev.ts, as npm run dev). Its output goes to ~/.ion/core.out.
@@ -120,6 +121,50 @@ status() {
   fi
 }
 
+# Every macOS permission, asked once at setup rather than the first time a task needs it.
+# The ear asks for its own (mic, speech, Accessibility, motion) when launched with --ask-permissions.
+# Automation for workers ("node wants to control Notes") is granted to whichever process asks,
+# so the probes run as a one-off launchd job with the same node as ion-core, not from this terminal.
+permissions() {
+  local node label="dev.ion.permissions" plist out
+  node="$(command -v node)" || die "node not found on PATH"
+  plist="$ION_HOME/$label.plist"; out="$ION_HOME/permissions.out"
+  mkdir -p "$ION_HOME"
+  [ -d "$APP" ] || { say "ion-ear: building"; "$EAR/scripts/bundle.sh"; }
+  say "Ion's ear: answer the macOS questions (microphone, speech recognition, motion, Accessibility)"
+  pkill -x IonEar 2>/dev/null && sleep 1 || true
+  open "$APP" --args --ask-permissions
+  say "Tasks: macOS now asks, one app at a time, whether Ion may control Notes, Calendar, Mail and the rest. Click Allow."
+  cat > "$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array><string>$node</string><string>--import</string><string>tsx</string><string>scripts/permissions.ts</string></array>
+  <key>WorkingDirectory</key><string>$CORE</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$out</string>
+  <key>StandardErrorPath</key><string>$out</string>
+</dict>
+</plist>
+EOF
+  : > "$out"
+  launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
+  launchctl bootstrap "$DOMAIN" "$plist"
+  sleep 1
+  for _ in $(seq 1200); do
+    launchctl print "$DOMAIN/$label" 2>/dev/null | grep -q "state = running" || break
+    sleep 0.5
+  done
+  launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
+  rm -f "$plist"
+  cat "$out"
+  touch "$ION_HOME/permissions-asked"
+  say "Done. Two things macOS can't ask for here: in Chrome, give the Claude extension access to the sites you want tasks to use; and if tasks should click through app windows, add node to System Settings > Privacy & Security > Accessibility."
+}
+
 CMD="${1:-restart}"; shift || true
 NOW=0; WHAT=all
 for a in "$@"; do
@@ -143,7 +188,9 @@ case "$CMD" in
       for _ in $(seq 30); do health | grep -q '"ear":true' && break; sleep 0.5; done
     fi
     status
+    if [ ! -f "$ION_HOME/permissions-asked" ]; then permissions; fi
     ;;
+  permissions) permissions ;;
   stop)
     check_idle
     pkill -x IonEar 2>/dev/null || true
@@ -153,5 +200,5 @@ case "$CMD" in
     ;;
   status) status ;;
   logs) touch "$ION_HOME/core.out" "$ION_HOME/ear.log"; tail -n 30 -F "$ION_HOME/core.out" "$ION_HOME/ear.log" ;;
-  *) die "unknown command $CMD: use restart, stop, status or logs" ;;
+  *) die "unknown command $CMD: use restart, stop, status, logs or permissions" ;;
 esac
