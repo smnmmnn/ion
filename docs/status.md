@@ -11,6 +11,7 @@ Ion is in Phase 0: it works on one Mac, with you nearby.
 ## Not yet tested on hardware
 
 - The newer ear behaviour: ending the conversation, switching voices, recording, the timing events, and ignoring the stem event when the AirPods connect.
+- The stem press while the mic is open in call mode (24 kHz), which arrives as the AirPods mute gesture. From 2 December presses in that mode stopped arriving; the ear now logs every stem event with its path and registers for the gesture again each time the mic starts, but a press on real AirPods hasn't confirmed the fix yet.
 - How far you have to nod or shake. The thresholds still need tuning.
 - The improvement loop end to end, with a real worker build and a live voice session. So far it's only tested with a fake worker.
 - `./ion` beyond its first run: restarting the agent that's already running, launchd bringing ion-core back after a crash, and starting it at login after a reboot. The first run is tested: it stopped an ion-core running in a terminal, started the `dev.ion.core` agent, rebuilt and relaunched the ear, and the ear connected.

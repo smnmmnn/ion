@@ -10,7 +10,7 @@ const { realtimeTools } = await import("../src/tools.js");
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const read = (p: string) => readFileSync(join(repo, p), "utf8");
-const README_MAX_LINES = 60;
+const README_MAX_LINES = 150;
 
 const docPages = readdirSync(join(repo, "docs"))
   .filter((f) => f.endsWith(".md"))

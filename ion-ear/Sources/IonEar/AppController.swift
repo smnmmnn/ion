@@ -134,6 +134,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         wake.onWake = { [weak self] in self?.openGate(reason: "wake") }
         stem.onPress = { [weak self] in self?.stemPressed() }
+        mic.onStarted = { [stem] in stem.inputStarted() }
         gestures.onGesture = { [weak self] gesture in
             guard let self else { return }
             // Wait a moment: if the user starts talking, their words answer instead of the movement.
@@ -468,7 +469,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func stemPressed() {
-        Log.info("stem: press")
         talkKeyPressed(source: "press")
     }
 

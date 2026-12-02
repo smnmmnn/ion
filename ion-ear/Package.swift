@@ -24,5 +24,11 @@ let package = Package(
                 .linkedFramework("Speech"),
             ]
         ),
+        .testTarget(
+            name: "IonEarTests",
+            dependencies: ["IonEar"],
+            path: "Tests/IonEarTests",
+            swiftSettings: [.defaultIsolation(MainActor.self)]
+        ),
     ]
 )

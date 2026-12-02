@@ -2,6 +2,7 @@ import AppKit
 import AVFAudio
 import CoreMotion
 import MediaPlayer
+import os
 
 /// Listens for the wake phrase with on-device speech
 /// recognition (SpeechAnalyzer, biased toward "Ion"; see OnDeviceSpeech.swift).
@@ -154,22 +155,46 @@ final class WakeWordDetector {
     }
 }
 
-/// AirPods stem presses. When the mic is idle a press arrives as play/pause;
-/// while the mic is open macOS treats it as mute, which we also catch.
+nonisolated struct StemPressFilter {
+    enum Source: String, Sendable { case play, pause, playPause = "play/pause", mute, unmute }
+    enum Verdict: Equatable { case press, connecting, duplicate }
+
+    var connectGrace: TimeInterval = 6
+    var duplicateWindow: TimeInterval = 0.5
+    private var activatedAt = Date.distantPast
+    private var lastPress = Date.distantPast
+
+    mutating func activated(at now: Date = Date()) {
+        activatedAt = now
+        lastPress = .distantPast
+    }
+
+    mutating func judge(_ source: Source, at now: Date = Date()) -> Verdict {
+        guard now.timeIntervalSince(activatedAt) > connectGrace else { return .connecting }
+        guard now.timeIntervalSince(lastPress) > duplicateWindow else { return .duplicate }
+        lastPress = now
+        return .press
+    }
+}
+
 final class StemControls {
     var onPress: (() -> Void)?
     private var targets: [(MPRemoteCommand, Any)] = []
-    private var lastPress = Date.distantPast
-    private var activatedAt = Date.distantPast
+    private var filter = StemPressFilter()
+    private var muteHandlerOn = false
+    private let unmuting = OSAllocatedUnfairLock(initialState: false)
 
     func activate() {
         guard targets.isEmpty else { return }
-        activatedAt = Date()
+        filter.activated()
         let center = MPRemoteCommandCenter.shared()
-        for command in [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] {
+        let commands: [(MPRemoteCommand, StemPressFilter.Source)] = [
+            (center.togglePlayPauseCommand, .playPause), (center.playCommand, .play), (center.pauseCommand, .pause),
+        ]
+        for (command, source) in commands {
             command.isEnabled = true
             let target = command.addTarget { @Sendable [weak self] _ in
-                DispatchQueue.main.async { self?.press() }
+                DispatchQueue.main.async { self?.event(source) }
                 return .success
             }
             targets.append((command, target))
@@ -177,14 +202,12 @@ final class StemControls {
         // Claim "now playing" so the press comes to us rather than to a music app.
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Ion", MPMediaItemPropertyArtist: "listening"]
         MPNowPlayingInfoCenter.default().playbackState = .paused
+        registerMuteHandler()
+    }
 
-        try? AVAudioApplication.shared.setInputMuteStateChangeHandler { @Sendable [weak self] muted in
-            DispatchQueue.main.async {
-                if muted { try? AVAudioApplication.shared.setInputMuted(false) }
-                self?.press()
-            }
-            return true
-        }
+    func inputStarted() {
+        guard !targets.isEmpty else { return }
+        registerMuteHandler()
     }
 
     func deactivate() {
@@ -192,19 +215,51 @@ final class StemControls {
         targets.removeAll()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
-        try? AVAudioApplication.shared.setInputMuteStateChangeHandler(nil)
+        if muteHandlerOn {
+            do { try AVAudioApplication.shared.setInputMuteStateChangeHandler(nil) } catch {
+                Log.info("stem: could not remove the mute handler: \(error.localizedDescription)")
+            }
+            muteHandlerOn = false
+        }
     }
 
-    private func press() {
-        // macOS sends "play" a few seconds after a headset connects; that isn't a press.
-        guard Date().timeIntervalSince(activatedAt) > 6 else {
-            Log.info("stem: ignored event right after connecting")
-            return
+    private func registerMuteHandler() {
+        let unmuting = self.unmuting
+        do {
+            try AVAudioApplication.shared.setInputMuteStateChangeHandler { @Sendable [weak self] muted in
+                if unmuting.withLock({ $0 }) { return true }
+                DispatchQueue.main.async { self?.muteGesture(muted) }
+                return true
+            }
+            if !muteHandlerOn { Log.info("stem: listening for presses (media keys and the mute gesture)") }
+            muteHandlerOn = true
+        } catch {
+            muteHandlerOn = false
+            Log.info("stem: could not register for the AirPods mute gesture (\(error.localizedDescription)); while the mic is open in call mode the stem won't work, use \(Config.hotkey) instead")
         }
-        // A single press can arrive through both paths.
-        guard Date().timeIntervalSince(lastPress) > 0.5 else { return }
-        lastPress = Date()
-        onPress?()
+    }
+
+    private func muteGesture(_ muted: Bool) {
+        if muted || AVAudioApplication.shared.isInputMuted {
+            unmuting.withLock { $0 = true }
+            defer { unmuting.withLock { $0 = false } }
+            do { try AVAudioApplication.shared.setInputMuted(false) } catch {
+                Log.info("stem: could not unmute the mic after a press: \(error.localizedDescription)")
+            }
+        }
+        event(muted ? .mute : .unmute)
+    }
+
+    private func event(_ source: StemPressFilter.Source) {
+        switch filter.judge(source) {
+        case .connecting:
+            Log.info("stem: ignored \(source.rawValue) right after connecting")
+        case .duplicate:
+            break
+        case .press:
+            Log.info("stem: \(source.rawValue)")
+            onPress?()
+        }
     }
 }
 

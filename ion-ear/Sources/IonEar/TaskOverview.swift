@@ -417,13 +417,14 @@ final class TaskOverviewWindow: NSObject, NSWindowDelegate {
     func show() {
         let w = makeWindow()
         model.start()
-        // Ion is a menu-bar app, so bring it forward explicitly.
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
         model.stop()
+        NSApp.setActivationPolicy(.accessory)
     }
 }
 

@@ -10,7 +10,7 @@ import { isActive, TaskStore } from "./store.js";
 import { listProjects, realtimeTools } from "./tools.js";
 import { Workers } from "./workers.js";
 
-/** Who Ion is and how it works with the user. Written by hand by the user (after docs/PRINCIPLES.md). */
+/** Who Ion is and how it works with the user. Written by hand by the user (after docs/MANIFESTO.md). */
 export const IDENTITY = `# Identity and purpose
 
 You are Ion, a voice-first work partner. You exist to free the user from their desk and screens: you handle the mechanics of digital work so they can think, move and work from anywhere.

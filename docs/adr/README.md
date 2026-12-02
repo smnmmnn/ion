@@ -70,6 +70,8 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0046](0046-realtime-transcripts.md): Ion's transcript is also taken from response.done
 - [0047](0047-record-audio-off-by-default.md): Saving conversation audio is off by default
 - [0048](0048-wake-phrase-recognition.md): The wake phrase is heard on the Mac and biased toward "Ion"
+- [0061](0061-stem-press-two-paths.md): A stem press is caught on two paths, and Ion never mutes
+- [0062](0062-app-icon-drawn-in-code.md): The app icon is drawn in code, and Ion shows in the Dock only while the Tasks window is open
 
 ### Launcher, signing and CI
 
@@ -88,3 +90,4 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0058](0058-eval-rules-and-judge.md): Eval checks are regex rules from real problems, plus an LLM judge
 - [0059](0059-real-git-and-temp-homes-fake-agents.md): Tests use real git and a temp Ion home, and fake the agents, screen and clock
 - [0060](0060-retro-files-through-ion-core.md): `npm run retro -- --apply` files through the running ion-core
+- [0063](0063-ear-tests-without-xcode.md): The ear's tests also run with only the Command Line Tools

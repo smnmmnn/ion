@@ -34,7 +34,7 @@ ion-core holds the OpenAI key and starts each voice session.
 
 **Voice.** Ion speaks through OpenAI Realtime. ion-core gives ion-ear a 10-minute token, and ion-ear talks to OpenAI directly, so audio never passes through ion-core.
 
-**Instructions.** The voice model's instructions open with your own description of who Ion is and how it works with you (`IDENTITY` in `ion-core/src/realtime.ts`, after the [Principles](PRINCIPLES.md)). The working rules follow: how to speak, when to look something up or start a task, decisions, what Ion can do. Then come your connected services, installed skills, recent tasks and what's going on right now.
+**Instructions.** The voice model's instructions open with your own description of who Ion is and how it works with you (`IDENTITY` in `ion-core/src/realtime.ts`, after the [Manifesto](MANIFESTO.md)). The working rules follow: how to speak, when to look something up or start a task, decisions, what Ion can do. Then come your connected services, installed skills, recent tasks and what's going on right now.
 
 **Tools.** ion-core runs the tools the voice model calls: quick lookups, tasks, settings and more. See [Voice tools](voice-tools.md).
 
