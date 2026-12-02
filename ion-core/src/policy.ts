@@ -82,8 +82,30 @@ const reachesOut = (part: string, cwd: string) =>
     .map((w) => w.replace(/^['"]|['"]$/g, ""))
     .some((w) => (w.startsWith("/") || w.startsWith("~") || w.split("/").includes("..")) && !inside(cwd, w));
 
+const HEREDOC = /(?<!<)<<-?\s*(['"]?)([A-Za-z_]\w*)\1(?!<)/;
+
+/**
+ * The command without the text of heredocs that feed a program other than a shell: that text is
+ * data (file content, a Python script's strings), not commands. On 2 Dec a worker editing its own
+ * script with `python3 - <<EOF` was asked about twice as risky, because the text it inserted
+ * mentioned launchctl and rm -f. A heredoc fed to bash, sh or zsh is still checked line by line.
+ */
+function withoutHeredocText(cmd: string): string {
+  const lines = cmd.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const m = HEREDOC.exec(lines[i]);
+    if (!m || /\b(bash|sh|zsh)\b/.test(lines[i])) continue;
+    const end = lines.findIndex((l, j) => j > i && l.trim() === m[2]);
+    if (end !== -1) i = end; // no closing line: keep it all, to be safe
+  }
+  return out.join("\n");
+}
+
 /** Without `cwd`, every in-place edit counts as risky. */
 export function isRiskyCommand(cmd: string, cwd?: string): boolean {
+  cmd = withoutHeredocText(cmd);
   return (
     PIPE_TO_SHELL.test(cmd) ||
     parts(cmd).some((p) => RISKY_PATTERNS.some((r) => r.test(p)) || (IN_PLACE_EDITS.some((r) => r.test(p)) && (!cwd || reachesOut(p, cwd))))

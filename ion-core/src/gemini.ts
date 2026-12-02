@@ -47,7 +47,7 @@ export const GEMINI_WS =
 
 /** The setup message the ear sends first. Built from the Realtime session.update so both backends get the same prompt and tools. */
 export function geminiSetup(store: TaskStore, workers: Workers) {
-  const s = sessionUpdate(store, workers).session;
+  const s = sessionUpdate(store, workers, config.geminiModel).session;
   return {
     setup: {
       model: `models/${config.geminiModel}`,

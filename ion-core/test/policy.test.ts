@@ -97,3 +97,13 @@ test("approval questions say what the step does in the worker's words, not the s
   const bare = classify("Bash", { command: "git push" }, cwd);
   assert.equal(bare.kind === "ask" && bare.question, "run a risky command: git push");
 });
+
+test("text inside a heredoc is data, not commands, unless a shell runs it (2 Dec)", () => {
+  const edit = `python3 - <<'EOF'\np='ion'\ns=open(p).read()\ns=s.replace('x','  launchctl bootout "$DOMAIN/$label"\\n  rm -f "$plist"')\nopen(p,'w').write(s)\nEOF\ngit diff --stat`;
+  assert.equal(bash(edit), "plain");
+  assert.equal(bash(`cat > notes.md <<EOF\nrun git push when done\nEOF`), "plain");
+  assert.equal(bash(`bash <<'EOF'\ngit push origin main\nEOF`), "risky");
+  assert.equal(bash(`cat <<EOF | sh\nrm -rf build\nEOF`), "risky");
+  assert.equal(bash(`python3 - <<EOF\nprint(1)\nEOF\ngit push`), "risky", "commands after the heredoc still count");
+  assert.equal(bash(`python3 - <<EOF\nrm -rf /\n`), "risky", "no closing line: checked as is");
+});

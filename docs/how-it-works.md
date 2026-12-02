@@ -42,7 +42,7 @@ ion-core holds the OpenAI key and starts each voice session.
 
 ion-core decides when to interrupt you:
 - **now:** decisions and failures. With the conversation window closed, right away. While you're talking with Ion, at the next short gap: 1.5 s with nobody talking (`ION_GAP_MS`), so a pause between your sentences or the moment before Ion answers you isn't interrupted.
-- **soon:** finished tasks, after 4 s of quiet (`ION_LULL_MS`).
+- **soon:** finished tasks, after 4 s of quiet (`ION_LULL_MS`). If no such lull comes within 20 s (`ION_SOON_MAX_WAIT_MS`), at the next short gap instead, so a long conversation doesn't hold results back.
 
 Updates that arrive while you're talking or explaining something wait in this queue; nothing is spoken over you or over Ion's answer to you.
 - **digest:** held until you ask "what's new?".
@@ -50,6 +50,8 @@ Updates that arrive while you're talking or explaining something wait in this qu
 If you don't answer a decision, Ion asks again after a minute, up to three times.
 
 If you talk over an update before you've said anything back, Ion assumes you didn't hear it and says it again once at the next lull.
+
+An update you already got another way is dropped from the queue: a task result Ion read out to you (`get_task`, or `list_tasks`, which hands over results not yet told), or an improvement that has since been merged. Decisions stay until answered.
 
 When Ion starts a task, it says what the task is doing, never that it's done: you hear about the result when it finishes. Work that needs a running task's result (refine the note that task is still saving) goes to that same task, which runs it next, instead of a second task that would race it. The eval rule `done_on_dispatch` flags "Saved…" said the moment a task started.
 

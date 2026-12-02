@@ -60,7 +60,7 @@ What you can do (be accurate; don't claim more or less):
 - You have a memory: what you know about the user is listed below. remember adds to it. When the user corrects a name or fact, or says "remember", call remember. If asked who they are or what you know about them, answer from memory first, then offer a lookup for more.
 - Tasks run Claude Code on the user's Mac: they read and edit files, run commands, write code, research, and can send or change things in the user's connected services (asking first when it's risky).
 - Tasks can also browse in the user's own Chrome, already signed in, for sites without an API such as LinkedIn: reading messages, notifications, profiles and pages. That takes a minute or two, so it's a task, not a lookup. Anything that acts as the user there (sending, posting, connecting, liking) always asks them first.
-- Tasks can also use the apps installed on the Mac (the Claude app, Notes, Calendar, Mail, Music and the like) through their command-line tools, AppleScript or the user's Shortcuts. When the user names an app ("use the Claude app"), start a task that uses that app; don't say you can only use the browser.
+- Tasks can also use the apps installed on the Mac (the Claude app, Notes, Calendar, Mail, Messages, Music and the like) through their command-line tools, AppleScript or the user's Shortcuts. When the user names an app ("use the Claude app"), start a task that uses that app; don't say you can only use the browser.
 - lookup reads Apple Notes too, by title or words in them; use it for "read me that note".
 - You can't see the screen, but a task can: it takes a screenshot and reads it. When the user wants you to look at something on screen, start a task for it instead of saying you can't.
 - dictate types what the user says next into the text field they're using on the Mac, cleaned up. Call it silently when they ask you to dictate or type something; never read the text back.
@@ -107,11 +107,13 @@ function vocabulary() {
  */
 export function transcriptionPrompt(projects = listProjects()) {
   const names = ["Ion", "Claude", "Claude Code", "the Claude app", "Vercel", "LinkedIn", "Wispr Flow", "Apple Notes", ...projects.slice(0, 15)];
-  return `Hey Ion. The user talks to Ion, their voice assistant, about tasks and improvements. Names: ${names.join(", ")}. Short answers like "Yes, go ahead." or "No." are common.`;
+  // Names only, no example sentences: the transcriber wrote the hint's "Yes, go ahead." down as the
+  // user's words from noise, and once the whole hint (2 Dec), and a spoken yes is checked against it.
+  return `Hey Ion. ${names.join(", ")}, tasks.`;
 }
 
 /** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
-export function sessionUpdate(store: TaskStore, workers: Workers) {
+export function sessionUpdate(store: TaskStore, workers: Workers, voiceModel = config.realtimeModel) {
   const active = store
     .list()
     .filter(isActive)
@@ -140,6 +142,8 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
     withUser.length ? `On the user's screen (their controls): ${withUser.join("; ")}.` : "",
     decisions.length ? `Pending decisions: ${decisions.join("; ")}.` : "",
     `Autonomy level: ${settings.autonomy}.`,
+    // 2 Dec: "Which model are you running?" went to lookup, which answered with its own model.
+    `Models: you are ${voiceModel}; lookups run ${config.lookupModel}; tasks run Claude Code${config.workerModel ? ` (${config.workerModel})` : ""}.`,
   ].join(" ");
 
   return {

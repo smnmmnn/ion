@@ -45,6 +45,8 @@ export interface Activity {
   runningTasks: number;
   pendingDecisions: number;
   conversation: boolean;
+  /** Updates queued to be spoken (not digest). They live in memory: a restart would lose them. */
+  queuedUpdates?: number;
 }
 
 /** Why a restart has to wait, or undefined when Ion is idle. */
@@ -54,6 +56,8 @@ export function busyReason(a: Activity | undefined): string | undefined {
   if (a.runningTasks) parts.push(`${a.runningTasks} task${a.runningTasks > 1 ? "s" : ""} running`);
   if (a.pendingDecisions) parts.push(`${a.pendingDecisions} decision${a.pendingDecisions > 1 ? "s" : ""} waiting`);
   if (a.conversation) parts.push("a conversation is open");
+  // 2 Dec: a restart right after two tasks finished dropped both results before they were spoken.
+  if (a.queuedUpdates) parts.push(`${a.queuedUpdates} update${a.queuedUpdates > 1 ? "s" : ""} not yet spoken`);
   return parts.length ? parts.join(", ") : undefined;
 }
 

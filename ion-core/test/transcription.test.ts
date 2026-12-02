@@ -13,6 +13,8 @@ const { Workers } = await import("../src/workers.js");
 test("the transcriber is told the names it got wrong on 1 Dec, and the user's projects", () => {
   const p = transcriptionPrompt(["ion", "ion-architecture"]);
   for (const name of ["Hey Ion", "Claude", "Claude Code", "Vercel", "tasks", "ion-architecture"]) assert.ok(p.includes(name), name);
+  // 2 Dec: an example answer in the hint came back as the user's words ("Yes, go ahead."), which a yes-check would trust.
+  assert.doesNotMatch(p, /go ahead|"No\."/i);
   const store = new TaskStore();
   const s = sessionUpdate(store, new Workers(store, new Attention())).session as { audio: { input: { transcription: { prompt?: string } } }; instructions: string };
   assert.match(s.audio.input.transcription.prompt ?? "", /^Hey Ion\./);
