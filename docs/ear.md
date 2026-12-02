@@ -26,6 +26,7 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
 - `windowSeconds`: how long the conversation stays open after the last thing said.
 - `headsetMatch`: the name of the headset to look for. `takeOverDefaults` makes it the Mac's input and output.
 - `coreURL`: where ion-core runs.
+- Clearing your throat, a cough or a sigh during a conversation shouldn't get a reply: Ion is told to stay silent on sounds that aren't words. It still hears them, so now and then one may slip through.
 
 ## The wake phrase
 
