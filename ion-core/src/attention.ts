@@ -3,7 +3,7 @@ import { log } from "./log.js";
 import type { CoreMessage, VoiceState } from "./protocol.js";
 
 /**
- * now    – speak at the next moment nobody is talking (decisions, failures)
+ * now    – speak at the next short gap in the conversation (decisions, failures)
  * soon   – speak during a lull, when you've been quiet for a few seconds (task done)
  * digest – never interrupt; held until you ask "what's new?"
  */
@@ -108,7 +108,7 @@ export class Attention {
   }
 
   private tick() {
-    // "now" may speak whenever nobody is talking, even mid-conversation; "soon" waits for a real lull.
+    // "now" speaks at the next short gap, even mid-conversation; "soon" waits for a real lull.
     const calm = this.voiceState === "idle" || this.voiceState === "listening";
     if (!this.send || !this.headsetOn || !calm) return;
     const now = Date.now();
@@ -116,7 +116,10 @@ export class Attention {
     // Before: quiet time only counted once the window had closed, so "soon" notices
     // waited out whole conversations (one took 7 minutes, two were never spoken).
     const quietFor = now - this.lastBusyAt;
-    const next = this.queue.find((n) => n.priority === "now" || (n.priority === "soon" && quietFor >= config.lullMs));
+    // Mid-conversation, "now" still waits for a short gap: a pause between your sentences, or the
+    // moment before Ion answers you, isn't a gap (f27: updates cut in while the user was explaining).
+    const gap = this.voiceState === "idle" || quietFor >= config.gapMs;
+    const next = this.queue.find((n) => (n.priority === "now" && gap) || (n.priority === "soon" && quietFor >= config.lullMs));
     if (!next) return;
     if (!this.send({ type: "announce", id: next.id, text: next.text, decisionId: next.decisionId })) return;
     this.queue = this.queue.filter((n) => n !== next);
