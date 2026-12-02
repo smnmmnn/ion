@@ -58,7 +58,7 @@ nonisolated enum Config {
     /// Show Ion's activity in the MacBook notch (a small pill in the menu bar on Macs without one).
     static let notch = flag("notch", env: "ION_NOTCH", default: true)
     /// System-wide shortcut that opens or closes a conversation, like a stem press. "off" disables it.
-    static let hotkey = value("hotkey", env: "ION_HOTKEY") ?? "option+space"
+    static let hotkey = value("hotkey", env: "ION_HOTKEY") ?? "control+space"
 
     static var token: String {
         (try? String(contentsOfFile: ionHome + "/token", encoding: .utf8))?

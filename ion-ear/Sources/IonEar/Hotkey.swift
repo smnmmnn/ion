@@ -2,7 +2,7 @@ import Carbon.HIToolbox
 import Foundation
 
 /// A system-wide shortcut (Carbon hot key): works from any app and needs no Accessibility permission.
-/// Written like "option+space", "ctrl+shift+i" or "cmd+f5".
+/// Written like "control+space", "ctrl+shift+i" or "cmd+f5".
 final class GlobalHotkey {
     var onPress: (() -> Void)?
     let display: String

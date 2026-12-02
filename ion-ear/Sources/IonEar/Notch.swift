@@ -339,7 +339,7 @@ final class NotchDemo {
     private var timer: Timer?
 
     init() {
-        overlay.model.hotkeyHint = "⌥Space"
+        overlay.model.hotkeyHint = "⌃Space"
         overlay.model.detail = "Demo · no audio"
         let steps: [(NotchState, String)] = [
             (.listening, ""), (.userSpeaking, "You: what's on my calendar this afternoon?"),

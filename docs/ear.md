@@ -15,7 +15,7 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
   "recordAudio": false,
   "logWakeTranscripts": false,
   "notch": true,
-  "hotkey": "option+space"
+  "hotkey": "control+space"
 }
 ```
 
@@ -42,7 +42,7 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
 
 **Stem press:** opens or closes the conversation, and stops Ion if it's talking.
 
-**Talk shortcut** (`hotkey`, default ⌥Space) does the same from any app. It also works without AirPods: Ion then uses the Mac's own mic and speakers, takes turns instead of letting you talk over it (press the shortcut to cut it off), and closes the mic when the conversation ends.
+**Talk shortcut** (`hotkey`, default ⌃Space) does the same from any app. It also works without AirPods: Ion then uses the Mac's own mic and speakers, takes turns instead of letting you talk over it (press the shortcut to cut it off), and closes the mic when the conversation ends.
 - Write it like `"ctrl+shift+i"` or `"cmd+f5"`. `"off"` turns it off.
 - It needs no Accessibility permission. It fails (see `ear.log`) if another app already uses the same keys. Wispr Flow's Fn key is left alone.
 

@@ -85,7 +85,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 key.onPress = { [weak self] in self?.talkKeyPressed(source: "hotkey") }
                 if key.register() { hotkey = key }
             } else {
-                Log.info("hotkey: could not read \"\(Config.hotkey)\"; use something like \"option+space\"")
+                Log.info("hotkey: could not read \"\(Config.hotkey)\"; use something like \"control+space\"")
             }
         }
         guard Config.notch else { return }
