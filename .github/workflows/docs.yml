@@ -5,6 +5,16 @@ name: Docs review
 # adds one), and the job pushes that to a docs/update-* branch and opens a pull request.
 # It never pushes to main.
 #
+# Safeguards (added after a docs PR tried to switch the talk shortcut back to the old one):
+# - The talk shortcut in docs/ must match the default in ion-ear's Config.swift
+#   (.github/scripts/check-talk-shortcut.sh); otherwise no pull request is opened.
+# - If main has moved on and changed the same doc pages since the reviewed commit, the edit is
+#   outdated and is dropped; the next run reviews the newer code.
+# - If the edit removes doc lines that the pushed commits themselves added, the PR gets the
+#   "needs-careful-review" label and a warning at the top.
+# - Every PR it opens gets the "automation" and "documentation" labels and asks the repo owner
+#   for a review. Nothing is merged automatically.
+#
 # It runs the Claude Code CLI directly, because claude-code-action doesn't accept push events.
 # Needs the CLAUDE_CODE_OAUTH_TOKEN repository secret (make one with `claude setup-token`);
 # without it the job does nothing.
@@ -28,6 +38,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: write
     env:
       HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
     steps:
@@ -65,6 +76,7 @@ jobs:
             BEFORE=$(git rev-list --max-count=11 "$AFTER" | tail -1)
           fi
           BRANCH="docs/update-${AFTER:0:12}"
+          SHORTCUT=$(.github/scripts/check-talk-shortcut.sh | sed -n 's/^Default talk shortcut in code: .*(\(.*\))$/\1/p')
 
           cat > /tmp/prompt.md <<EOF
           You keep the docs of this repository (Ion, a voice-first layer for AI agents) up to date.
@@ -86,6 +98,11 @@ jobs:
              A big new topic gets its own page in docs/; then also add it to docs/README.md and to the README's list.
              Write plainly: the words you'd use to explain it to a friend, short sentences, active voice, an example
              rather than a definition. No grand words ("leverage", "seamless", "robust").
+          6. Doc edits inside the pushed commits are part of the change, made on purpose. Don't undo them unless
+             the code at $AFTER clearly says otherwise, and then say so in your summary with the file and line.
+             Always check facts against the code at $AFTER, not against older docs.
+             The default talk shortcut is \`$SHORTCUT\` (\`hotkey\` in ion-ear/Sources/IonEar/Config.swift);
+             the workflow rejects edits that name a different one.
           Only edit files in docs/ and README.md. Don't commit; the workflow does that.
           Your final message becomes the pull request description: say what you changed and why, in a few bullets,
           or "No docs changes needed." and why.
@@ -102,14 +119,60 @@ jobs:
             echo "No docs changes needed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # Safeguard 1: the talk shortcut in the docs must match the code.
+          if ! .github/scripts/check-talk-shortcut.sh > /tmp/shortcut.txt 2>&1; then
+            cat /tmp/shortcut.txt
+            { echo "Docs edit rejected: it names the wrong talk shortcut."; echo '```'; cat /tmp/shortcut.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          CHANGED=$(git status --porcelain -- docs README.md | awk '{print $NF}')
+
+          # Safeguard 2: drop the edit if main has since changed the same pages (it was made from outdated docs).
+          git fetch --quiet origin main
+          MAIN=$(git rev-parse origin/main)
+          if [ "$MAIN" != "$AFTER" ]; then
+            OVERLAP=$(git diff --name-only "$AFTER" "$MAIN" -- $CHANGED)
+            if [ -n "$OVERLAP" ]; then
+              { echo "Docs edit dropped as outdated: main moved from ${AFTER:0:12} to ${MAIN:0:12} and changed:"; echo "$OVERLAP"; } | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          # Safeguard 3: flag edits that remove doc lines the pushed commits just added.
+          LABELS="automation,documentation"
+          git diff "$BEFORE" "$AFTER" -- docs README.md | grep '^+[^+]' | cut -c2- | grep -v '^[[:space:]]*$' > /tmp/added.txt || true
+          git diff -- docs README.md | grep '^-[^-]' | cut -c2- | grep -v '^[[:space:]]*$' > /tmp/removed.txt || true
+          REVERTED=$(grep -Fxf /tmp/added.txt /tmp/removed.txt || true)
+          {
+            echo "> Opened by the **Docs review** workflow for \`${BEFORE:0:12}..${AFTER:0:12}\`. Not merged automatically: check it against main before merging."
+            if [ -n "$REVERTED" ]; then
+              LABELS="$LABELS,needs-careful-review"
+              echo ">"
+              echo "> ⚠️ This edit removes lines that the reviewed commits themselves added to the docs. Make sure it isn't undoing an intended change:"
+              echo '```'
+              echo "$REVERTED"
+              echo '```'
+            fi
+            echo
+            cat /tmp/summary.md
+          } > /tmp/body.md
+
           git checkout -b "$BRANCH"
           git add -- docs README.md
           git commit -m "Update docs for recent changes"
           git push origin "$BRANCH"
 
+          gh label create automation --color ededed --description "Opened by a workflow" --force || true
+          gh label create documentation --color 0075ca --description "Improvements or additions to documentation" --force || true
+          gh label create needs-careful-review --color d93f0b --description "Automation flagged this for a close look" --force || true
+
           # Opening a pull request needs "Allow GitHub Actions to create and approve pull requests"
           # (Settings → Actions → General). Without it, leave a link to open one by hand.
-          if ! gh pr create --base main --head "$BRANCH" --title "Update docs for recent changes" --body-file /tmp/summary.md; then
+          if gh pr create --base main --head "$BRANCH" --title "Update docs for recent changes" --body-file /tmp/body.md; then
+            gh pr edit "$BRANCH" --add-label "$LABELS" || echo "Couldn't add the labels $LABELS."
+            gh pr edit "$BRANCH" --add-reviewer "${{ github.repository_owner }}" || echo "Couldn't request a review from ${{ github.repository_owner }}."
+          else
             echo "Docs updated on branch \`$BRANCH\`. [Open a pull request]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$BRANCH?expand=1)" >> "$GITHUB_STEP_SUMMARY"
-            cat /tmp/summary.md >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/body.md >> "$GITHUB_STEP_SUMMARY"
           fi
