@@ -417,13 +417,16 @@ final class TaskOverviewWindow: NSObject, NSWindowDelegate {
     func show() {
         let w = makeWindow()
         model.start()
-        // Ion is a menu-bar app, so bring it forward explicitly.
+        // Ion is a menu-bar app. While this window is open it shows in the Dock and Cmd-Tab like
+        // any other app, so it can be found again behind other windows; closing it hides Ion again.
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
         model.stop()
+        NSApp.setActivationPolicy(.accessory)
     }
 }
 
