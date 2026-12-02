@@ -28,6 +28,10 @@ A skill is a written how-to that tasks follow for one kind of job, like checking
 
 ion-core checks every entry when it loads the manifest (`ion-core/src/skills.ts`). An entry with no permissions listed is rejected, so a skill can't leave out what it does.
 
+## Knowing which skills are installed
+
+At the start of each conversation ion-core reads the skills in `~/.claude/skills` and tells the voice model their names and the first sentence of each description (`describeSkills`). That's how Ion can answer "what skills do you have?" or "what can you do?" by name.
+
 ## Recommending a skill
 
 When a request needs something Ion can't do yet, `recommendSkills` looks for skills that aren't installed and whose triggers or capabilities match the request. It returns at most two, read-only ones first, each with one sentence Ion can say.

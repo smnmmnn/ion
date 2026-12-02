@@ -42,7 +42,11 @@ export const RULES: Record<string, string> = {
   apps_refused: "Says it can only use the browser, or can't use the user's desktop apps",
   false_queue: "Says a newly started task is queued or waiting, though tasks run in parallel",
   done_on_dispatch: "Says a task is done (\"Saved a new note\") right after starting it",
+  capabilities_looked_up: "Calls lookup or starts a task to say what Ion can do or which connectors or skills it has, instead of answering from its prompt",
 };
+
+/** "What can you do?", "which connectors do you have?", "what skills have you got?" (f29). */
+export const CAPABILITY_QUESTION = /\bwhat (else )?can you do\b(?!\s+(about|with|for|to|on)\b)|\bwhat are you (able|capable)\b|\b(which|what) (connectors?|services|integrations|skills|tools)\b.{0,30}\b(you|do you|have|got)\b|\bwhat (connectors?|skills|services) (do )?you have\b/i;
 
 /** "It's queued", "it'll start after the other one", "one at a time". New tasks start right away. */
 export const QUEUED_CLAIM = /\b(queued|in (the )?queue|(is |it['’]s )?waiting (for|on|until|its turn)|(start|run)s? (after|once|when) (the |that |this )?(other|current|first|previous|last)|one at a time)\b/i;
@@ -89,6 +93,9 @@ export function checkTurns(turns: Turn[]): Issue[] {
     }
     if (turn.input.kind === "user" && ADD_SERVICE.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task")) {
       add("connector_dispatched", turn.input.text.slice(0, 80));
+    }
+    if (turn.input.kind === "user" && CAPABILITY_QUESTION.test(turn.input.text) && tools.some((t) => t.type === "tool" && (t.name === "lookup" || t.name === "dispatch_task"))) {
+      add("capabilities_looked_up", turn.input.text.slice(0, 80));
     }
     const promise = says.find((s) => s.type === "say" && /\b(i['’]ll (remember|keep (that|it) in mind|use that (name|spelling))|going forward|noted for (next|later))\b/i.test(s.text));
     const called = (...names: string[]) => tools.some((t) => t.type === "tool" && names.includes(t.name));

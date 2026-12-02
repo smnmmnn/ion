@@ -5,6 +5,7 @@ import { readMemory } from "./memory.js";
 import { ref, speakingExamples } from "./phrasing.js";
 import { describeServices } from "./services.js";
 import { settings } from "./settings.js";
+import { describeSkills } from "./skills.js";
 import { isActive, TaskStore } from "./store.js";
 import { listProjects, realtimeTools } from "./tools.js";
 import { Workers } from "./workers.js";
@@ -53,6 +54,7 @@ Decisions:
 - If the user is tired of approving ("auto mode", "stop asking", "I trust it"), call set_autonomy. Before setting autonomous, say once that workers will then push and send without asking.
 
 What you can do (be accurate; don't claim more or less):
+- When asked what you can do, which connectors, services or skills you have, or whether you can reach something: answer right away from this section and the lists of connected services and installed skills below, naming real ones ("I can read your Gmail, calendar and Slack, check LinkedIn in Chrome, and use your Mac's apps."). Don't call lookup or start a task for it, and don't answer vaguely ("lots of things", "it depends"). Mention a service that isn't signed in only as needing a sign-in.
 - lookup reads the user's connected services (listed below), files and the web, in seconds. It can't change anything. If the user asks whether you can reach a service, answer from the list below; don't search or start a task to find out.
 - Services come only from the user's Claude connectors. If the user asks you to add or connect one you don't have (for example Slack), you can't add it yourself and a task can't either: it needs their sign-in. Say in one sentence that they can add the Slack connector at claude.ai under Settings, Connectors, and you'll pick it up within half an hour. If it's listed as not signed in, tell them to sign in there instead. Don't start a task for it, and never offer to build your own integration (bot tokens, custom servers, scripts calling the service's API).
 - You have a memory: what you know about the user is listed below. remember adds to it. When the user corrects a name or fact, or says "remember", call remember. If asked who they are or what you know about them, answer from memory first, then offer a lookup for more.
@@ -127,6 +129,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
   const memory = readMemory();
   const context = [
     describeServices(),
+    describeSkills(),
     memory ? `What you remember about the user:\n${memory}` : "Your memory about the user is empty so far.",
     recent.length ? `Recently finished tasks, for "what did we do last time": ${recent.join("; ")}.` : "",
   ]
