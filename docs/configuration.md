@@ -15,6 +15,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_DEFAULT_CWD` | `~` | Working folder for tasks without a project |
 | `ION_WORKER_MODEL` | your Claude Code default | Model for workers |
 | `ION_WORKER_CHROME` | on | `0` stops tasks from using your Chrome |
+| `ION_COMPUTER_USE` | `look` | Computer use, in on-screen sessions only. `look`: look and navigate in allowed apps on its own, never a click or keystroke. `control` (full control, off unless set): every click and keystroke is asked. `off`: none. Anything else counts as `off`. See [Computer use](computer-use.md) |
 | `ION_LOOKUP_MODEL` | `claude-haiku-5-5` | Model for quick lookups |
 | `ION_LOOKUP_TIMEOUT_MS` | `25000` | When a lookup gives up |
 | `ION_LULL_MS` | `4000` | Quiet time before a "soon" update is spoken |
@@ -44,6 +45,7 @@ ion-ear reads `~/.ion/ear.json`. See [The ear](ear.md) for every key.
 | `ear.json` | Ear settings |
 | `tasks.json` | The task list |
 | `feedback.json` | The improvement list |
+| `computer-use.json` | The apps computer use may touch. Without it: Grok Bot, Notion, Figma and Messages. See [Computer use](computer-use.md#the-allowlist) |
 | `services.json` | The last list of your Claude connectors, so Ion still knows them right after a restart |
 | `sessions/`, `core.log.jsonl`, `ear.log` | Logs. See [Development](development.md#logs) |
 | `eval-cases/`, `evals/` | Eval cases and results. See [Evals](evals.md) |

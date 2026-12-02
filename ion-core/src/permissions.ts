@@ -39,7 +39,8 @@ export const SCREEN_PROBES: Probe[] = [
     what: "record the screen (to read app windows)",
     language: "JavaScript",
     // Shows the macOS question the first time; false until it is allowed.
-    script: `ObjC.import("CoreGraphics"); if (!$.CGRequestScreenCaptureAccess()) throw new Error("not authorized")`,
+    // JXA's CoreGraphics bridge doesn't include this function, so it's bound by hand.
+    script: `ObjC.bindFunction("CGRequestScreenCaptureAccess", ["bool", []]); if (!$.CGRequestScreenCaptureAccess()) throw new Error("not authorized")`,
     pane: "Screen Recording",
   },
   {

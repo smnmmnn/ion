@@ -22,7 +22,7 @@ The user wants tasks to use the apps on their Mac, not always the browser. Befor
 4. **Just open it** for the user to look at: `open -a "<App>"`, or `open -a "<App>" <file>`.
 5. **Clicking through the interface** (System Events UI scripting) only as a last resort. It needs Accessibility permission (see "Before reading what's on screen" below), breaks easily and moves things on the user's screen while they may be using it.
 
-If there is a computer-use tool available (mcp__computer-use__*), you may use it instead of step 5, following its own rules.
+Computer use (mcp__computer-use__*) is never available in background tasks: Ion refuses it there. If a task truly needs an app that only clicking can reach, say the user can open the task with "my controls" to do it on screen. There it works only in allowed apps (at first Grok Bot, Notion, Figma, Messages) and, by default, only looks: clicks and typing need full control, and then each one is asked.
 
 ## Before reading what's on screen
 

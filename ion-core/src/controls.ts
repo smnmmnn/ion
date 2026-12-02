@@ -9,6 +9,7 @@
  */
 import type { Attention } from "./attention.js";
 import { config } from "./config.js";
+import { currentMode, onScreenSettings } from "./computer-use.js";
 import { log } from "./log.js";
 import { notice } from "./phrasing.js";
 import { isClaudeSession, parsePs, type Proc } from "./sessions.js";
@@ -52,10 +53,16 @@ export function terminalLaunch(terminal: string, command: string): { file: strin
 /** What the screen session is told when the user takes over work that isn't finished, so it keeps going. */
 export const CARRY_ON = "Carry on with the task where you left off. I've taken over on screen and I'm watching; I may interrupt to steer.";
 
-/** The shell command that opens a task's own session (never a copy), optionally with a first message. */
-export function screenCommand(t: Pick<Task, "cwd" | "sessionId">, prompt?: string): string | undefined {
+/**
+ * The shell command that opens a task's own session (never a copy), optionally with a first message.
+ * It carries Ion's computer-use rules for on-screen sessions (src/computer-use.ts): denied when off;
+ * look and navigate allowed and writes refused in look mode (the default); every write asked in
+ * control mode; plus the hook that checks the allowlist.
+ */
+export function screenCommand(t: Pick<Task, "cwd" | "sessionId">, prompt?: string, mode = currentMode()): string | undefined {
   if (!t.sessionId || !/^[\w-]+$/.test(t.sessionId)) return undefined;
-  return `cd ${shellQuote(t.cwd)} && claude --resume ${t.sessionId}${prompt ? ` ${shellQuote(prompt)}` : ""}`;
+  const rules = shellQuote(JSON.stringify(onScreenSettings(mode)));
+  return `cd ${shellQuote(t.cwd)} && claude --settings ${rules} --resume ${t.sessionId}${prompt ? ` ${shellQuote(prompt)}` : ""}`;
 }
 
 /** Claude Code processes, other than Ion's own workers, that resumed one of these sessions: session id → pids. */

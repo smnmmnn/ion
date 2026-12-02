@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
+import { parseMode } from "./computer-use.js";
 import { heardUser, lastHeard } from "./heard.js";
 import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
 import { Retro } from "./retro.js";
@@ -292,5 +293,7 @@ startServiceRefresh();
 
 server.listen(config.port, "127.0.0.1", () => {
   log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice });
+  const computerUse = parseMode(config.computerUse);
+  if (computerUse.warning) log("computer_use.config_invalid", { value: config.computerUse, message: computerUse.warning });
   if (!config.openaiKey) log("core.warning", { message: "OPENAI_API_KEY missing: copy .env.example to .env and set it" });
 });
