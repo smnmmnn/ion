@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import CoreMotion
 import os
 import Speech
 
@@ -124,8 +125,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         AVCaptureDevice.requestAccess(for: .audio) { @Sendable granted in
             Log.info("permission: microphone \(granted ? "granted" : "denied")")
         }
-        // Not asked for here (that would pop System Settings on every launch); the first dictation asks.
+        // Not asked for on a normal launch (that would pop System Settings every time); the first dictation asks.
+        // `./ion permissions` launches with --ask-permissions to ask for everything up front instead.
         Log.info("permission: paste into other apps (Device Control / Accessibility) \(AXIsProcessTrusted() ? "granted" : "not granted")")
+        if CommandLine.arguments.contains("--ask-permissions") {
+            Paster.requestAccess()
+            // Starting motion updates is what makes macOS ask for motion access (for nod / shake).
+            let motion = CMHeadphoneMotionManager()
+            motion.startDeviceMotionUpdates(to: .main) { _, _ in }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { motion.stopDeviceMotionUpdates() }
+        }
         // On-device recognition: the wake phrase, and telling when a dictation has ended.
         SFSpeechRecognizer.requestAuthorization { @Sendable status in
             Log.info("permission: speech recognition \(status == .authorized ? "granted" : "status \(status.rawValue)")")
