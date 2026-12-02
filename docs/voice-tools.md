@@ -8,6 +8,8 @@ These are the tools the voice model can call. ion-core runs them (`ion-core/src/
 
 Lookup also reads Apple Notes ("read me the LinkedIn draft note"), through two read-only tools that run fixed AppleScript in the Notes app (`ion-core/src/notes.ts`). The first time, macOS may ask whether ion-core may control Notes; allow it in System Settings, Privacy & Security, Automation. Questions about Ion itself, like "where are skills kept?" or "how does the retro work?", go to lookup too, which answers from these docs instead of guessing.
 
+"What can you do?" or "which connectors do you have?" gets an answer straight away, with no lookup: at the start of each conversation Ion is told which of your Claude connectors are signed in and which skills are installed (each with what it's for), so it names real ones ("I can read your Gmail and Slack, check LinkedIn in Chrome…"). A connector you add shows up within half an hour; a new skill shows up in the next conversation. Ion keeps the last connector list on disk, so a restart (after merging an improvement) doesn't make it forget them. If you tell Ion a connector is already connected, it believes you and tries it instead of arguing.
+
 Ion can't see your screen, but a task can take a screenshot and read it, so "can you look at what's on my screen?" starts a task.
 
 ## Time

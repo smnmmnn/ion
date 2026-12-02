@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { config } from "./config.js";
 import { log } from "./log.js";
 import { sh } from "./util.js";
 
@@ -25,7 +28,22 @@ export interface Service {
   connected: boolean;
 }
 
-let services: Service[] = [];
+/**
+ * The last list seen, kept on disk. ion-core restarts after every merged improvement, and the
+ * first `claude mcp list` takes seconds; a conversation that started in that gap (2 Dec, f29)
+ * got no list at all, so Ion told the user four times that Slack wasn't connected when it was.
+ */
+const cacheFile = () => join(config.home, "services.json");
+
+function loadCached(): Service[] {
+  try {
+    return existsSync(cacheFile()) ? (JSON.parse(readFileSync(cacheFile(), "utf8")) as Service[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+let services: Service[] = loadCached();
 
 /**
  * Reads the connectors and MCP servers Claude Code has (`claude mcp list`), so Ion can say
@@ -35,7 +53,10 @@ export async function refreshServices() {
   try {
     const { stdout } = await sh("claude", ["mcp", "list"], { timeout: 30_000 });
     const found = parseServices(stdout);
-    if (found.length) services = found;
+    if (found.length) {
+      services = found;
+      writeFileSync(cacheFile(), JSON.stringify(found));
+    }
     log("services.refreshed", { connected: services.filter((s) => s.connected).map((s) => s.name), needsSignIn: services.filter((s) => !s.connected).map((s) => s.name) });
   } catch (err) {
     log("services.error", { error: err instanceof Error ? err.message.split("\n")[0] : String(err) });
@@ -67,7 +88,8 @@ export function startServiceRefresh() {
 
 /** One sentence the voice model and lookups can use. */
 export function describeServices(): string {
-  if (!services.length) return "";
+  if (!services.length)
+    return "The list of connected services hasn't loaded yet. Don't tell the user a service is missing or not connected: try it with lookup or a task, and if it isn't connected the result will say so.";
   const fmt = (s: Service) => (s.about ? `${s.name} (${s.about})` : s.name);
   const on = services.filter((s) => s.connected).map(fmt);
   const off = services.filter((s) => !s.connected).map((s) => s.name);
