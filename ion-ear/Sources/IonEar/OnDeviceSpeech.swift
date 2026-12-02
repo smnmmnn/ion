@@ -3,24 +3,13 @@ import CoreMedia
 import Foundation
 import Speech
 
-/// One recognized word and where it sits in the audio, in seconds (start < 0 when unknown).
 nonisolated struct HeardWord: Sendable {
     let text: String
     let start: Double
     let duration: Double
 }
 
-/// On-device speech recognition with Apple's SpeechAnalyzer and DictationTranscriber. Nothing is
-/// sent anywhere. Used for the wake phrase.
-///
-/// For the wake phrase it is biased toward "Ion" with contextual strings, which fix most
-/// mishearings ("Aion", "Zion", "Dion"), and a small custom language model built from the wake phrases.
-///
-/// Threads: `append` is called on the audio thread; everything else on the main thread. What
-/// `append` touches is behind `lock`.
 nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
-    /// Called on the main thread with the session number `start` returned. Final results are
-    /// settled; a volatile result replaces the previous volatile one.
     var onResult: (@MainActor (_ words: [HeardWord], _ isFinal: Bool, _ session: Int) -> Void)?
 
     private let contextualStrings: [String]
@@ -51,8 +40,6 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
             reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange])
     }
 
-    /// Checks the language, downloads the speech model if needed and, for the wake phrase, builds
-    /// the custom language model. Call once, before `start`. Returns whether the engine can run.
     func prepare() async -> Bool {
         let tag = "wake"
         guard let supported = await DictationTranscriber.supportedLocale(equivalentTo: locale) else {
@@ -87,7 +74,6 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
         }
     }
 
-    /// A small model that knows "Ion" and the wake phrases. Rebuilt only when its training data changes.
     private func buildLanguageModel() async -> SFSpeechLanguageModel.Configuration? {
         let dir = URL(fileURLWithPath: Config.ionHome).appendingPathComponent("wake-model/\(locale.identifier)")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -115,7 +101,6 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
         }
     }
 
-    /// Starts a fresh recognition session and returns its number; results carry it.
     @discardableResult
     func start() -> Int {
         stop()
@@ -164,7 +149,6 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
         analyzer = nil
     }
 
-    /// Called on the audio thread with the mic's native buffers.
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         defer { lock.unlock() }
@@ -190,13 +174,11 @@ nonisolated final class OnDeviceTranscriber: @unchecked Sendable {
     }
 }
 
-/// Converts one buffer with a reusable converter (e.g. the mic's 48 kHz float to 24 kHz PCM16).
 nonisolated func convertOnce(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
     if buffer.format == format { return buffer }
     let ratio = format.sampleRate / buffer.format.sampleRate
     let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
     guard let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
-    // The converter calls this block synchronously, on this thread.
     nonisolated(unsafe) var fed = false
     nonisolated(unsafe) let input = buffer
     var error: NSError?

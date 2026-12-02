@@ -3,16 +3,7 @@ import { join } from "node:path";
 import { config } from "./config.js";
 import { log } from "./log.js";
 
-/**
- * Everything Ion says about tasks, decisions and improvements, as templates.
- * Defaults live here; override any of them in ~/.ion/phrasing.json, e.g.
- *   { "taskDone": "Finished {title}. {summary}" }
- * Placeholders are {name}; unknown or empty ones collapse cleanly. Internal ids are never part
- * of a template: notices get a trailing [ref: …] tag that the voice model uses for tool calls
- * and never reads aloud.
- */
 export const DEFAULT_PHRASES = {
-  // Notices from ion-core to the voice model, which relays them.
   taskDone: "{title} is done. {result}",
   taskFailed: "{title} failed: {error}.",
   decision: "{title} needs your OK: it wants to {question}.{choices}",
@@ -28,14 +19,12 @@ export const DEFAULT_PHRASES = {
   controlsBack: "My controls on {title}: you closed it on screen, so I'm carrying on.",
   retroFound: "Looking back at {when}, I logged {count} to fix in myself. The main one: {summary}. Build it?",
 
-  // How the voice model itself speaks about tasks. Used as examples in its instructions.
   dispatched: "On it, {doing}.",
   progressDone: "{title} is done; {detail}.",
   progressRunning: "{title} is still running, {activity}.",
   progressWaiting: "{title} needs your OK to {question}.",
   progressSeveral: "{count} things are running: {titles}. {attention}",
   feedbackLogged: "Logged: {summary}, priority {priority}. Build it now?",
-  // Handing a task over, as pilots do: the reply confirms who now has it.
   controlsGiven: "Your controls.",
   controlsGivenRunning: "Your controls. It's still going on your screen.",
   controlsTaken: "My controls.",
@@ -61,12 +50,10 @@ function overrides(): Partial<Record<PhraseKey, string>> {
   }
 }
 
-/** The template in effect for a key. Read fresh each time, so edits apply without a restart. */
 export function template(key: PhraseKey): string {
   return overrides()[key] ?? DEFAULT_PHRASES[key];
 }
 
-/** Fill a template. Titles and summaries are quoted so the voice model knows where a name starts and ends. */
 export function phrase(key: PhraseKey, vars: Record<string, string | number | undefined> = {}): string {
   const quoted = new Set(["title", "summary"]);
   return template(key)
@@ -81,10 +68,6 @@ export function phrase(key: PhraseKey, vars: Record<string, string | number | un
     .trim();
 }
 
-/**
- * A notice: the filled template plus the ids in a trailing tag for tool calls, e.g.
- * `"fix login test" is done. [ref: task t3]`.
- */
 export function notice(key: PhraseKey, vars: Record<string, string | number | undefined>, ...ids: (string | undefined)[]): string {
   const tag = ref(...ids);
   return tag ? `${phrase(key, vars)} ${tag}` : phrase(key, vars);
@@ -95,7 +78,6 @@ export function ref(...ids: (string | undefined)[]): string {
   return named.length ? `[ref: ${named.join(", ")}]` : "";
 }
 
-/** Example lines for the voice model's instructions, rendered from the current templates. */
 export function speakingExamples(): string {
   const ex = (key: PhraseKey, vars: Record<string, string | number>) => `"${phrase(key, vars).replace(/"/g, "")}"`;
   return [

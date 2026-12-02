@@ -52,3 +52,21 @@ Two checks help:
 - `.github/workflows/docs.yml` asks Claude to review the docs after code changes land on `main`. If something user-facing changed, it opens a pull request that updates `docs/` in plain words. It never pushes to `main`. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (make one with `claude setup-token`) and the Claude GitHub app. Without the secret it does nothing.
 
 Write docs plainly: the words you'd use to explain it to a friend, short sentences, examples over definitions.
+
+## Comments
+
+Ion's code has no comments. A comment is allowed only as a rare exception, and even then the rules below come first. Most comments are one of four kinds, and each has a better home:
+
+- **Tautology** (says what the code already says): delete it. If the code isn't clear without it, rename things until it is.
+- **Stale** (describes code that has changed): delete it.
+- **Excuse** (a hack, workaround, TODO or "for now"): delete it and open a GitHub issue to fix the code. The issue is where the debt is tracked, not the source.
+- **Decision record** (why it's done this way, a trade-off, an outside constraint someone might "fix" and break): write it up in [`docs/adr/`](adr/README.md) and name the file and function it applies to.
+
+The rule is enforced with a ratchet, because not every old comment is gone yet:
+
+- `comments-baseline.json` (repo root) says how many comments each file may still have. It only goes down.
+- `ion-core/test/comments.test.ts` (part of `npm test`) fails when a file has more comments than its baseline allows, and when it has fewer, so the lower count gets locked in.
+- `npm run comments` runs the same check. `npm run comments -- --update` lowers the baseline to what's left. `npm run comments -- --list [path]` lists comments, and `npm run comments -- --stats` counts them.
+- A real exception means raising that file's number in `comments-baseline.json` by hand, so it shows up in review. Tooling lines (shebangs, `// swift-tools-version`, `// @ts-expect-error`) don't count.
+
+To clean up a file or folder, run the `/delete-comment` skill in Claude Code (`.claude/skills/delete-comment`).

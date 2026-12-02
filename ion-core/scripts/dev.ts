@@ -1,8 +1,3 @@
-/**
- * `npm run dev`: runs ion-core and restarts it after code changes, safely.
- * The rules live in src/reload.ts: debounce, typecheck first, wait while Ion is busy.
- * Type "rs" and Enter to restart now (skips the busy wait, not the typecheck).
- */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, watch } from "node:fs";
 import { join, relative } from "node:path";
@@ -19,7 +14,7 @@ function start() {
   child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], { cwd: root, stdio: "inherit" });
   const me = child;
   me.on("exit", (code, signal) => {
-    if (child !== me) return; // we stopped it on purpose
+    if (child !== me) return;
     child = undefined;
     log("reload.server_exited", { code, signal, note: "waiting for a file change to start it again" });
   });

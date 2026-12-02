@@ -5,13 +5,6 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-/**
- * The README stays short and points into docs/, where the details live, one page per topic.
- * These checks fail when something user-facing is added without being documented in docs/
- * (a voice tool, a setting, an npm script or an ion-ear setting), when a link is broken, when
- * a docs page isn't linked from the README, or when the README grows too long. They don't
- * judge the writing; the docs workflow in .github/workflows/docs.yml does that.
- */
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-test-"));
 const { realtimeTools } = await import("../src/tools.js");
 
@@ -85,7 +78,7 @@ test("links between the README and docs point to files that exist", () => {
   for (const page of ["README.md", ...docPages]) {
     for (const m of read(page).matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = m[1].split("#")[0];
-      if (!target || /^[a-z]+:/i.test(target)) continue; // same-page anchor or external URL
+      if (!target || /^[a-z]+:/i.test(target)) continue;
       if (!existsSync(join(repo, dirname(page), target))) broken.push(`${page} → ${m[1]}`);
     }
   }

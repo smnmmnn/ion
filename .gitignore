@@ -15,3 +15,6 @@ DerivedData/
 # Logs and OS cruft
 *.log
 .DS_Store
+
+# Claude Code worktrees
+.claude/worktrees/

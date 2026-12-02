@@ -62,7 +62,6 @@ test("refused when off, in background sessions, in unknown apps and in apps not 
   assert.equal(kind(cu.computerStep("screenshot", {}, { ...onScreen(), app: undefined })), "deny");
   const unlisted = cu.computerStep("screenshot", {}, onScreen({ id: "com.apple.Notes", name: "Notes" }));
   assert.match(reason(unlisted), /Notes isn't on the computer-use allowlist/);
-  // An empty list allows nothing, not even a screenshot.
   assert.equal(kind(cu.computerStep("screenshot", {}, onScreen(XCODE, allow()))), "deny");
 });
 
@@ -137,7 +136,6 @@ test("background workers are refused computer use through the main policy, whate
     const v = classify(tool, { apps: ["Messages"] }, "/tmp");
     assert.equal(v.kind, "deny", tool);
   }
-  // A screenshot doesn't match the outbound words, but a lookup still mustn't have it.
   assert.equal(isReadOnlyTool("mcp__computer-use__screenshot"), false);
   assert.equal(isReadOnlyTool("mcp__computer-use__left_click"), false);
 });
@@ -149,7 +147,6 @@ test("on-screen rules: denied when off, writes denied in look mode, writes asked
     assert.ok(p.allow?.includes("mcp__computer-use__screenshot"), mode);
     assert.ok(p.allow?.includes("mcp__computer-use__scroll"), mode);
     for (const a of p.allow ?? []) assert.equal(cu.actionKind(a.replace("mcp__computer-use__", "")) === "write", false, a);
-    // request_access has no rule: Claude Code asks unless Ion's hook checked the apps.
     assert.equal([...(p.allow ?? []), ...(p.ask ?? []), ...(p.deny ?? [])].includes("mcp__computer-use__request_access"), false, mode);
   }
   const look = cu.onScreenPermissions("look");

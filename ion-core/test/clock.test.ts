@@ -16,7 +16,6 @@ test("local time is spoken in the user's time zone", () => {
 
 test("eval flags not knowing the time, and answering without checking", () => {
   const rules = (turns: Parameters<typeof checkTurns>[0]) => checkTurns(turns).map((i) => i.rule);
-  // What Ion actually said on 30 November.
   assert.deepEqual(rules([{ input: { kind: "user", text: "Hey Ian, what's the time?" }, output: [{ type: "say", text: "I can't see a live clock from here. Check your phone or watch for the exact time." }] }]), ["time_unknown"]);
   assert.deepEqual(rules([{ input: { kind: "user", text: "What time is it?" }, output: [{ type: "say", text: "It's ten past nine." }] }]), ["time_unknown"]);
   assert.deepEqual(rules([{ input: { kind: "user", text: "What time is it?" }, output: [{ type: "tool", name: "current_time", args: "{}" }, { type: "say", text: "It's 10:39." }] }]), []);
@@ -24,7 +23,6 @@ test("eval flags not knowing the time, and answering without checking", () => {
 
 test("eval flags closing offers and sign-offs, not questions that need an answer", () => {
   const said = (text: string) => checkTurns([{ input: { kind: "user", text: "how's the readme fix?" }, output: [{ type: "tool", name: "get_task", args: "{}" }, { type: "say", text }] }]).map((i) => i.rule);
-  // What Realtime said in a 30 November test run.
   assert.deepEqual(said("It's still running, working through the changes. If you want, I can check again in a bit and give you an update."), ["trailing_offer"]);
   assert.deepEqual(said("Goodbye! Have a great day."), ["trailing_offer"]);
   assert.deepEqual(said("Bye, have a good one. I'll stay quiet unless something needs your attention."), ["trailing_offer"]);

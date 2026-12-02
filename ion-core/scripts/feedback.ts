@@ -1,4 +1,3 @@
-/** On-screen view of the improvement list: `npm run feedback` (add `-- --all` for closed items too). */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "../src/config.js";
