@@ -42,6 +42,8 @@ ion-ear is the menu-bar app that listens and speaks. It reads its settings from 
 ## Stem press and talk shortcut
 
 **Stem press:** opens or closes the conversation, and stops Ion if it's talking.
+- The press reaches the Mac in one of two ways. With the mic off, or recording in high quality (48 kHz), it's a play/pause media key. With the mic open in the AirPods' call mode (16 or 24 kHz, see `mic: started at …` in `ear.log`), it's the mute gesture. Ion listens for both and never actually mutes.
+- Each press is logged with its path: `stem: play/pause`, `stem: mute`, `stem: unmute`. If a press does nothing and no `stem:` line appears, the Mac didn't deliver it; `stem: could not register…` says the mute gesture is unavailable. Use the talk shortcut meanwhile.
 
 **Talk shortcut** (`hotkey`, default ⌃Space) does the same from any app. It also works without AirPods: Ion then uses the Mac's own mic and speakers, takes turns instead of letting you talk over it (press the shortcut to cut it off), and closes the mic when the conversation ends.
 - Write it like `"ctrl+shift+i"` or `"cmd+f5"`. `"off"` turns it off.

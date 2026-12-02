@@ -10,6 +10,8 @@ npm test                    # unit tests, including that the docs are up to date
 
 GitHub runs both on every push and pull request (`.github/workflows/ci.yml`).
 
+The ear has a few Swift tests for logic that needs no AirPods or mic (so far, which stem events count as a press). Run them on a Mac with `ion-ear/scripts/test.sh`; CI doesn't run them yet.
+
 ## Auto-restart
 
 `npm run dev` (`ion-core/scripts/dev.ts`, rules in `src/reload.ts`) watches `ion-core/src`, `.env` and `package.json`. When you or a worker edit Ion, it restarts by itself, carefully:
