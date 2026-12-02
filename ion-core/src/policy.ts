@@ -35,10 +35,10 @@ const RISKY_PATTERNS: RegExp[] = [
   /\bgh\s+(pr\s+(create|merge|close)|release|repo\s+(create|delete)|issue\s+(create|close))/,
   /\b(deploy|kubectl|terraform\s+apply|docker\s+push|fly\s+deploy|vercel)\b/, /\b(chmod|chown|killall|launchctl|defaults\s+write)\b/,
   /\b(bash|sh|zsh)\s+-c\b/, /\bxargs\b.*\brm\b/,
-  /^find\b.*\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b/, /^fd\b.*\s(-x|-X|--exec|--exec-batch)\b/,
+  /(?<![^\s/])find\b.*\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b/, /(?<![^\s/])fd\b.*\s(-x|-X|--exec|--exec-batch)\b/,
 ];
 
-const IN_PLACE_EDITS: RegExp[] = [/^sed\b.*\s-i/, /^sort\b.*\s-o\b/];
+const IN_PLACE_EDITS: RegExp[] = [/(?<![^\s/])sed\b.*\s-i/, /(?<![^\s/])sort\b.*\s-o\b/];
 
 const parts = (cmd: string) =>
   cmd
@@ -46,13 +46,45 @@ const parts = (cmd: string) =>
     .map((p) => p.trim().replace(/^(do|then|else|if|elif|while|until|!)\s+/, "").replace(/^(\w+=\S*\s+)+/, ""))
     .filter(Boolean);
 
-const PIPE_TO_SHELL = /\bcurl\b.*\|\s*(sh|bash|zsh)\b/;
+const PIPE_TO_SHELL = /\b(curl|wget)\b.*\|.*(?<![^\s/])(sh|bash|zsh)\b/;
 
-const reachesOut = (part: string, cwd: string) =>
-  part
-    .split(/\s+/)
-    .map((w) => w.replace(/^['"]|['"]$/g, ""))
-    .some((w) => (w.startsWith("/") || w.startsWith("~") || w.split("/").includes("..")) && !inside(cwd, w));
+function unquotedWords(text: string): string[] {
+  const words: string[] = [];
+  let word = "";
+  let inWord = false;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else word += c;
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+      else word += c === "\\" && i + 1 < text.length ? text[++i] : c;
+    } else if (/\s/.test(c)) {
+      if (inWord) words.push(word);
+      word = "";
+      inWord = false;
+    } else {
+      inWord = true;
+      if (c === "'" || c === '"') quote = c;
+      else if (c === "$" && text[i + 1] === "'") quote = text[++i] as "'";
+      else word += c === "\\" && i + 1 < text.length ? text[++i] : c;
+    }
+  }
+  if (inWord) words.push(word);
+  return words;
+}
+
+const reachesOut = (words: string[], cwd: string) =>
+  words.some((w) => (w.startsWith("/") || w.startsWith("~") || w.split("/").includes("..")) && !inside(cwd, w));
+
+function partIsRisky(part: string, cwd?: string): boolean {
+  const words = unquotedWords(part);
+  const readings = [part, words.join(" ")];
+  if (readings.some((r) => RISKY_PATTERNS.some((p) => p.test(r)))) return true;
+  return readings.some((r) => IN_PLACE_EDITS.some((p) => p.test(r))) && (!cwd || reachesOut(words, cwd));
+}
 
 const HEREDOC = /(?<!<)<<-?\s*(['"]?)([A-Za-z_]\w*)\1(?!<)/;
 
@@ -71,10 +103,7 @@ function withoutHeredocText(cmd: string): string {
 
 export function isRiskyCommand(cmd: string, cwd?: string): boolean {
   cmd = withoutHeredocText(cmd);
-  return (
-    PIPE_TO_SHELL.test(cmd) ||
-    parts(cmd).some((p) => RISKY_PATTERNS.some((r) => r.test(p)) || (IN_PLACE_EDITS.some((r) => r.test(p)) && (!cwd || reachesOut(p, cwd))))
-  );
+  return PIPE_TO_SHELL.test(cmd) || PIPE_TO_SHELL.test(unquotedWords(cmd).join(" ")) || parts(cmd).some((p) => partIsRisky(p, cwd));
 }
 
 function plainWords(input: Record<string, unknown>): string | undefined {
