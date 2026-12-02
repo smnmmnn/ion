@@ -31,3 +31,7 @@ Ion reaches outside services such as Gmail, Notion or Slack only through Claude 
 - ion-core reads your connectors with `claude mcp list` every 30 minutes and tells the voice model which ones are signed in.
 - On top of that, Ion's policy decides per tool call: lookups only get the read tools, and a task asks you before a connector action that sends, posts, schedules or changes something.
 - If you ask Ion to add a connector ("can you add Slack?"), it tells you where to add it and doesn't start a task. The eval rule `connector_dispatched` flags a task started for this.
+
+## Computer use
+
+Seeing and driving Mac apps is allowed only in sessions open on your screen ("my controls"), never in background tasks or lookups, and only in allowed apps (at first Grok Bot, Notion, Figma and Messages). By default it is look-only: Ion may look, scroll and switch between those apps on its own, but never clicks or types. Full control is off unless you set `ION_COMPUTER_USE=control`, and then every click, keystroke and drag is asked, even in autonomous mode. Password managers, banking, terminals and System Settings are never allowed. Details in [Computer use](computer-use.md).

@@ -14,6 +14,9 @@ const { realtimeTools, ToolHandler } = await import("../src/tools.js");
 const { INSTRUCTIONS } = await import("../src/realtime.js");
 
 const SID = "3f2a9c1e-1111-4222-8333-444455556666";
+const { onScreenSettings } = await import("../src/computer-use.js");
+/** On-screen sessions carry Ion's computer-use rules and hook; look-only is the default (src/computer-use.ts). */
+const RULES = `'${JSON.stringify(onScreenSettings("look")).replace(/'/g, `'\\''`)}'`;
 const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
@@ -82,15 +85,15 @@ function setup() {
 }
 
 test("the screen opens the task's own session, never a copy", () => {
-  assert.equal(screenCommand({ cwd: "/Users/me/Dev/ion", sessionId: SID }), `cd '/Users/me/Dev/ion' && claude --resume ${SID}`);
-  assert.equal(screenCommand({ cwd: "/tmp/it's", sessionId: SID }), `cd '/tmp/it'\\''s' && claude --resume ${SID}`);
-  assert.equal(screenCommand({ cwd: "/tmp", sessionId: SID }, "Carry on, I'm watching"), `cd '/tmp' && claude --resume ${SID} 'Carry on, I'\\''m watching'`);
+  assert.equal(screenCommand({ cwd: "/Users/me/Dev/ion", sessionId: SID }), `cd '/Users/me/Dev/ion' && claude --settings ${RULES} --resume ${SID}`);
+  assert.equal(screenCommand({ cwd: "/tmp/it's", sessionId: SID }), `cd '/tmp/it'\\''s' && claude --settings ${RULES} --resume ${SID}`);
+  assert.equal(screenCommand({ cwd: "/tmp", sessionId: SID }, "Carry on, I'm watching"), `cd '/tmp' && claude --settings ${RULES} --resume ${SID} 'Carry on, I'\\''m watching'`);
   assert.equal(screenCommand({ cwd: "/tmp" }), undefined);
   assert.equal(screenCommand({ cwd: "/tmp", sessionId: "x; rm -rf ~" }), undefined);
 });
 
 test("my controls opens in the user's own terminal app", () => {
-  const cmd = `cd '/tmp' && claude --resume ${SID}`;
+  const cmd = `cd '/tmp' && claude --settings ${RULES} --resume ${SID}`;
   const terminal = terminalLaunch("Terminal", cmd);
   assert.equal(terminal.file, "osascript");
   assert.ok(terminal.args.some((a) => a.includes('tell application "Terminal" to do script')));

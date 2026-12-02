@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import path from "node:path";
+import { COMPUTER_USE_PREFIX, computerStep, currentMode, loadAllowlist } from "./computer-use.js";
 
 /**
  * What a worker may do without asking. Two layers:
@@ -175,6 +176,9 @@ function browserStep(action: string, input: Record<string, unknown>): Verdict {
  */
 export function classify(tool: string, input: Record<string, unknown>, cwd: string, blockedPath?: string): Verdict {
   if (tool.startsWith(CHROME)) return browserStep(tool.slice(CHROME.length), input);
+  // Workers are background sessions, so computer use is always refused here (src/computer-use.ts).
+  if (tool.startsWith(COMPUTER_USE_PREFIX))
+    return computerStep(tool.slice(COMPUTER_USE_PREFIX.length), input, { mode: currentMode(), session: "background", allowlist: loadAllowlist() });
   if (ALWAYS_ALLOW.has(tool)) return { kind: "allow" };
 
   if (EDIT_TOOLS.has(tool)) {
@@ -203,6 +207,8 @@ export function classify(tool: string, input: Record<string, unknown>, cwd: stri
 /** For the quick `lookup` path: only reads, never anything that changes or sends. */
 export function isReadOnlyTool(tool: string): boolean {
   if (READ_TOOLS.has(tool)) return true;
+  // Even a screenshot of the user's screen is out of bounds for a background lookup.
+  if (tool.startsWith(COMPUTER_USE_PREFIX)) return false;
   if (tool.startsWith("mcp__")) return !OUTBOUND_MCP.test(tool.split("__").pop() ?? tool);
   return false;
 }

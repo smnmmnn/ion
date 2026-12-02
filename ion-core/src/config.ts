@@ -24,6 +24,11 @@ export const config = {
   /** Give tasks the user's Chrome (Claude in Chrome) for sites without an API. ION_WORKER_CHROME=0 turns it off. */
   workerChrome: process.env.ION_WORKER_CHROME !== "0",
   /**
+   * Computer use in on-screen sessions: "look" (default: look and navigate, no clicks or keystrokes),
+   * "control" (full control: every click and keystroke asked) or "off". See src/computer-use.ts.
+   */
+  computerUse: process.env.ION_COMPUTER_USE ?? "",
+  /**
    * Where "my controls" opens a task's session: "Terminal" (default), "iTerm", or a shell command with
    * {command} where the session's command goes, e.g. "open -na Ghostty --args -e /bin/zsh -lc {command}".
    */
