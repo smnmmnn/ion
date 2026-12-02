@@ -1,9 +1,6 @@
 import AVFAudio
 import Foundation
 
-/// `IonEar --wake-test <folder> [--out file]`
-/// Plays every .wav in the folder through the real wake detector (padded with silence, at 4x speed)
-/// and reports whether it woke Ion or did nothing. Name clips `neg_*` when they should not trigger.
 final class WakeTest {
     private let clips: [URL]
     private let outPath: String?
@@ -42,17 +39,15 @@ final class WakeTest {
         }
 
         let detector = WakeWordDetector {
-            // Ready: the speech model is loaded.
             DispatchQueue.main.async { runNext(self.detector!) }
         }
         self.detector = detector
     }
 
-    /// Feeds 1 s of silence, the clip, then 2 s of silence at 4x speed; reports what fired.
     private func playClip(_ url: URL, into detector: WakeWordDetector, done: @escaping (String) -> Void) {
         guard let file = try? AVAudioFile(forReading: url) else { return done("unreadable") }
         let format = file.processingFormat
-        let chunk = AVAudioFrameCount(format.sampleRate / 10) // 100 ms
+        let chunk = AVAudioFrameCount(format.sampleRate / 10)
         var buffers: [AVAudioPCMBuffer] = []
         func silence(_ seconds: Double) {
             for _ in 0..<Int(seconds * 10) {
@@ -76,7 +71,6 @@ final class WakeTest {
             guard !finished else { return }
             finished = true
             detector.stop()
-            // Let the engine wind down before the next clip.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(result) }
         }
         detector.onWake = { result = "wake"; complete() }
@@ -89,7 +83,6 @@ final class WakeTest {
                 index += 1
             } else {
                 timer.invalidate()
-                // Give the recognizer a moment to report the end of the clip.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { complete() }
             }
         }

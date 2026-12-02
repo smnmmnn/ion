@@ -31,7 +31,7 @@ test("checkSpoken: nothing heard, unclear, the opposite, or the wanted answer", 
   assert.match((await checkSpoken("yes", "merge it", clock))!.error, /sound like no/);
   heardUser("Yeah, go ahead.", now);
   assert.equal(await checkSpoken("yes", "merge it", clock), undefined);
-  now += 120_000; // a yes from two minutes ago doesn't answer a new question
+  now += 120_000;
   assert.match((await checkSpoken("yes", "merge it", clock))!.error, /haven't heard/);
 });
 
@@ -59,7 +59,6 @@ test("answer_decision won't take a mumble or an answer to something else", async
   const { workers, permission, answer } = setup();
   heardUser("Běr.");
   assert.equal((await answer("yes")).not_answered, true);
-  // 10:34 this morning: the user asked to delete another item, and Ion said no to this decision for them.
   heardUser("Yeah, you can delete that task. It's not relevant anymore.");
   const refused = await answer("no");
   assert.equal(refused.not_answered, true);
@@ -80,7 +79,7 @@ test("merging and dropping an improvement need the user's own yes, not just user
   const tools = new ToolHandler(store, new Workers(store, attention), attention, () => {}, loop);
   const act = async (action: string) => (await tools.handle("act_on_feedback", JSON.stringify({ feedback_id: "f1", action, user_confirmed: true }))) as Record<string, unknown>;
 
-  heardUser("Nono."); // 09:53 this morning, taken as a yes to merge
+  heardUser("Nono.");
   const merge = await act("merge");
   assert.equal(merge.not_merged, true);
   assert.match(String(merge.how_to_ask), /Name the improvement/);

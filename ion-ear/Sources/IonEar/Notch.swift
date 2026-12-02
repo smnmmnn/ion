@@ -1,7 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// What the notch shows. Hidden when idle; grows a chin below the notch while a conversation is open.
 enum NotchState: Equatable {
     case idle, listening, userSpeaking, thinking, ionSpeaking
 }
@@ -15,22 +14,16 @@ final class NotchModel: ObservableObject {
     @Published var hotkeyHint = ""
     var onClick: (() -> Void)?
 
-    // Written by the audio callbacks (on main), read every frame by the waveform.
-    // Not published, so audio doesn't churn the SwiftUI tree.
     var micLevel: Float = 0
     var outLevel: Float = 0
     let motion = NotchMotion()
 
-    /// The notch grows straight down by this much, at its own width; the ribbon lives in that strip.
     static let drop: CGFloat = 24
     nonisolated static let flare: CGFloat = 6
-    /// On hover it widens into a card with the details below the ribbon.
     static let expandedWidth: CGFloat = 340
     static let detailsHeight: CGFloat = 50
 }
 
-/// A borderless panel above the menu bar, centred on the notch, on every Space and over full-screen apps.
-/// It ignores the mouse except while hovered, so it never steals clicks from the menu bar.
 final class NotchOverlay {
     let model = NotchModel()
     private let panel: NSPanel
@@ -58,14 +51,12 @@ final class NotchOverlay {
         hoverTimer = Timer.onMain(after: 0.08, repeats: true) { [weak self] _ in self?.trackHover() }
     }
 
-    /// The notch is the gap between the two menu-bar areas on either side of the camera.
     private func layout() {
         let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
         screenFrame = screen.frame
         if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             model.notchSize = CGSize(width: screenFrame.width - left.width - right.width, height: screen.safeAreaInsets.top)
         } else {
-            // No notch: a pill of the same proportions, sitting in the menu bar.
             model.notchSize = CGSize(width: 160, height: NSStatusBar.system.thickness)
         }
         let n = model.notchSize
@@ -74,13 +65,11 @@ final class NotchOverlay {
         panel.setFrame(NSRect(x: screenFrame.midX - width / 2, y: screenFrame.maxY - height, width: width, height: height), display: true)
     }
 
-    /// Polls the pointer instead of using event monitors: no permissions needed, and cheap at 12 Hz.
     private func trackHover() {
         let mouse = NSEvent.mouseLocation
         let n = model.notchSize
         let rect: NSRect
         if model.hovered {
-            // Once open, stay open while the pointer is anywhere over the expanded card.
             let w = max(n.width, NotchModel.expandedWidth) + 2 * NotchModel.flare
             let h = n.height + NotchModel.drop + NotchModel.detailsHeight
             rect = NSRect(x: screenFrame.midX - w / 2, y: screenFrame.maxY - h, width: w, height: h).insetBy(dx: -6, dy: -6)
@@ -90,7 +79,6 @@ final class NotchOverlay {
         }
         let inside = rect.contains(mouse)
         if inside && !model.hovered {
-            // A short dwell, so passing through on the way to a menu doesn't pop it open.
             if hoverSince == nil { hoverSince = Date() }
             if Date().timeIntervalSince(hoverSince!) > 0.2 { setHovered(true) }
         } else if !inside {
@@ -115,12 +103,9 @@ final class NotchOverlay {
     }
 }
 
-/// Lets the first click land even though Ion never becomes the active app.
 private final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
-
-// MARK: - View
 
 private struct NotchView: View {
     @ObservedObject var model: NotchModel
@@ -129,7 +114,6 @@ private struct NotchView: View {
         let n = model.notchSize
         let active = model.state != .idle
         let expanded = model.hovered
-        // Collapsed: the notch, extended down. Hovered: a wider card with the details underneath.
         let bodyWidth = expanded ? max(n.width, NotchModel.expandedWidth) : n.width
         let height = n.height + ((active || expanded) ? NotchModel.drop : 0) + (expanded ? NotchModel.detailsHeight : 0)
         let visible = active || expanded
@@ -138,7 +122,7 @@ private struct NotchView: View {
             ZStack(alignment: .top) {
                 NotchShape(bottomRadius: expanded ? 18 : 12).fill(Color.black)
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: n.height) // the camera housing
+                    Color.clear.frame(height: n.height)
                     Wing(model: model)
                         .frame(width: n.width - 28, height: NotchModel.drop - 4)
                         .frame(height: NotchModel.drop, alignment: .top)
@@ -164,7 +148,6 @@ private struct NotchView: View {
     }
 }
 
-/// The notch outline: straight top that flares into the menu bar, rounded bottom corners.
 private struct NotchShape: Shape {
     var bottomRadius: CGFloat
     var animatableData: CGFloat {
@@ -189,12 +172,10 @@ private struct NotchShape: Shape {
     }
 }
 
-/// Two voices, two palettes (after ElevenLabs' motion identity): silver silk for you, deep-to-icy blue for Ion.
 private struct Palette {
     let deepRGB: (Double, Double, Double)
     let lightRGB: (Double, Double, Double)
     var light: Color { mix(1) }
-    /// Deep at 0, light at 1. Mixed by hand: cheaper per frame than layering two strokes.
     func mix(_ t: Double) -> Color {
         Color(red: deepRGB.0 + (lightRGB.0 - deepRGB.0) * t,
               green: deepRGB.1 + (lightRGB.1 - deepRGB.1) * t,
@@ -224,20 +205,15 @@ private extension NotchState {
         }
     }
 
-    /// "Resting" motion (slow, low swell) vs "realtime" motion driven by the voice level.
     var followsVoice: Bool { self == .listening || self == .userSpeaking || self == .ionSpeaking }
 }
 
-/// One frame of motion, passed to the ribbon by value. It must be a value that changes every frame:
-/// a view handed the same object each time looks unchanged to SwiftUI and is never redrawn.
 struct MotionFrame: Equatable {
     var level: Double = 0
     var flow: Double = 0
     var twist: Double = 0
 }
 
-/// Per-frame motion state. Speeds change with the voice, so phases are integrated rather than
-/// computed from the clock: that keeps the motion continuous when the level jumps.
 final class NotchMotion {
     private var current = MotionFrame()
     private var last: Date?
@@ -245,7 +221,6 @@ final class NotchMotion {
     func tick(_ now: Date, state: NotchState, target: Double) -> MotionFrame {
         let dt = min(0.05, last.map { now.timeIntervalSince($0) } ?? 0)
         last = now
-        // Fast attack, slow release: reads as speech rather than flicker.
         current.level += (target - current.level) * (target > current.level ? 0.40 : 0.08)
         let voice = state.followsVoice ? current.level : 0
         current.flow += dt * (state == .thinking ? 3.2 : 1.1 + voice * 5)
@@ -254,7 +229,6 @@ final class NotchMotion {
     }
 }
 
-/// The ribbon below the notch, driven by one clock.
 private struct Wing: View {
     @ObservedObject var model: NotchModel
 
@@ -268,8 +242,6 @@ private struct Wing: View {
     }
 }
 
-/// A silk ribbon of fine lines, each a sum of two travelling sines. A per-line offset that rolls
-/// along the length gives the band thickness, so it opens and folds. Tapers to a thread at both ends.
 private struct Ribbon: View {
     let state: NotchState
     let motion: MotionFrame
@@ -298,7 +270,6 @@ private struct Ribbon: View {
                     let point = CGPoint(x: CGFloat(fx) * size.width, y: mid - CGFloat(y * envelope) * mid)
                     s == 0 ? path.move(to: point) : path.addLine(to: point)
                 }
-                // Shade across the band: one face catches the light, the other falls into the deep tone.
                 let c = p.mix(0.5 + 0.5 * sin(u * .pi * 1.6 + motion.twist * 0.7))
                 ctx.stroke(path, with: .linearGradient(
                     Gradient(colors: [c.opacity(0), c, c, c.opacity(0)]),
@@ -308,7 +279,6 @@ private struct Ribbon: View {
     }
 }
 
-/// Shown on hover: what Ion is doing, the last thing said, and how to talk.
 private struct Details: View {
     @ObservedObject var model: NotchModel
 
@@ -333,7 +303,6 @@ private struct Details: View {
     }
 }
 
-/// `IonEar --notch-demo`: the overlay alone, stepping through every state with synthetic audio.
 final class NotchDemo {
     private let overlay = NotchOverlay()
     private var timer: Timer?
@@ -357,7 +326,6 @@ final class NotchDemo {
             let step = only.flatMap { name in steps.first { "\($0.0)" == name } } ?? steps[index]
             self.overlay.setState(step.0)
             if !step.1.isEmpty && self.overlay.model.lastLine != step.1 { self.overlay.model.lastLine = step.1 }
-            // Speech-like envelope: syllables riding on phrases.
             let speech = Float(max(0, sin(t * 2.1)) * (0.55 + 0.45 * abs(sin(t * 13))))
             self.overlay.model.micLevel = step.0 == .userSpeaking ? speech : 0.05
             self.overlay.model.outLevel = step.0 == .ionSpeaking ? speech : 0

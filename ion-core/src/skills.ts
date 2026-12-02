@@ -3,16 +3,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 
-/**
- * The skills registry: a manifest (registry.json) listing skills Ion can recommend, what each
- * one lets a task do, and how it's installed. The manifest lives in a separate skills repo;
- * skills/registry.json in this repo is the seed copy. See docs/skills.md.
- *
- * This module only reads and recommends. Installing a skill is a separate step that always
- * needs the user's spoken yes, and a skill's own steps still go through the permission policy.
- */
-
-/** read: looks only. act: sends, posts, creates or changes something. sensitive: reads private data (messages, money, health). */
 export const ACCESS = ["read", "act", "sensitive"] as const;
 export type Access = (typeof ACCESS)[number];
 
@@ -39,7 +29,6 @@ export function loadRegistry(file: string): Registry {
   return parseRegistry(readFileSync(file, "utf8"));
 }
 
-/** Names of skills already installed for Claude Code (folders with a SKILL.md). */
 export function installedSkills(dir = join(homedir(), ".claude", "skills")): Set<string> {
   if (!existsSync(dir)) return new Set();
   return new Set(
@@ -49,11 +38,6 @@ export function installedSkills(dir = join(homedir(), ".claude", "skills")): Set
   );
 }
 
-/**
- * One line naming the installed skills and what each is for, so the voice model can answer
- * "what can you do?" concretely instead of in generalities (feedback f29). Uses the first
- * sentence of each SKILL.md description, capped so the prompt stays small.
- */
 export function describeSkills(dir = join(homedir(), ".claude", "skills"), max = 25): string {
   const items = [...installedSkills(dir)]
     .sort()
@@ -70,11 +54,8 @@ export function describeSkills(dir = join(homedir(), ".claude", "skills"), max =
 export interface Recommendation {
   name: string;
   description: string;
-  /** The strongest access the skill asks for. */
   access: Access;
-  /** True when the skill can act as the user or read sensitive data: installing and using it needs a clear yes. */
   needsYes: boolean;
-  /** One plain sentence the voice model can say. */
   say: string;
 }
 
@@ -84,10 +65,6 @@ export function strongestAccess(skill: SkillEntry): Access {
   return skill.permissions.reduce<Access>((top, p) => (RANK[p.access] > RANK[top] ? p.access : top), "read");
 }
 
-/**
- * Finds skills that would cover a request Ion can't handle yet: not installed, and a trigger
- * or capability matches the request. Read-only skills come first. Never installs anything.
- */
 export function recommendSkills(request: string, registry: Registry, installed: Set<string>, max = 2): Recommendation[] {
   const text = request.toLowerCase();
   const has = (phrase: string) => new RegExp(`\\b${phrase.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text);

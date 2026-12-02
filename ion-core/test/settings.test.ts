@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-// Set before importing: an unknown voice from the environment, with an empty Ion home.
 const home = mkdtempSync(join(tmpdir(), "ion-test-"));
 process.env.ION_HOME = home;
 process.env.ION_VOICE = "not-a-voice";

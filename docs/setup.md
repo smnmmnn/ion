@@ -23,7 +23,7 @@ These are optional. Without them, Ion still runs but does less:
 | `jq` | The `ion-review` skill |
 | English | Wake phrases, the voice's instructions and its spoken updates are in English. Set `wakeLocale` and `wakePhrases` in `ear.json` for another language; Ion still answers in the language you speak |
 
-Your connectors and project folders are passed to speech recognition as hints, so their names are heard right more often.
+Up to eight of your connectors are passed to speech recognition as hints, so their names are heard right more often. The voice model also knows your project folders.
 
 ## 1. Check Claude Code
 
@@ -42,6 +42,8 @@ ion-ear/scripts/make-signing-cert.sh      # once, so macOS keeps Ion's permissio
 ```
 
 `./ion` installs ion-core's dependencies, checks that it typechecks, builds the ear into `ion-ear/build/Ion.app`, then starts both. A waveform icon appears in the menu bar. Run it again after any change, yours or a worker's: it rebuilds and restarts both. If a task is running, a decision is waiting or a conversation is open, it stops and tells you. `--now` restarts anyway.
+
+Ion is a menu-bar app, so it has no Dock icon most of the time. Its app icon (a blue waveform) shows in Finder, Spotlight and System Settings, and in the Dock and Cmd-Tab while the Tasks window is open. The icon is `ion-ear/Resources/AppIcon.icns`, drawn in code by `ion-ear/scripts/make-icon.swift`; change that script and run `swift scripts/make-icon.swift` in `ion-ear` to redraw it. `bundle.sh` copies it into the app.
 
 ion-core runs in the background as a launchd agent (`dev.ion.core`). It starts when you log in, comes back if it crashes, and still reloads itself after code changes, never mid-task or mid-sentence (see [Development](development.md#auto-restart)). If you started one by hand in a terminal, `./ion` stops it first.
 

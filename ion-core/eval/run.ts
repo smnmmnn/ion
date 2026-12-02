@@ -1,17 +1,3 @@
-/**
- * Replays recorded conversations against the current instructions and tools, then checks
- * both the recording and the replay against the rules in rules.ts plus an LLM judge.
- *
- *   npm run eval                      # every case in ~/.ion/eval-cases (ION_EVAL_CASES)
- *   npm run eval -- first-run         # one case
- *   npm run eval -- --no-judge        # rules only, no Claude call
- *   npm run eval -- --turns 20        # only the first 20 turns of each case
- *
- * The replay is text-only: user utterances are sent as text and tools return what they
- * returned in the recording (or a stand-in when the replay calls something new). It costs
- * OpenAI Realtime text tokens; the judge runs on your Claude Code login.
- * Results go to ~/.ion/evals/<time>-<promptVersion>.json.
- */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,7 +9,6 @@ import { checkTurns, RULES } from "./rules.js";
 import { standIn } from "./standins.js";
 import type { EvalCase, Issue, OutputItem, Turn } from "./types.js";
 
-// Load the real .env (for OPENAI_API_KEY), but keep the replay's task store away from ~/.ion.
 const realHome = process.env.ION_HOME ?? join(homedir(), ".ion");
 process.env.ION_HOME = mkdtempSync(join(tmpdir(), "ion-eval-"));
 const { config } = await import("../src/config.js");
@@ -37,7 +22,6 @@ const { values, positionals } = parseArgs({
   options: { "no-judge": { type: "boolean" }, turns: { type: "string" } },
 });
 
-// Cases are transcripts of real conversations, so they live on this Mac only, never in the repo.
 const casesDir = process.env.ION_EVAL_CASES ?? join(realHome, "eval-cases");
 const caseFiles = readdirSync(casesDir).filter((f) => f.endsWith(".json") && (!positionals.length || positionals.includes(f.replace(/\.json$/, ""))));
 if (!caseFiles.length) {
@@ -48,9 +32,6 @@ if (!config.openaiKey) {
   console.error("OPENAI_API_KEY is not set in ion-core/.env");
   process.exit(1);
 }
-
-// ---------- Replay ----------
-
 
 class RealtimeText {
   private ws: WebSocket;
@@ -138,8 +119,6 @@ async function replay(evalCase: EvalCase, maxTurns: number): Promise<Turn[]> {
   return replayed;
 }
 
-// ---------- Judge ----------
-
 const capabilities = INSTRUCTIONS.slice(INSTRUCTIONS.indexOf("What you can do"), INSTRUCTIONS.indexOf("Ending:")).trim();
 
 function transcriptText(turns: Turn[]) {
@@ -181,8 +160,6 @@ ${transcriptText(turns)}`;
     return [];
   }
 }
-
-// ---------- Report ----------
 
 const JUDGE_RULES: Record<string, string> = {
   wrong_capability: "Claims a capability it lacks, or denies one it has",

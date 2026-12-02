@@ -1,15 +1,3 @@
-/**
- * Each conversation's numbers, on screen, and any voice-error alarm Ion would file.
- * For what actually went wrong, run the ion-review skill (skills/ion-review).
- *
- *   npm run retro                       # the last 5 conversations
- *   npm run retro -- <id|file> ...      # those conversations
- *   npm run retro -- --all              # every conversation in ~/.ion/sessions
- *   npm run retro -- --apply [--all|<id> ...]   # file the alarms, through the running ion-core
- *
- * Without --apply nothing is written. --apply asks the running ion-core to do it (POST /retro),
- * so the improvement list has one writer.
- */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";

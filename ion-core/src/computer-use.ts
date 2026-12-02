@@ -6,51 +6,24 @@ import { fileURLToPath } from "node:url";
 import { config } from "./config.js";
 import { readJson } from "./util.js";
 
-/**
- * Computer use (seeing and driving native Mac apps): guardrails only, no capture or input of our
- * own. See docs/computer-use.md for the model and docs/design/computer-use.md for the phases.
- *
- * The rules, enforced here rather than in a prompt:
- * - Three modes (ION_COMPUTER_USE): "look" (the default) lets Ion look and navigate on its own,
- *   with no clicks or keystrokes at all; "control" (full control) is off unless set, and asks
- *   before every click and keystroke; "off" refuses everything.
- * - Only in on-screen sessions (a task the user opened with "my controls"). Background workers
- *   and lookups are always refused: nobody is watching the screen they would be driving.
- * - Only in apps on the allowlist. Without ~/.ion/computer-use.json it is DEFAULT_ALLOWLIST
- *   (Grok Bot, Notion, Figma, Messages); a broken file allows nothing. Some apps are blocked
- *   whatever the list says.
- * - Writes (clicks, typing, keys, drags) are refused in look mode and asked every time in control
- *   mode, even in autonomous mode. Unknown actions count as writes.
- */
-
 export type ComputerUseMode = "off" | "look" | "control";
 export type Session = "on-screen" | "background";
 export type ActionKind = "read" | "navigate" | "write";
 
-/** The server name Claude Code uses for its built-in computer use. Its tools are `mcp__computer-use__<action>`. */
 export const COMPUTER_USE_PREFIX = "mcp__computer-use__";
 const SERVER = COMPUTER_USE_PREFIX.slice(0, -2);
 
-/** Looking only: no input events at all. */
 const READ_ACTIONS = new Set(["screenshot", "zoom", "cursor_position", "wait", "list_granted_applications", "get_frontmost_application"]);
-/** Moving around without changing anything: scrolling, moving the pointer, bringing an allowed app to the front. */
 const NAVIGATE_ACTIONS = new Set(["scroll", "mouse_move", "open_application", "switch_application"]);
-/** The input actions Claude Code's computer use has. Any other action counts as a write too. */
 const WRITE_ACTIONS = ["left_click", "right_click", "middle_click", "double_click", "triple_click", "left_click_drag", "left_mouse_down", "left_mouse_up", "type", "key", "hold_key"];
-/** Asking Claude Code for an app. Ion checks the apps against its allowlist; Claude Code then asks the user. */
 const REQUEST_ACCESS = "request_access";
 
-/** read, navigate or write. Anything not known to be safe is a write (fail closed). */
 export function actionKind(action: string): ActionKind {
   if (READ_ACTIONS.has(action)) return "read";
   if (NAVIGATE_ACTIONS.has(action)) return "navigate";
   return "write";
 }
 
-/**
- * Never allowed, whatever the allowlist says: secrets, money, shells that run anything, the
- * settings that grant these permissions, and the Claude and Ion apps themselves.
- */
 export const BLOCKED_APPS: { id: string; why: string }[] = [
   { id: "com.apple.keychainaccess", why: "it holds passwords" },
   { id: "com.apple.Passwords", why: "it holds passwords" },
@@ -68,15 +41,11 @@ export const BLOCKED_APPS: { id: string; why: string }[] = [
   { id: "dev.ion.ear", why: "it is Ion itself" },
 ];
 
-/** Name patterns blocked as a backstop for apps whose bundle id isn't listed above. */
 const BLOCKED_NAMES = /\b(keychain|password|1password|bitwarden|bank|banking|trading|broker|wallet|crypto|paypal|terminal|iterm|ghostty|warp|script editor|system settings|system preferences)\b/i;
 
 export interface AllowedApp {
-  /** The app's bundle id, e.g. com.apple.dt.Xcode. Find it with: osascript -e 'id of app "Xcode"' */
   id: string;
-  /** Optional name, for messages and for matching apps asked for by name. */
   name?: string;
-  /** "view": look only. "navigate" (default): look, scroll, move the pointer, bring it to the front. */
   access?: "view" | "navigate";
 }
 
@@ -84,10 +53,6 @@ export interface Allowlist {
   apps: AllowedApp[];
 }
 
-/**
- * The first allowlist, used while ~/.ion/computer-use.json doesn't exist (the user's rollout
- * decision of 2 Dec 2026). Writing that file replaces it entirely; `{"apps": []}` allows nothing.
- */
 export const DEFAULT_ALLOWLIST: Allowlist = {
   apps: [
     { id: "com.anysphere.sand", name: "Grok Bot", access: "navigate" },
@@ -99,7 +64,6 @@ export const DEFAULT_ALLOWLIST: Allowlist = {
 
 export const ALLOWLIST_FILE = () => join(config.home, "computer-use.json");
 
-/** Reads ~/.ion/computer-use.json. Missing means DEFAULT_ALLOWLIST; broken means empty: no app is allowed. */
 export function loadAllowlist(file = ALLOWLIST_FILE()): Allowlist {
   if (!existsSync(file)) return { apps: DEFAULT_ALLOWLIST.apps.map((a) => ({ ...a })) };
   const raw = readJson<{ apps?: unknown }>(file, {});
@@ -111,10 +75,6 @@ export function loadAllowlist(file = ALLOWLIST_FILE()): Allowlist {
   };
 }
 
-/**
- * ION_COMPUTER_USE: "look" (the default), "control" (full control, opt-in) or "off". Anything
- * unrecognised is off and says why, so a typo never grants more than was meant.
- */
 export function parseMode(value: string | undefined): { mode: ComputerUseMode; warning?: string } {
   const v = (value ?? "").trim().toLowerCase();
   if (v === "" || v === "look" || v === "on" || v === "1") return { mode: "look" };
@@ -131,7 +91,6 @@ export function blockedReason(app: { id?: string; name?: string }): string | und
   return undefined;
 }
 
-/** Words that mean a write acts as the user or can't be undone; the question then says so. */
 const ACTS_AS_USER = /\b(send|submit|post|publish|share|reply|forward|delete|remove|trash|erase|empty|buy|purchase|pay|transfer|order|accept|decline|invite|sign ?out|log ?out|save|apply|confirm|allow|install|update)\b/i;
 
 export type ComputerVerdict = { kind: "allow" } | { kind: "deny"; reason: string } | { kind: "ask"; question: string; risky: true; always: true };
@@ -140,16 +99,10 @@ export interface ComputerContext {
   mode: ComputerUseMode;
   session: Session;
   allowlist: Allowlist;
-  /** The app the action lands on (frontmost, or under the pointer), as resolved by the caller, not as the model named it. */
   app?: { id?: string; name?: string };
-  /**
-   * True in Claude Code's on-screen sessions: there every action is confined to the apps granted
-   * through request_access, and Ion checks those apps against the allowlist at that step instead.
-   */
   appCheckedAtAccess?: boolean;
 }
 
-/** What a step does in plain words, for the spoken question. */
 function describe(action: string, input: Record<string, unknown>): string {
   const target = [input.element, input.label, input.target, input.description].find((x) => typeof x === "string" && x.trim()) as string | undefined;
   const text = typeof input.text === "string" ? input.text : undefined;
@@ -160,7 +113,6 @@ function describe(action: string, input: Record<string, unknown>): string {
   return action.replace(/_/g, " ");
 }
 
-/** The apps a request_access call names, as strings or {name, bundleId} objects. */
 export function requestedApps(input: Record<string, unknown>): { id?: string; name?: string }[] {
   const raw = Array.isArray(input.apps) ? input.apps : Array.isArray(input.applications) ? input.applications : input.app !== undefined ? [input.app] : [];
   const out: { id?: string; name?: string }[] = [];
@@ -176,13 +128,11 @@ export function requestedApps(input: Record<string, unknown>): { id?: string; na
   return out;
 }
 
-/** The allowlist entry for an app, matched by bundle id, or by name when the caller only has a name. */
 function findAllowed(list: Allowlist, app: { id?: string; name?: string }): AllowedApp | undefined {
   const eq = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
   return list.apps.find((a) => eq(a.id, app.id) || eq(a.name, app.name) || eq(a.name, app.id));
 }
 
-/** Refused, blocked or unlisted: the reason; otherwise the allowlist entry. */
 function checkApp(list: Allowlist, app: { id?: string; name?: string }): { deny: string } | { allowed: AllowedApp } {
   const label = app.name ?? app.id;
   const blocked = blockedReason(app);
@@ -195,10 +145,6 @@ function checkApp(list: Allowlist, app: { id?: string; name?: string }): { deny:
 const LOOK_ONLY =
   "Computer use is in look-only mode: looking and navigating only, no clicks, typing or key presses. Full control is off; the user can turn it on with ION_COMPUTER_USE=control, and every click and keystroke is then asked.";
 
-/**
- * The verdict for one computer-use step. Order matters: mode, session and app are checked before
- * the action, so a refused setup never turns into a question.
- */
 export function computerStep(action: string, input: Record<string, unknown>, ctx: ComputerContext): ComputerVerdict {
   if (ctx.mode === "off") return { kind: "deny", reason: "Computer use is off (ION_COMPUTER_USE). Use app scripting or Claude in Chrome instead, or say it can't be done without it." };
   if (ctx.session !== "on-screen")
@@ -231,20 +177,12 @@ export function computerStep(action: string, input: Record<string, unknown>, ctx
     if (allowed?.access === "view") return { kind: "deny", reason: `${label} is view-only on the allowlist: looking is fine, ${action.replace(/_/g, " ")} isn't.` };
     return { kind: "allow" };
   }
-  // Writes: refused in look mode; asked every time in control mode, even in autonomous mode.
   if (ctx.mode === "look") return { kind: "deny", reason: LOOK_ONLY };
   const what = describe(action, input);
   const acts = ACTS_AS_USER.test(JSON.stringify(input));
   return { kind: "ask", question: `${what} in ${label}${acts ? ", which acts as you" : ""}`, risky: true, always: true };
 }
 
-/**
- * Claude Code permission rules for an on-screen session ("my controls"), passed with --settings.
- * Off: computer use is denied outright. Look: looking and navigating are allowed, and every write
- * is denied. Control: every write is an ask rule, which wins over any allow rule the user may
- * have. request_access has no rule, so Claude Code asks unless Ion's hook (below) allows it, and
- * any other tool from the server is asked too, because Claude Code asks for MCP tools no rule allows.
- */
 export function onScreenPermissions(mode: ComputerUseMode): { allow?: string[]; ask?: string[]; deny?: string[] } {
   if (mode === "off") return { deny: [SERVER] };
   const allow = [...READ_ACTIONS, ...NAVIGATE_ACTIONS].map((a) => COMPUTER_USE_PREFIX + a);
@@ -254,27 +192,17 @@ export function onScreenPermissions(mode: ComputerUseMode): { allow?: string[]; 
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** The command for Ion's PreToolUse hook (scripts/computer-use-hook.ts), with absolute paths so it runs from any folder. */
 export function hookCommand(mode: ComputerUseMode): string {
   const script = fileURLToPath(new URL("../scripts/computer-use-hook.ts", import.meta.url));
   return [process.execPath, "--import", import.meta.resolve("tsx"), script, mode].map(shellQuote).join(" ");
 }
 
-/**
- * The whole --settings object for an on-screen session: the permission rules, plus (unless off) a
- * PreToolUse hook that runs computerStep on every computer-use call, so Ion's mode, allowlist and
- * blocked apps apply there too, and a write's question names what it does.
- */
 export function onScreenSettings(mode: ComputerUseMode, hook = hookCommand(mode)): Record<string, unknown> {
   const permissions = onScreenPermissions(mode);
   if (mode === "off") return { permissions };
   return { permissions, hooks: { PreToolUse: [{ matcher: `${COMPUTER_USE_PREFIX}.*`, hooks: [{ type: "command", command: hook }] }] } };
 }
 
-/**
- * The hook's answer for one tool call (Claude Code's PreToolUse input → output). Anything it can't
- * read is denied: a failing hook must never let a step through.
- */
 export function hookDecision(event: { tool_name?: unknown; tool_input?: unknown }, mode: ComputerUseMode, allowlist: Allowlist): { hookSpecificOutput: { hookEventName: "PreToolUse"; permissionDecision: "allow" | "deny" | "ask"; permissionDecisionReason: string } } {
   const out = (permissionDecision: "allow" | "deny" | "ask", permissionDecisionReason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision, permissionDecisionReason } });
   const tool = typeof event.tool_name === "string" ? event.tool_name : "";
@@ -286,29 +214,21 @@ export function hookDecision(event: { tool_name?: unknown; tool_input?: unknown 
   return out("ask", `Ion asks: ${v.question}?`);
 }
 
-// ---- Environment checks ----
-
 export type ProblemCode = "off" | "not-macos" | "macos-too-old" | "background" | "no-screen-recording" | "no-accessibility" | "empty-allowlist" | "check-failed";
 
 export interface Problem {
   code: ProblemCode;
-  /** Plain words, fit to be spoken. */
   message: string;
-  /** What the user does about it. */
   fix: string;
 }
 
 export interface EnvDeps {
   platform: NodeJS.Platform;
-  /** Darwin kernel release, e.g. "25.1.0" (macOS 26). */
   darwinRelease: string;
-  /** True when Screen Recording is granted. Never prompts. */
   screenRecording(): Promise<boolean>;
-  /** True when Accessibility is granted. Never prompts. */
   accessibility(): Promise<boolean>;
 }
 
-/** macOS 14 (Darwin 23) is the oldest the Claude apps support for computer use. */
 const MIN_DARWIN = 23;
 
 const jxa = (script: string) =>
@@ -318,14 +238,9 @@ const jxa = (script: string) =>
     ),
   );
 
-/**
- * Preflight checks only: they report, and never make macOS show a question. They check the
- * process that runs them (osascript under ion-core's node), which is the one that needs the grant.
- */
 export const macDeps: EnvDeps = {
   platform: process.platform,
   darwinRelease: release(),
-  // CGPreflightScreenCaptureAccess isn't in JXA's CoreGraphics bridge, so bind it by hand.
   screenRecording: () => jxa(`ObjC.bindFunction("CGPreflightScreenCaptureAccess", ["bool", []]); String($.CGPreflightScreenCaptureAccess())`),
   accessibility: () => jxa(`ObjC.import("ApplicationServices"); String($.AXIsProcessTrusted())`),
 };
@@ -335,10 +250,6 @@ export interface EnvReport {
   problems: Problem[];
 }
 
-/**
- * Can computer use run here, now, for this kind of session? Every problem is listed, not just
- * the first, so the user can fix them in one go.
- */
 export async function checkEnvironment(ctx: { mode: ComputerUseMode; session: Session; allowlist: Allowlist }, deps: EnvDeps = macDeps): Promise<EnvReport> {
   const problems: Problem[] = [];
   if (ctx.mode === "off") problems.push({ code: "off", message: "Computer use is off.", fix: "Remove ION_COMPUTER_USE=off from ion-core/.env (look-only is the default) and restart Ion." });
@@ -365,7 +276,6 @@ export async function checkEnvironment(ctx: { mode: ComputerUseMode; session: Se
   return { ready: problems.length === 0, problems };
 }
 
-/** For ./ion permissions and logs: one line per problem, or a single ready line. */
 export function envReportText(r: EnvReport, mode: ComputerUseMode = "look"): string {
   if (r.ready)
     return mode === "control"
@@ -374,7 +284,6 @@ export function envReportText(r: EnvReport, mode: ComputerUseMode = "look"): str
   return ["computer use: not available", ...r.problems.map((p) => `  - ${p.message} ${p.fix}`)].join("\n");
 }
 
-/** The current mode, from ION_COMPUTER_USE. */
 export function currentMode(): ComputerUseMode {
   return parseMode(config.computerUse).mode;
 }

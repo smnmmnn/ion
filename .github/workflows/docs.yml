@@ -1,23 +1,5 @@
 name: Docs review
 
-# After code changes land on main, Claude checks whether docs/ still describes Ion correctly.
-# If something user-facing changed, Claude edits docs/ (and the README's list of pages, if it
-# adds one), and the job pushes that to a docs/update-* branch and opens a pull request.
-# It never pushes to main.
-#
-# Safeguards (added after a docs PR tried to switch the talk shortcut back to the old one):
-# - The talk shortcut in docs/ must match the default in ion-ear's Config.swift
-#   (.github/scripts/check-talk-shortcut.sh); otherwise no pull request is opened.
-# - If main has moved on and changed the same doc pages since the reviewed commit, the edit is
-#   outdated and is dropped; the next run reviews the newer code.
-# - If the edit removes doc lines that the pushed commits themselves added, the PR gets the
-#   "needs-careful-review" label and a warning at the top.
-# - Every PR it opens gets the "automation" and "documentation" labels and asks the repo owner
-#   for a review. Nothing is merged automatically.
-#
-# It runs the Claude Code CLI directly, because claude-code-action doesn't accept push events.
-# Needs the CLAUDE_CODE_OAUTH_TOKEN repository secret (make one with `claude setup-token`);
-# without it the job does nothing.
 on:
   push:
     branches: [main]
@@ -71,7 +53,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # A manual run or a new branch has no usable "before": review the last 10 commits.
           if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             BEFORE=$(git rev-list --max-count=11 "$AFTER" | tail -1)
           fi
@@ -114,12 +95,10 @@ jobs:
             > /tmp/summary.md 2>&1 || { echo "Claude Code failed:"; cat /tmp/summary.md; exit 1; }
           cat /tmp/summary.md
 
-          # Only docs/ and README.md are committed, whatever else changed.
           if [ -z "$(git status --porcelain -- docs README.md)" ]; then
             echo "No docs changes needed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # Safeguard 1: the talk shortcut in the docs must match the code.
           if ! .github/scripts/check-talk-shortcut.sh > /tmp/shortcut.txt 2>&1; then
             cat /tmp/shortcut.txt
             { echo "Docs edit rejected: it names the wrong talk shortcut."; echo '```'; cat /tmp/shortcut.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -128,7 +107,6 @@ jobs:
 
           CHANGED=$(git status --porcelain -- docs README.md | awk '{print $NF}')
 
-          # Safeguard 2: drop the edit if main has since changed the same pages (it was made from outdated docs).
           git fetch --quiet origin main
           MAIN=$(git rev-parse origin/main)
           if [ "$MAIN" != "$AFTER" ]; then
@@ -139,7 +117,6 @@ jobs:
             fi
           fi
 
-          # Safeguard 3: flag edits that remove doc lines the pushed commits just added.
           LABELS="automation,documentation"
           git diff "$BEFORE" "$AFTER" -- docs README.md | grep '^+[^+]' | cut -c2- | grep -v '^[[:space:]]*$' > /tmp/added.txt || true
           git diff -- docs README.md | grep '^-[^-]' | cut -c2- | grep -v '^[[:space:]]*$' > /tmp/removed.txt || true
@@ -167,8 +144,6 @@ jobs:
           gh label create documentation --color 0075ca --description "Improvements or additions to documentation" --force || true
           gh label create needs-careful-review --color d93f0b --description "Automation flagged this for a close look" --force || true
 
-          # Opening a pull request needs "Allow GitHub Actions to create and approve pull requests"
-          # (Settings → Actions → General). Without it, leave a link to open one by hand.
           if gh pr create --base main --head "$BRANCH" --title "Update docs for recent changes" --body-file /tmp/body.md; then
             gh pr edit "$BRANCH" --add-label "$LABELS" || echo "Couldn't add the labels $LABELS."
             gh pr edit "$BRANCH" --add-reviewer "${{ github.repository_owner }}" || echo "Couldn't request a review from ${{ github.repository_owner }}."

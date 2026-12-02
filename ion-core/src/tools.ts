@@ -17,22 +17,17 @@ import { isActive, TaskStore, type Task } from "./store.js";
 import { git, sh } from "./util.js";
 import { Workers } from "./workers.js";
 
-/** What a tool's `run` can reach. */
 export interface ToolContext {
   store: TaskStore;
   workers: Workers;
   attention: Attention;
-  /** Sends control messages (end_conversation, reset_session) to the ear. */
   control: (msg: CoreMessage) => void;
   feedback?: FeedbackLoop;
-  /** Who has the controls of a task: Ion or the user on screen. */
   controls: Controls;
 }
 
-/** Arguments as the voice model sent them (parsed JSON; types are not guaranteed). */
 type Args = Record<string, unknown>;
 
-/** One voice tool: its schema for the voice model and the code that answers it, side by side. */
 interface Tool {
   name: string;
   description: string;
@@ -42,7 +37,6 @@ interface Tool {
 }
 
 const str = (v: unknown) => (v === undefined || v === null ? "" : String(v));
-/** Booleans sometimes arrive as strings. */
 const yes = (v: unknown) => v === true || v === "true";
 const optInt = (v: unknown) => (v === undefined ? undefined : Number(v));
 
@@ -60,11 +54,9 @@ function brief(t: Task) {
   return { id: t.id, title: t.title, status: t.status, project: t.project, activity: t.lastActivity, summary: t.summary, error: t.error };
 }
 
-/** How to ask before a merge: what the improvement is and what it changes, not just "it changes my code". */
 const MERGE_ASK =
   "Name the improvement and say in one sentence what it changes for the user, from its ready notice or feedback_status, e.g. 'The shorter updates change: finished tasks are told in one sentence. Merge it?'. Then call again with user_confirmed true after their clear yes.";
 
-/** An improvement's speakable name, for questions. */
 const speakable = (l: FeedbackLoop, id: string) => {
   const f = l.get(id);
   return f ? `"${f.summary}"` : "it";
@@ -119,7 +111,6 @@ const TOOLS: Tool[] = [
     description: "List recent tasks with their status. Use before telling the user anything about task progress.",
     run(_a, { store, workers, attention }) {
       const tasks = store.list().slice(0, 10);
-      // Results queued for the user ride along here, so Ion tells them now and doesn't announce them again later.
       const untold = tasks.filter((t) => FINISHED.includes(t.status) && attention.forget(t.id).length).map((t) => t.title);
       return {
         tasks: tasks.map(brief),
@@ -136,7 +127,7 @@ const TOOLS: Tool[] = [
     run(a, { store, attention }) {
       const t = store.find(str(a.task_id));
       if (!t) return { error: `No task matching "${str(a.task_id)}".`, tasks: store.list().slice(0, 5).map(brief) };
-      if (FINISHED.includes(t.status)) attention.forget(t.id); // Ion is about to tell them the result
+      if (FINISHED.includes(t.status)) attention.forget(t.id);
       return { ...brief(t), result: t.result?.slice(-2000), cost_usd: t.costUsd };
     },
   },
@@ -166,7 +157,6 @@ const TOOLS: Tool[] = [
     required: ["choice"],
     async run(a, { workers, store }) {
       const choice = str(a.choice) || "no";
-      // Only a decision still waiting needs the user's words; a repeat of one already answered changes nothing.
       const pending = workers.pendingDecisions();
       const id = a.decision_id ? str(a.decision_id).toLowerCase().replace(/\s+/g, "") : undefined;
       const target = id ? pending.find((d) => d.id === id) : pending.at(-1);
@@ -336,9 +326,7 @@ const TOOLS: Tool[] = [
         let output = "";
         try {
           output = readFileSync(out, "utf8").slice(0, 2000);
-        } catch {
-          // shortcut produced no output
-        }
+        } catch {}
         return { ran: a.name, output };
       } catch (err) {
         return { error: `Shortcut failed: ${firstLine(err)}` };
@@ -396,7 +384,7 @@ const TOOLS: Tool[] = [
     description: "The improvement list: open feedback items by priority and their build status, or one item by its id or words from its summary. Use before saying anything about improvements.",
     properties: { feedback_id: { type: "string" } },
     async run(a, ctx) {
-      await loop(ctx).reconcile().catch(() => []); // a git hiccup shouldn't hide the list
+      await loop(ctx).reconcile().catch(() => []);
       return loop(ctx).status(a.feedback_id ? str(a.feedback_id) : undefined);
     },
   },
@@ -485,7 +473,6 @@ const TOOLS: Tool[] = [
 
 const byName = new Map(TOOLS.map((t) => [t.name, t]));
 
-/** Function tools exposed to the realtime voice model (OpenAI Realtime "function" tool format). */
 export const realtimeTools = TOOLS.map(({ name, description, properties = {}, required }) => ({
   type: "function" as const,
   name,
@@ -493,7 +480,6 @@ export const realtimeTools = TOOLS.map(({ name, description, properties = {}, re
   parameters: { type: "object", properties, ...(required ? { required } : {}) },
 }));
 
-/** Answers the voice model's tool calls. */
 export class ToolHandler {
   private ctx: ToolContext;
 
@@ -515,19 +501,12 @@ export class ToolHandler {
   }
 }
 
-/**
- * Merge a ready improvement even when the Ion repo has uncommitted changes, so a busy repo
- * doesn't need a round trip: set them aside in a named stash, merge, and put them back.
- * Nothing is lost: if the changes touch the same files as the merge, or can't be put back,
- * the stash is kept under its name for the user to restore on screen.
- */
 export async function mergeSettingAside(loop: FeedbackLoop, id: string) {
   const repo = loop.repo;
   const dirty = (await git(repo, ["diff", "--name-only", "HEAD"])).split("\n").filter(Boolean);
   if (!dirty.length) return loop.merge(id);
   const tag = `ion: set aside to merge ${id} at ${new Date().toISOString()}`;
   await git(repo, ["stash", "push", "-m", tag]);
-  // The stash stack is shared with other checkouts: always find ours by its name, never by position.
   const ours = async () =>
     (await git(repo, ["stash", "list", "--format=%gd %gs"]))
       .split("\n")

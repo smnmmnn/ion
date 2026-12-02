@@ -11,7 +11,7 @@ import { heardUser, lastHeard } from "./heard.js";
 import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
 import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
-import { mintRealtimeSession, promptVersion } from "./realtime.js";
+import { echoesHint, mintRealtimeSession, promptVersion } from "./realtime.js";
 import { settings } from "./settings.js";
 import { startServiceRefresh } from "./services.js";
 import { FeedbackLoop, type FeedbackInput } from "./feedback.js";
@@ -95,6 +95,10 @@ async function onEarMessage(msg: EarMessage) {
       attention.setVoiceState(msg.state);
       break;
     case "transcript":
+      if (msg.role === "user" && echoesHint(msg.text)) {
+        log("said.noise", { text: msg.text });
+        break;
+      }
       if (msg.text.trim()) log(`said.${msg.role}`, { text: msg.text, ...(msg.status && msg.status !== "completed" ? { status: msg.status } : {}) });
       if (msg.role === "user") heardUser(msg.text);
       break;

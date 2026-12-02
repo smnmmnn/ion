@@ -16,7 +16,7 @@ const tasks = [
   task("t1", new Date(2026, 10, 30, 9), 1.234),
   task("t2", new Date(2026, 10, 27, 9), 0.5),
   task("t3", new Date(2026, 9, 1, 9), 4),
-  task("t4", new Date(2026, 10, 30, 10)), // no cost recorded
+  task("t4", new Date(2026, 10, 30, 10)),
 ];
 
 test("periods start at local midnight", () => {

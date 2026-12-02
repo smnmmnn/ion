@@ -1,6 +1,5 @@
 import Foundation
 
-/// A Realtime voice session from ion-core: where to connect, a short-lived token and the first event to send.
 nonisolated struct VoiceSessionInfo: Sendable {
     let url: URL
     let token: String
@@ -8,8 +7,6 @@ nonisolated struct VoiceSessionInfo: Sendable {
     let sessionId: String
 }
 
-/// Connection to ion-core on this Mac: tool calls go out, results and
-/// announcements come back. Reconnects on its own.
 @MainActor
 final class CoreLink: NSObject, URLSessionWebSocketDelegate {
     var onMessage: (([String: Any]) -> Void)?
@@ -37,7 +34,6 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
         receive(task)
     }
 
-    /// A timing or lifecycle event for the session log.
     func event(_ name: String, _ data: [String: Any] = [:]) {
         send(["type": "event", "name": name, "data": data])
     }
@@ -48,7 +44,6 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
         task?.send(.string(text)) { _ in }
     }
 
-    /// Ask ion-core for a fresh voice session.
     func fetchRealtimeSession(_ completion: @escaping @MainActor (Result<VoiceSessionInfo, Error>) -> Void) {
         var request = URLRequest(url: Config.coreURL.appendingPathComponent("realtime/session"))
         request.setValue("Bearer \(Config.token)", forHTTPHeaderField: "Authorization")
@@ -108,7 +103,6 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
     }
 
     nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        // The session delivers on .main.
         MainActor.assumeIsolated {
             guard webSocketTask === task else { return }
             connected = true
@@ -118,7 +112,6 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
     }
 
     nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        // The session delivers on .main.
         MainActor.assumeIsolated {
             guard webSocketTask === task else { return }
             dropped()

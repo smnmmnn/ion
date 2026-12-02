@@ -2,12 +2,6 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sh } from "./util.js";
 
-/**
- * Apple Notes for the quick lookup path, read-only. Lookups have no shell, so they used to answer
- * "the Notes database is locked" (1 Dec). These two tools run fixed AppleScript through the
- * Notes app; the user's words only ever reach it as an argument, never as script.
- */
-
 const FIND = `on run argv
   set q to item 1 of argv
   set out to {}
@@ -45,7 +39,6 @@ end run`;
 
 const MAX_CHARS = 6000;
 
-/** Runs one of the fixed scripts with the user's words as its argument. */
 async function notes(script: string, arg: string): Promise<string> {
   try {
     const { stdout } = await sh("osascript", ["-e", script, "--", arg], { timeout: 12_000 });

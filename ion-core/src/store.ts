@@ -3,47 +3,37 @@ import { config } from "./config.js";
 import type { Autonomy } from "./settings.js";
 import { readJson, writeJson } from "./util.js";
 
-/** with_you: the user has the controls, with the session open on their screen; Ion's worker is stopped. */
 export type TaskStatus = "running" | "waiting_decision" | "with_you" | "done" | "failed" | "cancelled";
 
 export interface Task {
-  id: string; // short and speakable: t1, t2, ...
+  id: string;
   title: string;
   instructions: string;
   project?: string;
   cwd: string;
   status: TaskStatus;
-  sessionId?: string; // Claude Code session, used to resume for follow-ups
+  sessionId?: string;
   createdAt: string;
   updatedAt: string;
   lastActivity?: string;
-  summary?: string; // short spoken summary
-  result?: string; // full final message
+  summary?: string;
+  result?: string;
   error?: string;
   costUsd?: number;
   followUps: string[];
-  /** Overrides the global autonomy level for this task. */
   autonomy?: Autonomy;
-  /** Set for tasks that build a feedback item (f1, f2, ...): the feedback loop reports on them. */
   feedbackId?: string;
-  /** Files or folders the worker may only edit after a spoken yes, whatever the autonomy level. */
   protectedPaths?: string[];
-  /** Spending cap for the worker session, in USD. */
   budgetUsd?: number;
-  /** When the user took the controls (status with_you). */
   withYouSince?: string;
-  /** True when Ion was still working on it when the user took the controls, so Ion carries on when it gets them back. */
   unfinished?: boolean;
-  /** The status it had when the user took the controls, put back if Ion gets them back with nothing left to do. */
   statusBefore?: TaskStatus;
 }
 
-/** Running or waiting on a decision: not finished yet. */
 export const isActive = (t: Pick<Task, "status">) => t.status === "running" || t.status === "waiting_decision";
 
 export type TaskExtras = Pick<Task, "feedbackId" | "protectedPaths" | "budgetUsd" | "autonomy">;
 
-/** Tiny JSON-file task registry. Good enough for one user on one machine. */
 export class TaskStore {
   private file = join(config.home, "tasks.json");
   private tasks = new Map<string, Task>();
@@ -84,10 +74,6 @@ export class TaskStore {
     return task;
   }
 
-  /**
-   * Find a task by id or by what the user calls it ("the login fix"), since ids are never spoken.
-   * Exact id first, then the most recent task whose title contains the words, active tasks first.
-   */
   find(ref: string): Task | undefined {
     const byId = this.get(ref);
     if (byId) return byId;

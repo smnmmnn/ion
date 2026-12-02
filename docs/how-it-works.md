@@ -24,7 +24,7 @@ ion-ear handles everything you hear and say:
 - It sends your audio to the voice model and plays the replies. You can talk over Ion to interrupt it.
 - It handles stem presses, head nods and shakes, the talk shortcut (⌃Space) and Ion's look in the notch.
 
-The voice model hears your audio directly. A separate transcriber writes down what you said, for the logs, for reviews and for checking a spoken yes. It gets a short hint with the names it tends to get wrong (Ion, Claude, Claude Code, your connectors and your project folders; only names, since the transcriber sometimes writes the hint itself down as your words), and so does the voice model: for example, "test" usually means "task" (`transcriptionPrompt` and `vocabulary` in `ion-core/src/realtime.ts`).
+The voice model hears your audio directly. A separate transcriber writes down what you said, for the logs, for reviews and for checking a spoken yes. It gets a short hint with the names it tends to get wrong (Ion, Claude, Claude Code and up to eight of your connectors; only a few names, since on a cough or near-silence the transcriber sometimes writes the hint itself down as your words; such an echo is logged as `said.noise`, not as something you said), and so does the voice model: for example, "test" usually means "task" (`transcriptionPrompt` and `vocabulary` in `ion-core/src/realtime.ts`).
 
 More in [The ear](ear.md).
 
@@ -34,7 +34,7 @@ ion-core holds the OpenAI key and starts each voice session.
 
 **Voice.** Ion speaks through OpenAI Realtime. ion-core gives ion-ear a 10-minute token, and ion-ear talks to OpenAI directly, so audio never passes through ion-core.
 
-**Instructions.** The voice model's instructions open with your own description of who Ion is and how it works with you (`IDENTITY` in `ion-core/src/realtime.ts`, after the [Principles](PRINCIPLES.md)). The working rules follow: how to speak, when to look something up or start a task, decisions, what Ion can do. Then come your connected services, installed skills, recent tasks and what's going on right now.
+**Instructions.** The voice model's instructions open with your own description of who Ion is and how it works with you (`IDENTITY` in `ion-core/src/realtime.ts`, after the [Manifesto](MANIFESTO.md)). The working rules follow: how to speak, when to look something up or start a task, decisions, what Ion can do. Then come your connected services, installed skills, recent tasks and what's going on right now.
 
 **Tools.** ion-core runs the tools the voice model calls: quick lookups, tasks, settings and more. See [Voice tools](voice-tools.md).
 

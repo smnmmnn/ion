@@ -6,27 +6,21 @@ struct FunctionCall {
     let arguments: String
 }
 
-/// WebSocket client for the OpenAI Realtime API (speech to speech).
-/// Audio goes straight from this app to OpenAI; ion-core only supplies a
-/// short-lived token and the session configuration.
 @MainActor
 final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     enum State { case closed, connecting, open }
     private(set) var state: State = .closed
 
-    var onAudio: ((Data, String) -> Void)?         // pcm16, item id
+    var onAudio: ((Data, String) -> Void)?
     var onSpeechStarted: (() -> Void)?
     var onSpeechStopped: (() -> Void)?
-    /// Function calls in the response, its status (completed, cancelled, incomplete, failed),
-    /// and for a failed one the reason the server gave (type, code, message).
     var onResponseDone: (([FunctionCall], String, [String: String]) -> Void)?
-    var onTranscript: ((String, String, String) -> Void)?  // role, text, status
+    var onTranscript: ((String, String, String) -> Void)?
     var onClosed: (() -> Void)?
 
     private var session: URLSession!
     private var task: URLSessionWebSocketTask?
     private var outbox: [String] = []
-    /// Assistant items whose transcript was already reported, so response.done doesn't repeat them.
     private var reportedItems = Set<String>()
     private var sessionUpdate = ""
 
@@ -54,8 +48,6 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         markClosed()
     }
 
-    // MARK: Client events
-
     func appendAudio(_ pcm: Data) {
         guard !pcm.isEmpty else { return }
         send(["type": "input_audio_buffer.append", "audio": pcm.base64EncodedString()], droppable: true)
@@ -65,7 +57,6 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         if state == .open { send(["type": "input_audio_buffer.clear"]) }
     }
 
-    /// Speak something on behalf of ion-core. Stays in the conversation so the user can reply to it.
     func inject(_ text: String) {
         send([
             "type": "conversation.item.create",
@@ -81,7 +72,6 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         send(["type": "response.create"])
     }
 
-    /// Ask for a reply again, e.g. after the last one failed on the server.
     func retryResponse() {
         send(["type": "response.create"])
     }
@@ -90,7 +80,6 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         if state == .open { send(["type": "response.cancel"]) }
     }
 
-    /// Tell the model how much of its answer the user actually heard before cutting in.
     func truncate(itemId: String, audioEndMs: Int) {
         send(["type": "conversation.item.truncate", "item_id": itemId, "content_index": 0, "audio_end_ms": audioEndMs])
     }
@@ -104,8 +93,6 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
             outbox.append(text)
         }
     }
-
-    // MARK: Server events
 
     private func receive(_ task: URLSessionWebSocketTask) {
         task.receive { [weak self] result in
@@ -142,7 +129,6 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
             let response = event["response"] as? [String: Any]
             let status = response?["status"] as? String ?? "completed"
             let output = response?["output"] as? [[String: Any]] ?? []
-            // Interrupted replies often never get a transcript.done; take what was said from here.
             for item in output where item["type"] as? String == "message" {
                 let id = item["id"] as? String ?? ""
                 guard !reportedItems.contains(id) else { continue }
@@ -184,10 +170,7 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
-    // MARK: URLSessionWebSocketDelegate
-
     nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        // The session delivers on .main.
         MainActor.assumeIsolated {
             guard webSocketTask === task else { return }
             state = .open
@@ -200,7 +183,6 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     }
 
     nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        // The session delivers on .main.
         MainActor.assumeIsolated {
             guard webSocketTask === task else { return }
             Log.info("realtime: closed (\(closeCode.rawValue)) \(reason.flatMap { String(data: $0, encoding: .utf8) } ?? "")")

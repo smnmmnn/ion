@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Turn } from "../eval/types.js";
 
-/** One line of core.log.jsonl or a session file. */
 export type LogEvent = { t: string; event: string; [k: string]: unknown };
 
 export function readEvents(file: string): LogEvent[] {
@@ -12,15 +11,11 @@ export function readEvents(file: string): LogEvent[] {
       try {
         return [JSON.parse(l) as LogEvent];
       } catch {
-        return []; // a line cut off by a crash
+        return [];
       }
     });
 }
 
-/**
- * The conversation as turns: each user utterance or delivered notice, followed by what Ion
- * said and which tools it called. Used by eval:extract and the post-conversation retro.
- */
 export function turnsFromEvents(events: LogEvent[]): Turn[] {
   const queuedText = new Map<string, string>();
   const turns: Turn[] = [];

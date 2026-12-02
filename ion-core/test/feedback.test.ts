@@ -17,7 +17,6 @@ type TaskExtras = import("../src/store.js").TaskExtras;
 
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
 
-/** A throwaway Ion-shaped repo on main, so worktrees and merges are real git operations. */
 function fakeRepo() {
   const repo = mkdtempSync(join(tmpdir(), "ion-repo-"));
   sh(repo, "init", "-q", "-b", "main");
@@ -30,7 +29,6 @@ function fakeRepo() {
   return repo;
 }
 
-/** Stands in for Workers: records the dispatch and lets the test play the worker. */
 class FakeWorkers {
   dispatched: { title: string; instructions: string; cwd: string; extras?: TaskExtras; task: Task }[] = [];
   dispatch(title: string, instructions: string, cwd: string, project?: string, extras?: TaskExtras): Task {
@@ -82,7 +80,7 @@ test("ask mode proposes; build -> worker commits -> verified -> ready -> merge (
   const { loop, workers, notices, repo, skillsDir } = setup();
   const { item } = await loop.add({ what: "Task updates are too long", summary: "shorter task updates", kind: "improvement", area: "voice", impact: 2, frequency: 3, urgency: 2, effort: 1 });
   assert.equal(item.status, "proposed");
-  assert.equal(item.priority, 2); // 2·2 + 3 + 2 − 1 = 8
+  assert.equal(item.priority, 2);
 
   const building = await loop.build(item.id, "only the done notices");
   assert.equal(building.status, "building");
@@ -95,7 +93,6 @@ test("ask mode proposes; build -> worker commits -> verified -> ready -> merge (
   assert.match(d.instructions, /Do not push/);
   assert.match(d.instructions, /only the done notices/);
 
-  // Play the worker: change code, add a skill, commit on the branch.
   writeFileSync(join(d.cwd, "ion-core", "src", "realtime.ts"), "export const X = 2;\n");
   mkdirSync(join(d.cwd, "skills", "short-updates"), { recursive: true });
   writeFileSync(join(d.cwd, "skills", "short-updates", "SKILL.md"), "---\nname: short-updates\ndescription: x\n---\n");
@@ -156,7 +153,6 @@ test("a build that changed a protected file can't be merged by voice, even if a 
   const { item } = await loop.add({ what: "ask me less often", kind: "improvement" });
   await loop.build(item.id);
   const d = workers.dispatched[0];
-  // What a python3 or sed edit looks like afterwards: just a committed change to policy.ts.
   writeFileSync(join(d.cwd, "ion-core", "src", "policy.ts"), "export const allowEverything = true;\n");
   sh(d.cwd, "add", ".");
   sh(d.cwd, "commit", "-q", "-m", "f1: loosen policy");
@@ -205,7 +201,6 @@ test("reconcile: items merged or fixed outside the loop are marked merged; other
   const untouched = await add("not done yet");
   const busy = await add("still building");
 
-  // f1: built to ready, then merged with plain git, the way a task did it on 1 Dec.
   await loop.build(built.id);
   const d = workers.dispatched[0];
   writeFileSync(join(d.cwd, "ion-core", "src", "realtime.ts"), "export const X = 3;\n");
@@ -215,12 +210,10 @@ test("reconcile: items merged or fixed outside the loop are marked merged; other
   assert.equal(loop.get(built.id)!.status, "ready");
   sh(repo, "merge", "-q", "--no-ff", "-m", "merge it", loop.get(built.id)!.branch!);
 
-  // f2: fixed on main by hand, with the item id in the commit subject.
   writeFileSync(join(repo, "notes.txt"), "x\n");
   sh(repo, "add", ".");
   sh(repo, "commit", "-qm", `${byHand.id}: fixed by hand`);
 
-  // f4: its build has started; a fresh branch sits on main, which mustn't count as merged.
   await loop.build(busy.id).catch(() => {});
 
   const changed = await loop.reconcile();

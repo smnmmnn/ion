@@ -4,27 +4,21 @@ import { isActive, type Task, type TaskStatus } from "./store.js";
 import { screenCommand } from "./controls.js";
 import type { DecisionInfo } from "./workers.js";
 
-/** Where a task sits in the on-screen list: what needs the user, what's working, what's done. */
 export type TaskGroup = "needs_you" | "running" | "recent";
 
-/** One row of the task overview window in ion-ear. Shaped for the screen, not for speech. */
 export interface TaskRow {
   id: string;
   title: string;
-  /** The project name, or the folder's name for tasks started outside a project. */
   project: string;
   folder: string;
   status: TaskStatus;
   group: TaskGroup;
-  /** One line under the title: the question waiting, what it's doing, the summary or the error. */
   detail: string;
   createdAt: string;
   updatedAt: string;
   costUsd?: number;
-  /** "session": reopens the session itself. "handover": a running task moves to the screen and keeps going there ("my controls"). null: no session yet. */
   opensAs: "session" | "handover" | null;
   decision?: { id: string; question: string; options: string[] };
-  /** Full text for the detail pane. */
   instructions: string;
   result?: string;
   followUpsQueued: number;
@@ -37,15 +31,12 @@ export interface Overview {
 }
 
 export interface OverviewOptions {
-  /** Finished tasks older than this are left out. */
   recentWithinMs?: number;
-  /** At most this many finished tasks. */
   recentLimit?: number;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
 
-/** A short project label: the project, "Ion" for improvement builds (they run in a worktree), "Home", or the folder name. */
 export function projectLabel(t: Pick<Task, "project" | "cwd" | "feedbackId">, home = homedir()): string {
   if (t.project) return t.project;
   if (t.feedbackId) return "Ion";
@@ -72,10 +63,6 @@ function detailFor(t: Task, decision?: DecisionInfo): string {
   }
 }
 
-/**
- * The task list for the screen: tasks waiting on a decision first, then running ones, then
- * recently finished ones, each newest-update first.
- */
 export function taskOverview(tasks: Task[], decisions: DecisionInfo[], now = Date.now(), opts: OverviewOptions = {}): Overview {
   const { recentWithinMs = 7 * DAY, recentLimit = 30 } = opts;
   const byTask = new Map(decisions.map((d) => [d.taskId, d]));
