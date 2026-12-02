@@ -2,7 +2,7 @@
 
 One page per topic. When something user-facing changes, update the page it belongs to. For something new, add a page here and link it from this list and the main README.
 
-- [Principles](PRINCIPLES.md): the ideas behind Ion.
+- [Manifesto](MANIFESTO.md): the shape of work, and the ideas behind Ion.
 
 **Using Ion**
 - [Setup](setup.md): install and start both parts.
@@ -24,3 +24,4 @@ One page per topic. When something user-facing changes, update the page it belon
 - [Status](status.md): what's tested, known limits, what's next.
 - [Open-sourcing Ion](open-source.md): the license, personal data in logs and commit history, and the checklist before going public.
 - [Proposal: calls](calls-integration.md): how Ion could help with Meet, Zoom, phone and FaceTime calls (not built).
+- [Proposal: Ion on the iPhone](iphone-handoff.md): which features carry over from the Mac to an iPhone ear, which are hard, and which are impossible (not built).

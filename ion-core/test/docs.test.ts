@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 /**
- * The README stays short and points into docs/, where the details live, one page per topic.
+ * The README describes Ion and points into docs/, where the details live, one page per topic.
  * These checks fail when something user-facing is added without being documented in docs/
  * (a voice tool, a setting, an npm script or an ion-ear setting), when a link is broken, when
  * a docs page isn't linked from the README, or when the README grows too long. They don't
@@ -17,7 +17,7 @@ const { realtimeTools } = await import("../src/tools.js");
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const read = (p: string) => readFileSync(join(repo, p), "utf8");
-const README_MAX_LINES = 60;
+const README_MAX_LINES = 150;
 
 const docPages = readdirSync(join(repo, "docs"))
   .filter((f) => f.endsWith(".md"))

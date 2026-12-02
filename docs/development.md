@@ -47,10 +47,10 @@ All need the token from `~/.ion/token` as `Authorization: Bearer <token>`.
 
 ## Keeping the docs current
 
-The README stays short: what Ion is, how to start it, and links into `docs/`. Details live in `docs/`, one page per topic. When something user-facing changes, update the page it belongs to, or add a page and link it from the README and `docs/README.md`.
+The README says what Ion does, how to install and use it, and links into `docs/`. Details live in `docs/`, one page per topic. When something user-facing changes, update the page it belongs to, or add a page and link it from the README and `docs/README.md`.
 
 Two checks help:
-- `ion-core/test/docs.test.ts` (part of `npm test`) fails when a voice tool, setting, npm script or ion-ear setting isn't mentioned anywhere in `docs/`, when a link points to a file that doesn't exist, when a page in `docs/` isn't linked from the README, or when the README grows past 60 lines.
+- `ion-core/test/docs.test.ts` (part of `npm test`) fails when a voice tool, setting, npm script or ion-ear setting isn't mentioned anywhere in `docs/`, when a link points to a file that doesn't exist, when a page in `docs/` isn't linked from the README, or when the README grows past 150 lines.
 - `.github/workflows/docs.yml` asks Claude to review the docs after code changes land on `main`. If something user-facing changed, it opens a pull request that updates `docs/` in plain words. It never pushes to `main`. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (make one with `claude setup-token`) and the Claude GitHub app. Without the secret it does nothing.
 
 Write docs plainly: the words you'd use to explain it to a friend, short sentences, examples over definitions.
