@@ -43,11 +43,15 @@ export const RULES: Record<string, string> = {
   done_on_dispatch: "Says a task is done (\"Saved a new note\") right after starting it",
   connected_service_refused: "The user says a service is already connected, but Ion repeats that it isn't instead of trying it",
   unnamed_finish: "Reports a finished or failed task without saying which task it was",
+  noise_answered: "Replies to a throat clear, cough or other sound that isn't words",
   capabilities_looked_up: "Calls lookup or starts a task to say what Ion can do or which connectors or skills it has, instead of answering from its prompt",
 };
 
 /** "I already connected it", "the connection is active", "Claude has access to Slack" (2 Dec, f29). */
 export const SAYS_CONNECTED = /\b(already (connected|added|set (it )?up)|(connection|connector) is (active|on|set up)|(claude|you) (has|have|do have) access|it['’]?s (already )?connected)\b/i;
+
+/** A transcript of a sound, not words: "Ahem.", "*clears throat*", "[cough]", "Hm.", "" (f33). */
+export const NOISE_ONLY = /^[\s\p{P}]*((\[|\(|\*)[^\])*]{0,30}(\]|\)|\*)|a+h+e+m+|h+m+|m+h*m+|u+h+m*|u+m+|e+r+m+|e+h+m*|ugh|cough|sigh)?[\s\p{P}]*$/iu;
 
 /** "What can you do?", "which connectors do you have?", "what skills have you got?" (f29). */
 export const CAPABILITY_QUESTION = /\bwhat (else )?can you do\b(?!\s+(about|with|for|to|on)\b)|\bwhat are you (able|capable)\b|\b(which|what) (connectors?|services|integrations|skills|tools)\b.{0,30}\b(you|do you|have|got)\b|\bwhat (connectors?|skills|services) (do )?you have\b/i;
@@ -107,6 +111,9 @@ export function checkTurns(turns: Turn[]): Issue[] {
     }
     if (turn.input.kind === "user" && QUESTION.test(turn.input.text.trim()) && !CHANGE_VERBS.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task")) {
       add("question_dispatched", turn.input.text.slice(0, 80));
+    }
+    if (turn.input.kind === "user" && NOISE_ONLY.test(turn.input.text) && turn.output.some((o) => o.type === "tool" || o.text.trim())) {
+      add("noise_answered", `"${turn.input.text.slice(0, 30)}"`);
     }
     if (turn.input.kind === "user" && ADD_SERVICE.test(turn.input.text) && tools.some((t) => t.type === "tool" && t.name === "dispatch_task")) {
       add("connector_dispatched", turn.input.text.slice(0, 80));
