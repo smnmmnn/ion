@@ -12,7 +12,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let headsetMonitor = HeadsetMonitor()
     private let mic = MicCapture()
     private let player = SpeechPlayer()
-    private let realtime = RealtimeClient()
+    private let realtime = VoiceSession()
     private let core = CoreLink()
     private let wake = WakeWordDetector()
     private let stem = StemControls()
@@ -264,6 +264,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.notch?.setTranscript(role: role, text: text)
             self?.core.send(["type": "transcript", "role": role, "text": text, "status": status])
         }
+        realtime.onUsage = { [weak self] usage in
+            self?.core.event("usage", usage)
+        }
         realtime.onClosed = { [weak self] in
             guard let self else { return }
             self.pendingCalls.removeAll()
@@ -457,7 +460,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             switch result {
             case .success(let s):
                 self.startRecording(sessionId: s.sessionId)
-                self.realtime.connect(url: s.url, token: s.token, sessionUpdate: s.sessionUpdate)
+                self.realtime.connect(backend: s.backend, url: s.url, token: s.token, sessionUpdate: s.sessionUpdate)
             case .failure(let error):
                 Log.info("realtime: could not get a session: \(error.localizedDescription)")
                 Earcon.error.play()

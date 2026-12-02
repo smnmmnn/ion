@@ -10,6 +10,8 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `OPENAI_ADMIN_KEY` | — | Optional. Lets `spending` include OpenAI costs |
 | `ION_REALTIME_MODEL` | `gpt-realtime-2.1` | Realtime model |
 | `ION_VOICE` | `marin` | Voice |
+| `ION_VOICE_BACKEND` | `realtime` | `gemini` uses Gemini Live instead (a spike; see [Spike: Gemini Live](gemini-spike.md)). `npm run voice` switches it while Ion runs |
+| `GEMINI_API_KEY`, `ION_GEMINI_MODEL`, `ION_GEMINI_VOICE` | —, `gemini-3.8-live`, `Kore` | Only for the gemini backend |
 | `ION_PROJECTS_ROOT` | `~/Dev` | Where "in the X project" is looked up |
 | `ION_DEFAULT_CWD` | `~` | Working folder for tasks without a project |
 | `ION_WORKER_MODEL` | your Claude Code default | Model for workers |
