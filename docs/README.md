@@ -19,3 +19,4 @@ One page per topic. When something user-facing changes, update the page it belon
 **Working on Ion**
 - [Development](development.md): checks, auto-restart, logs, keeping the docs current.
 - [Status](status.md): what's tested, known limits, what's next.
+- [Spike: Gemini Live](gemini-spike.md): comparing Gemini Live with GPT Realtime as Ion's voice.

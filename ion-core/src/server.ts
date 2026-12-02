@@ -10,7 +10,8 @@ import { heardUser, lastHeard } from "./heard.js";
 import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
 import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
-import { mintRealtimeSession, promptVersion } from "./realtime.js";
+import { currentBackend, mintVoiceSession, setBackend } from "./gemini.js";
+import { promptVersion } from "./realtime.js";
 import { settings } from "./settings.js";
 import { startServiceRefresh } from "./services.js";
 import { FeedbackLoop, type FeedbackInput } from "./feedback.js";
@@ -147,11 +148,11 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && req.url === "/realtime/session") {
     try {
-      const { instructions, toolNames, ...session } = await mintRealtimeSession(store, workers);
+      const { instructions, toolNames, ...session } = await mintVoiceSession(store, workers);
       const sessionId = startSession({
         backend: session.backend,
         model: session.model,
-        voice: settings.voice,
+        voice: session.backend === "gemini" ? config.geminiVoice : settings.voice,
         autonomy: settings.autonomy,
         promptVersion,
         instructions,
@@ -162,6 +163,22 @@ const server = createServer(async (req, res) => {
     } catch (err) {
       log("realtime.session.error", { error: String(err) });
       res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
+    }
+    return;
+  }
+  if (req.url === "/voice-backend") {
+    // Spike toggle between OpenAI Realtime and Gemini Live (npm run voice). The switch applies from the
+    // next session; the ear is asked to start one after its current reply.
+    try {
+      if (req.method === "POST") {
+        const body = JSON.parse((await readBody(req, 1024)).toString("utf8") || "{}") as { backend?: string };
+        const backend = setBackend(String(body.backend ?? ""));
+        log("voice.backend_set", { backend });
+        sendToEar({ type: "reset_session" });
+      }
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ backend: currentBackend() }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err instanceof Error ? err.message : err) }));
     }
     return;
   }
@@ -268,6 +285,6 @@ server.on("upgrade", (req, socket, head) => {
 startServiceRefresh();
 
 server.listen(config.port, "127.0.0.1", () => {
-  log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice });
+  log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice, voiceBackend: currentBackend() });
   if (!config.openaiKey) log("core.warning", { message: "OPENAI_API_KEY missing: copy .env.example to .env and set it" });
 });

@@ -21,6 +21,8 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     /// and for a failed one the reason the server gave (type, code, message).
     var onResponseDone: (([FunctionCall], String, [String: String]) -> Void)?
     var onTranscript: ((String, String, String) -> Void)?  // role, text, status
+    /// Token usage of each response (response.done), for comparing cost between backends.
+    var onUsage: (([String: Any]) -> Void)?
     var onClosed: (() -> Void)?
 
     private var session: URLSession!
@@ -166,6 +168,7 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
                 if reason.isEmpty, let r = details?["reason"] as? String { reason["message"] = r }
                 Log.info("realtime: response failed: \(reason["message"] ?? reason["code"] ?? reason["type"] ?? "no reason given")")
             }
+            if let usage = response?["usage"] as? [String: Any] { onUsage?(usage) }
             onResponseDone?(calls, status, reason)
         case "response.output_audio_transcript.done", "response.audio_transcript.done":
             if let t = event["transcript"] as? String {
