@@ -17,6 +17,7 @@ Then say "hey Ion, what can you do?" Full steps are in [Setup](docs/setup.md).
 
 ## Docs
 
+- [Principles](docs/PRINCIPLES.md)
 - [Setup](docs/setup.md)
 - [How Ion works](docs/how-it-works.md)
 - [Voice tools](docs/voice-tools.md)

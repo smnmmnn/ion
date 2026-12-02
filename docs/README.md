@@ -2,6 +2,8 @@
 
 One page per topic. When something user-facing changes, update the page it belongs to. For something new, add a page here and link it from this list and the main README.
 
+- [Principles](PRINCIPLES.md): the ideas behind Ion.
+
 **Using Ion**
 - [Setup](setup.md): install and start both parts.
 - [How Ion works](how-it-works.md): the two parts, the voice, when Ion speaks up.
