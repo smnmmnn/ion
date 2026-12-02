@@ -1,8 +1,6 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// A system-wide shortcut (Carbon hot key): works from any app and needs no Accessibility permission.
-/// Written like "control+space", "ctrl+shift+i" or "cmd+f5".
 final class GlobalHotkey {
     var onPress: (() -> Void)?
     let display: String
@@ -30,7 +28,6 @@ final class GlobalHotkey {
         guard let key else { return nil }
         keyCode = key.code
         modifiers = mods
-        // Canonical modifier order for display: ⌃⌥⇧⌘
         let order: [Character] = ["⌃", "⌥", "⇧", "⌘"]
         display = String(order.filter { symbols.contains($0) }) + key.name
     }
@@ -45,7 +42,7 @@ final class GlobalHotkey {
             DispatchQueue.main.async { hotkey.onPress?() }
             return noErr
         }, 1, &spec, me, &handler)
-        let id = EventHotKeyID(signature: OSType(0x494F4E31) /* "ION1" */, id: 1)
+        let id = EventHotKeyID(signature: OSType(0x494F4E31), id: 1)
         let status = RegisterEventHotKey(keyCode, modifiers, id, GetEventDispatcherTarget(), 0, &ref)
         if status != noErr {
             Log.info("hotkey: could not register \(display) (status \(status)); another app may own it. Set \"hotkey\" in ear.json.")

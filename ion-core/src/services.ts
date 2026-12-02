@@ -4,7 +4,6 @@ import { config } from "./config.js";
 import { log } from "./log.js";
 import { sh } from "./util.js";
 
-/** What each known service is for, in words the voice model can match against requests. */
 const DESCRIPTIONS: Record<string, string> = {
   gmail: "email",
   "google calendar": "calendar and meetings",
@@ -28,11 +27,6 @@ export interface Service {
   connected: boolean;
 }
 
-/**
- * The last list seen, kept on disk. ion-core restarts after every merged improvement, and the
- * first `claude mcp list` takes seconds; a conversation that started in that gap (2 Dec, f29)
- * got no list at all, so Ion told the user four times that Slack wasn't connected when it was.
- */
 const cacheFile = () => join(config.home, "services.json");
 
 function loadCached(): Service[] {
@@ -45,10 +39,6 @@ function loadCached(): Service[] {
 
 let services: Service[] = loadCached();
 
-/**
- * Reads the connectors and MCP servers Claude Code has (`claude mcp list`), so Ion can say
- * accurately what it can reach. Takes a few seconds; refreshed every 30 minutes.
- */
 export async function refreshServices() {
   try {
     const { stdout } = await sh("claude", ["mcp", "list"], { timeout: 30_000 });
@@ -63,7 +53,6 @@ export async function refreshServices() {
   }
 }
 
-/** Parses `claude mcp list` output into services, first entry per name wins. */
 export function parseServices(stdout: string): Service[] {
   const found: Service[] = [];
   for (const line of stdout.split("\n")) {
@@ -76,12 +65,10 @@ export function parseServices(stdout: string): Service[] {
   return found;
 }
 
-/** Names of the user's services, for speech recognition hints. */
 export function serviceNames(): string[] {
   return services.map((s) => s.name);
 }
 
-/** For tests: set the known services directly. */
 export function setServicesForTest(list: Service[]) {
   services = list;
 }
@@ -91,7 +78,6 @@ export function startServiceRefresh() {
   setInterval(() => void refreshServices(), 30 * 60_000).unref();
 }
 
-/** One sentence the voice model and lookups can use. */
 export function describeServices(): string {
   if (!services.length)
     return "The list of connected services hasn't loaded yet. Don't tell the user a service is missing or not connected: try it with lookup or a task, and if it isn't connected the result will say so.";

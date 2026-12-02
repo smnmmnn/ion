@@ -7,7 +7,6 @@ import { notesServer } from "./notes.js";
 import { isReadOnlyTool } from "./policy.js";
 import { describeServices } from "./services.js";
 
-/** The Ion repo: this file is ion-core/src/lookup.ts. */
 const ION_REPO = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 export const LOOKUP_PROMPT = `You answer one quick question for Ion, a voice assistant the user hears through AirPods.
@@ -27,10 +26,6 @@ export interface LookupResult {
   tools: string[];
 }
 
-/**
- * The fast path: one read-only Claude call with the user's Claude Code connectors,
- * answered in the same voice turn. Real work still goes to workers.
- */
 export async function lookup(question: string): Promise<LookupResult> {
   const started = Date.now();
   const abort = new AbortController();
@@ -44,7 +39,6 @@ export async function lookup(question: string): Promise<LookupResult> {
         abortController: abort,
         model: config.lookupModel,
         systemPrompt: `${LOOKUP_PROMPT}\n${describeNow()} Use this for "today", "this week" and similar.\n${describeServices()}`,
-        // Built-in tools limited to reading; connector (MCP) tools stay available.
         tools: ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "ToolSearch"],
         mcpServers: { "apple-notes": notesServer },
         maxTurns: 12,

@@ -7,20 +7,6 @@ import { log } from "./log.js";
 import { notice } from "./phrasing.js";
 import { readEvents, turnsFromEvents, type LogEvent } from "./transcript.js";
 
-/**
- * After each conversation: its numbers, and an alarm when the voice backend keeps failing.
- *
- * - Every conversation's numbers (reply times, interruptions, tool and voice errors, eval rule
- *   hits, prompt version) go to ~/.ion/retro.jsonl, for before/after comparisons.
- * - Three or more voice errors of one kind become an improvement item (source "self"). That
- *   was the one automatic finding that kept turning out real.
- *
- * Everything else, finding what actually went wrong, is a review a person starts: the
- * ion-review skill (skills/ion-review) reads the conversations and checks them against the
- * code. Rule hits used to be filed as items too; they found wording slips and missed the
- * problems that mattered (see docs/self-review.md).
- */
-
 export interface SessionMetrics {
   sessionId: string;
   at: string;
@@ -28,7 +14,6 @@ export interface SessionMetrics {
   promptVersion?: string;
   userTurns: number;
   replies: number;
-  /** From you stopping speaking to Ion's first sound, ms. Values under 50 ms are measurement errors and left out. */
   turnLatencyP50?: number;
   turnLatencyP90?: number;
   latencySamples: number;
@@ -40,7 +25,6 @@ export interface SessionMetrics {
 }
 
 export interface Finding {
-  /** Stable across sessions, so the same problem updates one item instead of filing new ones. */
   key: string;
   kind: "bug" | "improvement" | "skill";
   area: string;
@@ -50,7 +34,6 @@ export interface Finding {
   frequency: number;
   urgency: number;
   effort: number;
-  /** One line of evidence from this session. */
   evidence: string;
 }
 
@@ -59,7 +42,6 @@ const MIN_REAL_LATENCY_MS = 50;
 
 const pct = (sorted: number[], p: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : undefined);
 const clip = (s: string, n = 80) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-/** "no pending decision d12" and "no pending decision d3" are the same problem. */
 const shape = (s: string) => s.replace(/\b[a-z]?\d+\b/gi, "#").replace(/'[^']*'|"[^"]*"/g, "…").replace(/\s+/g, " ").trim().slice(0, 60);
 export function analyze(events: LogEvent[], sessionId: string): { metrics: SessionMetrics; findings: Finding[] } {
   const meta = events.find((e) => e.event === "session.meta");
@@ -97,11 +79,9 @@ export function analyze(events: LogEvent[], sessionId: string): { metrics: Sessi
   const findings: Finding[] = [];
   const where = `conversation ${sessionId}`;
 
-  // Voice backend errors, grouped by kind.
   const byVoiceError = new Map<string, LogEvent[]>();
   for (const e of voiceErrors) {
     const err = (e.error ?? {}) as { code?: string; message?: string };
-    // "Invalid value: 'conversation.item.create'" and "Invalid value: 'input_audio_buffer.clear'" are different bugs.
     const subject = String(err.message ?? "").match(/'([\w.]+)'/)?.[1];
     const k = e.event === "ear.response_status" ? "response_failed" : `${e.event}:${err.code ?? shape(String(err.message ?? e.body ?? e.error ?? ""))}${subject ? `:${subject}` : ""}`;
     byVoiceError.set(k, [...(byVoiceError.get(k) ?? []), e]);
@@ -134,7 +114,6 @@ export function analyze(events: LogEvent[], sessionId: string): { metrics: Sessi
   return { metrics, findings };
 }
 
-/** The part of the feedback loop the retro uses. FeedbackLoop implements it. */
 export interface FeedbackSink {
   add(input: FeedbackInput): Promise<{ item: Feedback }>;
   get(id: string): Feedback | undefined;
@@ -152,19 +131,15 @@ export interface RetroResult {
   metrics: SessionMetrics;
   created: Feedback[];
   updated: Feedback[];
-  /** Found but not filed, because the user parked or dropped that item. */
   skipped: { finding: Finding; reason: string }[];
 }
 
 interface RetroState {
-  /** Finding key → feedback id it was filed as, so a repeat adds evidence instead of a new item. */
   keys: Record<string, string>;
   reviewed: string[];
 }
 
-/** Statuses where the user is still deciding or it's in progress: add evidence, don't file again. */
 const OPEN: FeedbackStatus[] = ["proposed", "queued", "building", "verifying", "ready", "failed"];
-/** The user said no or later: respect that and stay quiet. */
 const RESPECTED: FeedbackStatus[] = ["parked", "declined", "noted"];
 
 export class Retro {
@@ -185,7 +160,6 @@ export class Retro {
     mkdirSync(home, { recursive: true });
   }
 
-  /** Conversations cut off by a restart never ended cleanly. On startup, review those from the last day. */
   async catchUp(sessionsDir: string, { withinMs = 24 * 3600_000, skip }: { withinMs?: number; skip?: string } = {}): Promise<RetroResult[]> {
     if (!existsSync(sessionsDir)) return [];
     const reviewed = new Set(this.load().reviewed);
@@ -204,7 +178,6 @@ export class Retro {
     return results;
   }
 
-  /** Review one finished conversation from its session file. Safe to call twice: a session is reviewed once. */
   async review(sessionFile: string, { force = false, quiet = false } = {}): Promise<RetroResult | undefined> {
     const sessionId = basename(sessionFile, ".jsonl");
     const state = this.load();
@@ -227,7 +200,6 @@ export class Retro {
         result.skipped.push({ finding, reason: `the user ${existing.status === "noted" ? "noted" : existing.status} ${existing.id}` });
         continue;
       }
-      // New, or came back after a merged fix.
       const cameBack = existing?.status === "merged";
       const { item } = await this.feedback.add({
         what: cameBack ? `${finding.what} This came back after ${existing!.id} ("${existing!.summary}") was merged.` : finding.what,
@@ -260,7 +232,6 @@ export class Retro {
     return result;
   }
 
-  /** One digest notice for what was filed: heard on "what's new?", never as an interruption. */
   private tell(created: Feedback[], when: string) {
     if (!created.length) return;
     const top = [...created].sort((a, b) => b.score - a.score)[0];

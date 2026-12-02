@@ -10,7 +10,6 @@ type Activity = import("../src/reload.js").Activity;
 
 const IDLE: Activity = { runningTasks: 0, pendingDecisions: 0, conversation: false };
 
-/** A Reloader with fake timers: `flush()` runs whatever timer is due, one at a time. */
 function harness(opts: { activity?: () => Activity | undefined; check?: () => string | undefined; typecheck?: boolean } = {}) {
   const events: string[] = [];
   const restarts: string[][] = [];
@@ -21,7 +20,7 @@ function harness(opts: { activity?: () => Activity | undefined; check?: () => st
       check: async () => opts.check?.(),
       restart: async (files) => void restarts.push(files),
       report: (event) => void events.push(event),
-      setTimer: (fn) => (timers = [fn]), // only the latest timer matters (debounce)
+      setTimer: (fn) => (timers = [fn]),
       clearTimer: () => (timers = []),
     },
     { debounceMs: 10, busyPollMs: 10, typecheck: opts.typecheck ?? true },
@@ -52,7 +51,7 @@ test("a burst of edits causes one restart, after the typecheck passes", async ()
   const h = harness();
   h.r.changed("src/a.ts");
   h.r.changed("src/b.ts");
-  h.r.changed("test/x.test.ts"); // ignored
+  h.r.changed("test/x.test.ts");
   await h.flush();
   assert.deepEqual(h.restarts, [["src/a.ts", "src/b.ts"]]);
   assert.deepEqual(h.events, ["reload.restarting"]);
@@ -65,7 +64,6 @@ test("a failing typecheck keeps the old server running", async () => {
   await h.flush();
   assert.deepEqual(h.restarts, []);
   assert.deepEqual(h.events, ["reload.blocked"]);
-  // The fix restarts it.
   broken = false;
   h.r.changed("src/a.ts");
   await h.flush();
@@ -77,7 +75,7 @@ test("the restart waits while a task runs, a decision waits or a conversation is
   const h = harness({ activity: () => now });
   h.r.changed("src/a.ts");
   await h.flush();
-  await h.flush(); // still busy: polls again without repeating the report
+  await h.flush();
   assert.deepEqual(h.restarts, []);
   assert.deepEqual(h.events, ["reload.waiting"]);
   assert.equal(h.timersPending(), 1);

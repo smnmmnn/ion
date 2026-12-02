@@ -1,12 +1,9 @@
 import { config } from "./config.js";
 import type { Task } from "./store.js";
 
-/** What Ion has cost: Claude Code workers (recorded per task) and, with an admin key, OpenAI. */
-
 export const COST_PERIODS = ["today", "week", "month", "all"] as const;
 export type CostPeriod = (typeof COST_PERIODS)[number];
 
-/** Start of the period in local time: today since midnight, week and month as the last 7 and 30 days. */
 export function periodStart(period: CostPeriod, now = new Date()): Date | undefined {
   if (period === "all") return undefined;
   const start = new Date(now);
@@ -18,7 +15,6 @@ export function periodStart(period: CostPeriod, now = new Date()): Date | undefi
 
 const round = (usd: number) => Math.round(usd * 100) / 100;
 
-/** Claude Code worker spend for tasks created since `since`. */
 export function workerCosts(tasks: Task[], since?: Date) {
   const inPeriod = tasks.filter((t) => !since || new Date(t.createdAt) >= since);
   const costed = inPeriod.filter((t) => typeof t.costUsd === "number");
@@ -36,11 +32,6 @@ interface CostsPage {
   next_page?: string;
 }
 
-/**
- * The OpenAI organization's spend since `since`, from the Costs API. It needs an admin key
- * (OPENAI_ADMIN_KEY); the normal API key can't read billing. Covers the whole organization,
- * so it includes anything else using the same OpenAI account.
- */
 export async function openaiCosts(since: Date, fetcher: typeof fetch = fetch, adminKey = config.openaiAdminKey) {
   if (!adminKey) return { unavailable: "Set OPENAI_ADMIN_KEY in ion-core/.env to include OpenAI voice costs." };
   let usd = 0;
@@ -61,7 +52,6 @@ export async function openaiCosts(since: Date, fetcher: typeof fetch = fetch, ad
   return { usd: round(usd) };
 }
 
-/** OpenAI's Costs API goes back as far as asked; "all" asks for the last year. */
 export async function spending(tasks: Task[], period: CostPeriod, fetcher: typeof fetch = fetch, adminKey = config.openaiAdminKey, now = new Date()) {
   const since = periodStart(period, now);
   const claude = workerCosts(tasks, since);

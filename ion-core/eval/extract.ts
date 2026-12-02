@@ -1,12 +1,3 @@
-/**
- * Turns a recorded conversation into an eval case.
- *
- *   npm run eval:extract -- ~/.ion/sessions/<id>.jsonl
- *   npm run eval:extract -- ~/.ion/core.log.jsonl --from 2026-11-27T13:31 --to 2026-11-27T13:52 --name first-run
- *
- * Writes ~/.ion/eval-cases/<name>.json (or ION_EVAL_CASES). Cases are real conversations,
- * so they stay on this Mac and out of the repo.
- */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";

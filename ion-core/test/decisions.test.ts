@@ -12,7 +12,6 @@ const { ToolHandler } = await import("../src/tools.js");
 
 type Permission = { behavior: string };
 
-/** A Workers instance with a fake clock, plus a helper that raises a permission decision like a real worker would. */
 function setup() {
   let clock = 1_000_000;
   const store = new TaskStore();
@@ -35,7 +34,6 @@ test("a nod followed by answer_decision for the same id resolves the decision on
   assert.equal(nod.alreadyAnswered, false);
   assert.equal((await permission).behavior, "allow");
 
-  // The voice model echoes the nod, as seen in the logs. This used to error with "no pending decision".
   const echo = (await tools.handle("answer_decision", JSON.stringify({ decision_id: d.id, choice: "yes" }))) as Record<string, unknown>;
   assert.equal(echo.already_answered, d.id);
   assert.equal(echo.choice, "yes");
@@ -67,7 +65,6 @@ test("a double nod does not also answer the next pending decision", async () => 
   assert.equal(repeat.decision.id, d1.id);
   assert.deepEqual(workers.pendingDecisions().map((d) => d.id), [d2.id]);
 
-  // Once d2 is spoken, a nod answers it straight away.
   workers.markAnnounced(d2.id);
   assert.equal(workers.answer(undefined, "yes").decision.id, d2.id);
   assert.equal((await second).behavior, "allow");

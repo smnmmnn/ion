@@ -7,9 +7,6 @@ struct Headset: Equatable {
     let outputID: AudioDeviceID?
 }
 
-/// Watches CoreAudio's device list and reports when a Bluetooth device matching
-/// the configured name (default "AirPods") appears or disappears. This is what
-/// "put the AirPods in" looks like from the Mac's side.
 final class HeadsetMonitor {
     var onChange: ((Headset?) -> Void)?
     private(set) var current: Headset?
@@ -20,7 +17,6 @@ final class HeadsetMonitor {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, DispatchQueue.main) { [weak self] _, _ in
-            // Devices often show up in two steps (output first, then input); let them settle.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.scan() }
         }
         scan()
@@ -39,13 +35,10 @@ final class HeadsetMonitor {
         }
     }
 
-    /// Route system audio to the headset so AVAudioEngine (which follows the defaults) uses it.
     func makeDefault(_ headset: Headset) {
         if let id = headset.outputID { Self.setDefault(kAudioHardwarePropertyDefaultOutputDevice, id) }
         if let id = headset.inputID { Self.setDefault(kAudioHardwarePropertyDefaultInputDevice, id) }
     }
-
-    // MARK: CoreAudio helpers
 
     private static func address(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)

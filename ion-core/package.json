@@ -13,7 +13,8 @@
     "eval": "tsx eval/run.ts",
     "eval:extract": "tsx eval/extract.ts",
     "feedback": "tsx scripts/feedback.ts",
-    "retro": "tsx scripts/retro.ts"
+    "retro": "tsx scripts/retro.ts",
+    "comments": "tsx scripts/comments.ts"
   },
   "engines": {
     "node": ">=22"
