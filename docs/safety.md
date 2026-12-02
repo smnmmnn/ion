@@ -13,7 +13,7 @@ How often workers ask you first. Change it with `set_autonomy`, by saying "stop 
 `ion-core/src/policy.ts` decides what a worker may do, in two layers:
 
 1. **Claude Code's own permission rules** (`WORKER_PERMISSIONS`). Reading, edits inside the task's project, and local build or test commands run without asking. Claude Code parses each shell command itself (quotes, pipes, `&&`, subshells, `$(…)`, redirects), so `grep 'a|b' file | tail` runs, while `ls && rm -rf build`, a nested command, or a flag that writes, such as `find -delete`, doesn't get through on a read-only rule.
-2. **Ion's risk check** for everything else. A step is risky when it's outbound, destructive or outside the project: `git push`, `rm -rf`, publishing, deploying, writing outside the project, and connector actions that send, create or delete. In balanced mode only risky steps become a spoken question. In careful mode every step that isn't covered by a rule does, including commands that run code, like `npm run build`.
+2. **Ion's risk check** for everything else. A step is risky when it's outbound, destructive or outside the project: `git push`, `rm -rf`, publishing, deploying, writing outside the project, and connector actions that send, create or delete. Text a command feeds to a program through a heredoc (a file's content, a Python script) is data and isn't checked as commands, unless it's fed to a shell. In balanced mode only risky steps become a spoken question. In careful mode every step that isn't covered by a rule does, including commands that run code, like `npm run build`.
 
 Editing a file in place with `sed -i` or `sort -o` counts like any other edit: fine inside the project, risky when it names a path outside it.
 

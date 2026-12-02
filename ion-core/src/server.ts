@@ -42,7 +42,10 @@ function authorized(req: IncomingMessage) {
 const store = new TaskStore();
 const attention = new Attention();
 const workers = new Workers(store, attention);
-const feedback = new FeedbackLoop(workers, { notify: (text, urgency) => attention.push(text, urgency) });
+const feedback = new FeedbackLoop(workers, {
+  notify: (text, urgency) => attention.push(text, urgency),
+  forget: (id) => attention.forget(id),
+});
 workers.onFinished = (task) => feedback.onTaskFinished(task);
 feedback.reconcile().catch((err) => log("feedback.reconcile_error", { error: String(err) }));
 const retro = new Retro(feedback, { notify: (text, urgency) => attention.push(text, urgency) });
@@ -77,12 +80,15 @@ async function onEarMessage(msg: EarMessage) {
       const fresh = attention.headset(msg.connected);
       log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, ...(msg.connected && !fresh ? { repeat: true } : {}) });
       if (!msg.connected) endSession("headset disconnected");
-      if (fresh) {
+      // Right after ion-core (re)starts, the ear reconnects and reports the AirPods it already had:
+      // not a reason to greet (2 Dec: "Hey, I'm here" three times in a minute during reloads).
+      if (fresh && process.uptime() > 15) {
         const waiting = attention.pendingCount();
-        attention.push(
+        const greeting = attention.push(
           `The user just put their AirPods in. Greet them in a few words.${waiting ? ` Mention ${waiting} update${waiting > 1 ? "s" : ""} waiting and offer to go through them.` : ""}`,
           "now",
         );
+        greeting.repeat = true; // a greeting talked over is not said again
       }
       break;
     }
@@ -216,7 +222,12 @@ const server = createServer(async (req, res) => {
     // Used by `npm run dev` to hold a restart until nothing is in flight. "conversation" is the
     // window being open, not the voice session, which stays connected while the AirPods are in.
     const active = store.list().filter(isActive).length;
-    const status = { runningTasks: active, pendingDecisions: workers.pendingDecisions().length, conversation: attention.inConversation };
+    const status = {
+      runningTasks: active,
+      pendingDecisions: workers.pendingDecisions().length,
+      conversation: attention.inConversation,
+      queuedUpdates: attention.pendingCount((n) => n.priority !== "digest"),
+    };
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(status));
     return;
   }

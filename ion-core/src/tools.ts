@@ -55,6 +55,8 @@ function loop(ctx: ToolContext): FeedbackLoop {
   return ctx.feedback;
 }
 
+const FINISHED: Task["status"][] = ["done", "failed", "cancelled"];
+
 function brief(t: Task) {
   return { id: t.id, title: t.title, status: t.status, project: t.project, activity: t.lastActivity, summary: t.summary, error: t.error };
 }
@@ -116,16 +118,26 @@ const TOOLS: Tool[] = [
   {
     name: "list_tasks",
     description: "List recent tasks with their status. Use before telling the user anything about task progress.",
-    run: (_a, { store, workers }) => ({ tasks: store.list().slice(0, 10).map(brief), pending_decisions: workers.pendingDecisions() }),
+    run(_a, { store, workers, attention }) {
+      const tasks = store.list().slice(0, 10);
+      // Results queued for the user ride along here, so Ion tells them now and doesn't announce them again later.
+      const untold = tasks.filter((t) => FINISHED.includes(t.status) && attention.forget(t.id).length).map((t) => t.title);
+      return {
+        tasks: tasks.map(brief),
+        pending_decisions: workers.pendingDecisions(),
+        ...(untold.length ? { not_yet_told: untold, note: "These finished and the user hasn't heard yet. Tell them each result briefly now." } : {}),
+      };
+    },
   },
   {
     name: "get_task",
     description: "Get the status, current activity and result of one task.",
     properties: { task_id: TASK_REF },
     required: ["task_id"],
-    run(a, { store }) {
+    run(a, { store, attention }) {
       const t = store.find(str(a.task_id));
       if (!t) return { error: `No task matching "${str(a.task_id)}".`, tasks: store.list().slice(0, 5).map(brief) };
+      if (FINISHED.includes(t.status)) attention.forget(t.id); // Ion is about to tell them the result
       return { ...brief(t), result: t.result?.slice(-2000), cost_usd: t.costUsd };
     },
   },

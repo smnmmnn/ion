@@ -109,6 +109,7 @@ test("busyReason says what is in flight", () => {
   assert.equal(busyReason(IDLE), undefined);
   assert.equal(busyReason(undefined), undefined);
   assert.equal(busyReason({ runningTasks: 2, pendingDecisions: 1, conversation: true }), "2 tasks running, 1 decision waiting, a conversation is open");
+  assert.equal(busyReason({ ...IDLE, queuedUpdates: 2 }), "2 updates not yet spoken");
 });
 
 test("reload settings come from the environment, with safe defaults", () => {

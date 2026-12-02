@@ -52,6 +52,8 @@ export const config = {
   lullMs: Number(process.env.ION_LULL_MS ?? 4000),
   /** During a conversation, how long nobody must talk before a "now" notice (decision, failure) is spoken. */
   gapMs: Number(process.env.ION_GAP_MS ?? 1500),
+  /** A "soon" notice that has waited this long for a lull is spoken at the next short gap instead. */
+  soonMaxWaitMs: Number(process.env.ION_SOON_MAX_WAIT_MS ?? 20000),
   /** Review each finished conversation and propose fixes (src/retro.ts). ION_RETRO=0 turns it off. */
   retro: process.env.ION_RETRO !== "0",
   /** Mask email addresses and the home folder path in logs and session files. ION_LOG_REDACT=0 turns it off. */

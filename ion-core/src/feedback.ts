@@ -183,6 +183,8 @@ export interface LoopOptions {
   home?: string;
   verify?: Verifier;
   notify?: (text: string, urgency: "now" | "soon" | "digest") => void;
+  /** An improvement was merged: its queued "ready, merge it?" update is now stale. */
+  forget?: (id: string) => void;
   /** Where merged skills are installed. */
   skillsDir?: string;
   now?: () => Date;
@@ -199,6 +201,7 @@ export class FeedbackLoop {
   private worktrees: string;
   private verify: Verifier;
   private notify: NonNullable<LoopOptions["notify"]>;
+  private forget: NonNullable<LoopOptions["forget"]>;
   private skillsDir: string;
   private now: () => Date;
   /** Resolves when the last finish handling (verify, notify) is done. For tests. */
@@ -214,6 +217,7 @@ export class FeedbackLoop {
     this.repo = opts.repo ?? process.env.ION_REPO ?? defaultRepo;
     this.verify = opts.verify ?? npmVerify;
     this.notify = opts.notify ?? (() => {});
+    this.forget = opts.forget ?? (() => {});
     this.skillsDir = opts.skillsDir ?? join(homedir(), ".claude", "skills");
     this.now = opts.now ?? (() => new Date());
     if (existsSync(this.file)) {
@@ -586,6 +590,7 @@ export class FeedbackLoop {
     f.history.push({ at, status, ...(note ? { note } : {}) });
     this.save();
     log("feedback.status", { id: f.id, status, note });
+    if (status === "merged") this.forget(f.id);
   }
 
   private save() {
