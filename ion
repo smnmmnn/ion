@@ -6,7 +6,8 @@ CORE="$ROOT/ion-core"
 EAR="$ROOT/ion-ear"
 APP="$EAR/build/Ion.app"
 ION_HOME="${ION_HOME:-$HOME/.ion}"
-PORT="$(sed -n 's/^ION_PORT=\([0-9]*\).*/\1/p' "$CORE/.env" 2>/dev/null | tail -1)"
+PORT=""
+[ -f "$CORE/.env" ] && PORT="$(sed -n 's/^ION_PORT=\([0-9]*\).*/\1/p' "$CORE/.env" | tail -1)"
 PORT="${PORT:-7811}"
 LABEL="dev.ion.core"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -36,6 +37,7 @@ die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 api() { curl -sf --max-time 2 -H "Authorization: Bearer $(cat "$ION_HOME/token" 2>/dev/null)" "http://127.0.0.1:$PORT$1"; }
 health() { curl -sf --max-time 2 "http://127.0.0.1:$PORT/health"; }
+require_env() { [ -f "$CORE/.env" ] || die "ion-core/.env is missing. Create it with: cp ion-core/.env.example ion-core/.env (then fill it in)"; }
 
 check_idle() {
   [ "$NOW" = 1 ] && return
@@ -176,6 +178,7 @@ done
 
 case "$CMD" in
   restart|up)
+    [ "$WHAT" = ear ] || require_env
     check_idle
     [ "$WHAT" = core ] || { say "ion-ear: building"; "$EAR/scripts/bundle.sh"; }
     [ "$WHAT" = ear ] || restart_core
