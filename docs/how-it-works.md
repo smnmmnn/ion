@@ -24,7 +24,7 @@ ion-ear handles everything you hear and say:
 - It sends your audio to the voice model and plays the replies. You can talk over Ion to interrupt it.
 - It handles stem presses, head nods and shakes, the talk shortcut (⌃Space) and Ion's look in the notch.
 
-The voice model hears your audio directly. A separate transcriber writes down what you said, for the logs, for reviews and for checking a spoken yes. It gets a short hint with the names it tends to get wrong (Ion, Claude, Claude Code, your connectors and your project folders; only names, since the transcriber sometimes writes the hint itself down as your words), and so does the voice model: for example, "test" usually means "task" (`transcriptionPrompt` and `vocabulary` in `ion-core/src/realtime.ts`).
+The voice model hears your audio directly. A separate transcriber writes down what you said, for the logs, for reviews and for checking a spoken yes. It gets a short hint with the names it tends to get wrong (Ion, Claude, Claude Code and up to eight of your connectors; only a few names, since on a cough or near-silence the transcriber sometimes writes the hint itself down as your words; such an echo is logged as `said.noise`, not as something you said), and so does the voice model: for example, "test" usually means "task" (`transcriptionPrompt` and `vocabulary` in `ion-core/src/realtime.ts`).
 
 More in [The ear](ear.md).
 

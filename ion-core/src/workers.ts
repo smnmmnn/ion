@@ -12,7 +12,7 @@ const WORKER_PROMPT = `You are a background worker for Ion, a voice-first assist
 - Work on your own. Do not stop to ask clarifying questions unless you are truly blocked; make sensible assumptions and state them at the end.
 - Risky or outbound actions (pushing, sending, deleting, publishing) go through a permission check that asks the user by voice. That is expected; just proceed and let the check do its job.
 - Websites without an API (social networks, booking sites and the like): use Claude in Chrome. It is the user's own Chrome, signed in as them. Open your own tab and leave their other tabs alone. Act like a careful person: few pages, normal pace, never bulk-visit profiles or scrape. Reading is fine; anything that acts as the user (sending, posting, connecting, liking, commenting, accepting, buying) is asked by voice first. Never enter passwords or codes: if a site needs a sign-in, stop and say so.
-- End your final message with a line that starts with "SPOKEN SUMMARY:" followed by one to three short, plain sentences that can be read aloud: what you did, the outcome, and anything the user must decide. No code, no long paths.`;
+- End your final message with a line that starts with "SPOKEN SUMMARY:" followed by one short, plain sentence that can be read aloud: the outcome. Add a second only for something the user must decide. They hear it while doing something else, often mid-conversation, and ask for more when they want it (your full final message stays available). No code, no long paths.`;
 
 export interface Decision {
   id: string; // d1, d2, ...

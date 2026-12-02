@@ -23,7 +23,7 @@ These are optional. Without them, Ion still runs but does less:
 | `jq` | The `ion-review` skill |
 | English | Wake phrases, the voice's instructions and its spoken updates are in English. Set `wakeLocale` and `wakePhrases` in `ear.json` for another language; Ion still answers in the language you speak |
 
-Your connectors and project folders are passed to speech recognition as hints, so their names are heard right more often.
+Up to eight of your connectors are passed to speech recognition as hints, so their names are heard right more often. The voice model also knows your project folders.
 
 ## 1. Check Claude Code
 

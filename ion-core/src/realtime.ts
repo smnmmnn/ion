@@ -126,11 +126,23 @@ function vocabulary() {
  * they said. Those words are logged, reviewed, and used to check a spoken yes (heard.ts). Without
  * it, "Claude" came out as "Clojure" and "GLaD", "task" as "test", and "hey Ion" as "Hej, I am".
  */
-export function transcriptionPrompt(projects = listProjects(), services = serviceNames()) {
-  const names = ["Ion", "Claude", "Claude Code", "the Claude app", ...services.slice(0, 15), ...projects.slice(0, 15)];
-  // Names only, no example sentences: the transcriber wrote the hint's "Yes, go ahead." down as the
-  // user's words from noise, and once the whole hint (2 Dec), and a spoken yes is checked against it.
+export function transcriptionPrompt(services = serviceNames()) {
+  // Names only, no example sentences, and few of them: on a cough or near-silence the transcriber
+  // writes the hint down as the user's words (once "Yes, go ahead.", which a yes-check would trust;
+  // 9 times on 2 Dec the whole list of 34 names). Project folders aren't here: there are too many.
+  const names = ["Ion", "Claude", "Claude Code", ...services.slice(0, 8)];
   return `Hey Ion. ${names.join(", ")}, tasks.`;
+}
+
+/**
+ * True when a "user" transcript is the transcriber writing out its own hint rather than anything
+ * said: five or more words that appear in that order in the hint. Ion still hears the sound
+ * itself, but the echo isn't logged as the user's words or taken as their answer.
+ */
+export function echoesHint(text: string, hint = transcriptionPrompt()): boolean {
+  const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const said = words(text);
+  return said.length >= 5 && ` ${words(hint).join(" ")} `.includes(` ${said.join(" ")} `);
 }
 
 /** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
