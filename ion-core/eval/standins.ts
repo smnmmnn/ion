@@ -1,4 +1,4 @@
-/** Fake tool results for replays and benchmarks, so nothing real runs. */
+/** Fake tool results for replays, so nothing real runs. */
 /** Stand-ins for tools the recording never called. */
 export function standIn(name: string, args: Record<string, unknown>): unknown {
   switch (name) {

@@ -29,7 +29,6 @@ Then say "hey Ion, what can you do?" Full steps are in [Setup](docs/setup.md).
 - [Evals](docs/evals.md)
 - [Development](docs/development.md)
 - [Status](docs/status.md)
-- [Spike: Gemini Live](docs/gemini-spike.md)
 - [Skills and the registry](docs/skills.md)
 - [Open-sourcing Ion](docs/open-source.md)
 

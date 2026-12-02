@@ -15,10 +15,9 @@ One page per topic. When something user-facing changes, update the page it belon
 **Improving Ion**
 - [The improvement loop](feedback-loop.md): tell Ion what to do better and it builds the change.
 - [Self-review](self-review.md): the numbers Ion keeps after each conversation, and the review you run to find what went wrong.
-- [Evals](evals.md): replay past conversations against new instructions, and benchmark the voice.
+- [Evals](evals.md): replay past conversations against new instructions.
 
 **Working on Ion**
 - [Development](development.md): checks, auto-restart, logs, keeping the docs current.
 - [Status](status.md): what's tested, known limits, what's next.
-- [Spike: Gemini Live](gemini-spike.md): comparing Gemini Live with GPT Realtime as Ion's voice.
 - [Open-sourcing Ion](open-source.md): the license, personal data in logs and commit history, and the checklist before going public.

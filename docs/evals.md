@@ -1,4 +1,4 @@
-# Evals and the voice benchmark
+# Evals
 
 ## Evals
 
@@ -29,16 +29,3 @@ The replay is text only, and tools return what they returned in the recording. S
 Cases are your real conversations, so they stay on your Mac in `~/.ion/eval-cases` (or `ION_EVAL_CASES`), never in the repo.
 
 On the first live session (case `first-run`), the problem count dropped from 111 in the recording to 11 in the replay.
-
-## Voice benchmark
-
-`npm run bench:voice` runs Realtime with Ion's real instructions, context and tools. Each run speaks one synthetic request at real-time pace. The audio is made once into `~/.ion/bench/audio`. Tools return stand-in answers, so nothing real runs and nothing is sent. It records which tool was picked, timing, how interruptions went, and cost, to `~/.ion/bench/`.
-
-```bash
-npm run bench:voice -- --case lookup                         # one request
-npm run bench:voice -- --case lookup --barge chit            # interrupt the reply with another question
-npm run bench:voice -- --all --runs 3                        # every case, plus interruptions
-npm run bench:voice -- --summary ~/.ion/bench/<file>.jsonl   # print a summary again
-```
-
-Each run costs about a cent and uses `OPENAI_API_KEY`.

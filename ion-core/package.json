@@ -13,8 +13,6 @@
     "eval": "tsx eval/run.ts",
     "eval:extract": "tsx eval/extract.ts",
     "feedback": "tsx scripts/feedback.ts",
-    "bench:voice": "tsx bench/voice.ts",
-    "voice": "tsx scripts/voice.ts",
     "retro": "tsx scripts/retro.ts"
   },
   "engines": {

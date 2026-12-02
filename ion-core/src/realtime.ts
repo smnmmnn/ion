@@ -113,7 +113,7 @@ export function transcriptionPrompt(projects = listProjects()) {
 }
 
 /** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
-export function sessionUpdate(store: TaskStore, workers: Workers, voiceModel = config.realtimeModel) {
+export function sessionUpdate(store: TaskStore, workers: Workers) {
   const active = store
     .list()
     .filter(isActive)
@@ -143,7 +143,7 @@ export function sessionUpdate(store: TaskStore, workers: Workers, voiceModel = c
     decisions.length ? `Pending decisions: ${decisions.join("; ")}.` : "",
     `Autonomy level: ${settings.autonomy}.`,
     // 2 Dec: "Which model are you running?" went to lookup, which answered with its own model.
-    `Models: you are ${voiceModel}; lookups run ${config.lookupModel}; tasks run Claude Code${config.workerModel ? ` (${config.workerModel})` : ""}.`,
+    `Models: you are ${config.realtimeModel}; lookups run ${config.lookupModel}; tasks run Claude Code${config.workerModel ? ` (${config.workerModel})` : ""}.`,
   ].join(" ");
 
   return {

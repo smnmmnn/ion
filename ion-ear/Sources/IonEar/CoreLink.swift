@@ -2,8 +2,6 @@ import Foundation
 
 /// A Realtime voice session from ion-core: where to connect, a short-lived token and the first event to send.
 nonisolated struct VoiceSessionInfo: Sendable {
-    /// "realtime" (OpenAI) or "gemini" (Gemini Live spike); an ion-core too old to say is Realtime.
-    let backend: String
     let url: URL
     let token: String
     let sessionUpdate: String
@@ -93,7 +91,7 @@ final class CoreLink: NSObject, URLSessionWebSocketDelegate {
                       let update = obj["sessionUpdate"],
                       let updateData = try? JSONSerialization.data(withJSONObject: update),
                       let updateText = String(data: updateData, encoding: .utf8) {
-                result = .success(VoiceSessionInfo(backend: obj["backend"] as? String ?? "realtime", url: url, token: token, sessionUpdate: updateText, sessionId: obj["sessionId"] as? String ?? "unknown"))
+                result = .success(VoiceSessionInfo(url: url, token: token, sessionUpdate: updateText, sessionId: obj["sessionId"] as? String ?? "unknown"))
             } else {
                 let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0

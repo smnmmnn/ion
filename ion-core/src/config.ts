@@ -16,15 +16,6 @@ export const config = {
   /** Optional OpenAI admin key, only used to read what Ion spends (the `spending` tool). */
   openaiAdminKey: process.env.OPENAI_ADMIN_KEY ?? "",
   realtimeModel: process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1",
-  /**
-   * Voice backend for new sessions: "realtime" (OpenAI, the default) or "gemini" (Gemini Live, a spike).
-   * `npm run voice -- gemini|realtime` switches it at runtime (~/.ion/voice-backend); see src/gemini.ts.
-   */
-  voiceBackend: process.env.ION_VOICE_BACKEND ?? "realtime",
-  /** Gemini API key (paid tier: free-tier data may be used to train Google's models). Only for the gemini backend. */
-  geminiKey: process.env.GEMINI_API_KEY ?? "",
-  geminiModel: process.env.ION_GEMINI_MODEL ?? "gemini-3.8-live",
-  geminiVoice: process.env.ION_GEMINI_VOICE ?? "Kore",
   voice: process.env.ION_VOICE ?? "marin",
   projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
   defaultCwd: expand(process.env.ION_DEFAULT_CWD ?? "~"),
