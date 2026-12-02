@@ -21,3 +21,4 @@ One page per topic. When something user-facing changes, update the page it belon
 - [Development](development.md): checks, auto-restart, logs, keeping the docs current.
 - [Status](status.md): what's tested, known limits, what's next.
 - [Open-sourcing Ion](open-source.md): the license, personal data in logs and commit history, and the checklist before going public.
+- [Proposal: calls](calls-integration.md): how Ion could help with Meet, Zoom, phone and FaceTime calls (not built).

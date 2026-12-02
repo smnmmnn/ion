@@ -31,6 +31,7 @@ Then say "hey Ion, what can you do?" Full steps are in [Setup](docs/setup.md).
 - [Status](docs/status.md)
 - [Skills and the registry](docs/skills.md)
 - [Open-sourcing Ion](docs/open-source.md)
+- [Proposal: calls](docs/calls-integration.md)
 
 The full list, with what's on each page, is in [docs/README.md](docs/README.md).
 
