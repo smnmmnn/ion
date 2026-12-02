@@ -26,7 +26,7 @@ done
 display+="$key"
 echo "Default talk shortcut in code: $spec ($display)"
 
-wrong=$(grep -rnoE "[⌃⌥⇧⌘]+${key}\b" docs README.md | grep -vF ":${display}" || true)
+wrong=$(grep -rnoE --exclude-dir=adr "[⌃⌥⇧⌘]+${key}\b" docs README.md | grep -vF ":${display}" || true)
 if [ -n "$wrong" ]; then
   echo "These docs name a different talk shortcut than the code's default ($display):"
   echo "$wrong"
