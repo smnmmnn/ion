@@ -2,6 +2,7 @@
   "name": "ion-core",
   "version": "0.1.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "Ion core: tools, task registry, attention manager and Claude Code workers behind the voice agent.",
   "scripts": {

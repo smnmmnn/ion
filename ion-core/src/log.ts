@@ -1,6 +1,22 @@
 import { appendFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { config } from "./config.js";
+
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const HOME = homedir();
+
+/**
+ * Masks what identifies the user in a log line: email addresses become "[email]" and the home
+ * folder ("/Users/<name>") becomes "~". Logs stay useful for review and evals, but a log or
+ * transcript pasted into an issue doesn't carry the user's address or account name.
+ */
+export function redact(text: string): string {
+  if (!config.logRedact) return text;
+  let out = text.replace(EMAIL, "[email]");
+  if (HOME.length > 1) out = out.split(HOME).join("~");
+  return out;
+}
 
 mkdirSync(config.home, { recursive: true });
 const file = join(config.home, "core.log.jsonl");
@@ -13,10 +29,10 @@ let sessionId: string | undefined;
 /** Everything Ion hears, says and does ends up here, so you can review it on screen later. */
 export function log(event: string, data: Record<string, unknown> = {}) {
   const line = { t: new Date().toISOString(), event, ...data };
-  const json = JSON.stringify(line) + "\n";
+  const json = redact(JSON.stringify(line)) + "\n";
   appendFileSync(file, json);
   if (sessionFile) appendFileSync(sessionFile, json);
-  const detail = Object.keys(data).length ? " " + JSON.stringify(data).slice(0, 300) : "";
+  const detail = Object.keys(data).length ? " " + redact(JSON.stringify(data)).slice(0, 300) : "";
   console.log(`[${line.t.slice(11, 19)}] ${event}${detail}`);
 }
 
@@ -30,7 +46,7 @@ export function startSession(meta: Record<string, unknown>): string {
   const now = new Date();
   sessionId = now.toISOString().replace(/[:.]/g, "-").slice(0, 19) + "-" + Math.random().toString(36).slice(2, 6);
   sessionFile = join(sessionsDir, `${sessionId}.jsonl`);
-  appendFileSync(sessionFile, JSON.stringify({ t: now.toISOString(), event: "session.meta", sessionId, ...meta }) + "\n");
+  appendFileSync(sessionFile, redact(JSON.stringify({ t: now.toISOString(), event: "session.meta", sessionId, ...meta })) + "\n");
   log("session.started", { sessionId });
   return sessionId;
 }

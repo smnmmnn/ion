@@ -1,0 +1,44 @@
+{
+  "registryVersion": 1,
+  "about": "Skills Ion can recommend. Seed copy of the separate ion-skills repo; see docs/skills.md.",
+  "skills": [
+    {
+      "name": "mac-apps",
+      "version": "1.0.0",
+      "description": "Use the Mac's own apps (Notes, Calendar, Mail, Messages, Music, Finder) instead of a browser.",
+      "capabilities": ["mac.apps.read", "mac.apps.act"],
+      "triggers": ["notes app", "calendar app", "mail app", "messages app", "finder", "music", "mac app"],
+      "requires": { "services": [], "chrome": false },
+      "permissions": [
+        { "access": "read", "what": "reads notes, events, mail and files in the Mac's apps" },
+        { "access": "act", "what": "creates notes or events, or sends a message, only after a spoken yes" }
+      ],
+      "install": { "type": "copy-dir", "path": "skills/mac-apps" }
+    },
+    {
+      "name": "linkedin-check",
+      "version": "1.0.0",
+      "description": "Read unread LinkedIn messages, pending connection requests and notifications in the user's Chrome.",
+      "capabilities": ["linkedin.read"],
+      "triggers": ["linkedin", "connection request", "invitations"],
+      "requires": { "services": [], "chrome": true },
+      "permissions": [
+        { "access": "sensitive", "what": "reads private LinkedIn messages in the user's signed-in Chrome" }
+      ],
+      "install": { "type": "copy-dir", "path": "skills/linkedin-check" }
+    },
+    {
+      "name": "ion-review",
+      "version": "1.0.0",
+      "description": "Review Ion's recent conversations for what went wrong and file fixes on the improvement list.",
+      "capabilities": ["ion.review"],
+      "triggers": ["review ion", "retro", "how this morning went", "self-improvement"],
+      "requires": { "services": [], "chrome": false },
+      "permissions": [
+        { "access": "read", "what": "reads Ion's conversation logs in ~/.ion" },
+        { "access": "act", "what": "adds items to Ion's improvement list after the user picks them" }
+      ],
+      "install": { "type": "copy-dir", "path": "skills/ion-review" }
+    }
+  ]
+}

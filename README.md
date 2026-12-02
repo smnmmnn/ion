@@ -29,5 +29,11 @@ Then say "hey Ion, what can you do?" Full steps are in [Setup](docs/setup.md).
 - [Evals](docs/evals.md)
 - [Development](docs/development.md)
 - [Status](docs/status.md)
+- [Skills and the registry](docs/skills.md)
+- [Open-sourcing Ion](docs/open-source.md)
 
 The full list, with what's on each page, is in [docs/README.md](docs/README.md).
+
+## License
+
+Apache 2.0. See [LICENSE](LICENSE).
