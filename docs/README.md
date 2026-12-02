@@ -7,6 +7,7 @@ One page per topic. When something user-facing changes, update the page it belon
 - [How Ion works](how-it-works.md): the two parts, the voice, when Ion speaks up.
 - [Voice tools](voice-tools.md): everything Ion can do when you talk to it.
 - [Safety](safety.md): autonomy, what workers may do without asking, connectors.
+- [Skills and the registry](skills.md): what skills are, the registry manifest, and how Ion recommends one.
 - [The ear](ear.md): wake phrase, stem press, talk shortcut, notch, ear settings.
 - [Dictation](dictation.md): "Dictate …" and the text appears where you're typing.
 - [Configuration](configuration.md): every ion-core setting, and the files in `~/.ion`.
@@ -20,3 +21,4 @@ One page per topic. When something user-facing changes, update the page it belon
 - [Development](development.md): checks, auto-restart, logs, keeping the docs current.
 - [Status](status.md): what's tested, known limits, what's next.
 - [Spike: Gemini Live](gemini-spike.md): comparing Gemini Live with GPT Realtime as Ion's voice.
+- [Open-sourcing Ion](open-source.md): the license, personal data in logs and commit history, and the checklist before going public.

@@ -47,6 +47,8 @@ export const config = {
   gapMs: Number(process.env.ION_GAP_MS ?? 1500),
   /** Review each finished conversation and propose fixes (src/retro.ts). ION_RETRO=0 turns it off. */
   retro: process.env.ION_RETRO !== "0",
+  /** Mask email addresses and the home folder path in logs and session files. ION_LOG_REDACT=0 turns it off. */
+  logRedact: process.env.ION_LOG_REDACT !== "0",
   /** Time zone for current_time and the date in instructions. Empty: the Mac's. */
   timezone: process.env.ION_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
 };

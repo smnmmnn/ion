@@ -23,6 +23,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_DICTATE_TIMEOUT_MS` | `6000` | How long the tidy-up may take before the rule-cleaned text is typed instead |
 | `ION_LULL_MS` | `4000` | Quiet time before a "soon" update is spoken |
 | `ION_GAP_MS` | `1500` | Quiet time mid-conversation before a "now" update (decision, failure) is spoken |
+| `ION_LOG_REDACT` | on | `0` stops masking email addresses and the home folder in logs. See [Open-sourcing Ion](open-source.md#personal-data-in-logs) |
 | `ION_TIMEZONE` | the Mac's | Time zone for `current_time` |
 | `ION_IMPROVE_BUDGET_USD` | `3` | Spending limit per improvement build |
 | `ION_REPO` | this repo | Repo the improvement loop builds and merges in |
