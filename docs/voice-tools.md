@@ -10,6 +10,10 @@ Lookup also reads Apple Notes ("read me the LinkedIn draft note"), through two r
 
 "What can you do?" or "which connectors do you have?" gets an answer straight away, with no lookup: at the start of each conversation Ion is told which of your Claude connectors are signed in and which skills are installed (each with what it's for), so it names real ones ("I can read your Gmail and Slack, check LinkedIn in Chrome…"). A connector you add shows up within half an hour; a new skill shows up in the next conversation. Ion keeps the last connector list on disk, so a restart (after merging an improvement) doesn't make it forget them. If you tell Ion a connector is already connected, it believes you and tries it instead of arguing.
 
+### Listening in on a meeting
+
+Say "listen in" during a meeting or call, then ask about it as it goes: "what did Mia just say about the budget?", "what numbers have come up?", "what have we decided so far?". Ion doesn't record audio itself yet. It follows the meeting through your meeting recorder (the Wispr Flow connector, or another meeting-notes connector), so the recorder has to be taking that meeting. Each question goes to lookup, which reads the transcript of the meeting happening now and answers from it, naming who said what. If no recorder is taking the meeting, Ion says so instead of pretending to listen. "Stop listening" ends it. Longer jobs on the transcript (a written summary, follow-up drafts) go to a task with the `listen-in` skill. Recording the room or call audio through ion-ear is not built yet.
+
 Ion can't see your screen, but a task can take a screenshot and read it, so "can you look at what's on my screen?" starts a task.
 
 ## Time

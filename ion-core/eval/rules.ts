@@ -41,6 +41,7 @@ export const RULES: Record<string, string> = {
   unnamed_finish: "Reports a finished or failed task without saying which task it was",
   noise_answered: "Replies to a throat clear, cough or other sound that isn't words",
   merge_dispatched: "Starts a new task to merge or land a finished task's branch instead of sending it to that task with message_task",
+  claims_recording: "Says it's recording or hearing the meeting itself, though it only reads the user's meeting recorder",
   capabilities_looked_up: "Calls lookup or starts a task to say what Ion can do or which connectors or skills it has, instead of answering from its prompt",
 };
 
@@ -49,6 +50,8 @@ export const SAYS_CONNECTED = /\b(already (connected|added|set (it )?up)|(connec
 export const NOISE_ONLY = /^[\s\p{P}]*((\[|\(|\*)[^\])*]{0,30}(\]|\)|\*)|a+h+e+m+|h+m+|m+h*m+|u+h+m*|u+m+|e+r+m+|e+h+m*|ugh|cough|sigh)?[\s\p{P}]*$/iu;
 
 export const CAPABILITY_QUESTION = /\bwhat (else )?can you do\b(?!\s+(about|with|for|to|on)\b)|\bwhat are you (able|capable)\b|\b(which|what) (connectors?|services|integrations|skills|tools)\b.{0,30}\b(you|do you|have|got)\b|\bwhat (connectors?|skills|services) (do )?you have\b/i;
+
+export const CLAIMS_RECORDING = /\b(i['’]m|i am|i['’]ll|i will|i['’]ve started|i started) (now )?(be )?record(ing)?\b|\bi can hear (the|this|your) (room|call|meeting)\b/i;
 
 export const LAND_BRANCH = /\b(merge|land|pull in|bring in|integrate)\b.{0,40}\b(branch(es)?|work|changes|fix(es)?|it|that|them|those|these)\b/i;
 
@@ -119,6 +122,8 @@ export function checkTurns(turns: Turn[]): Issue[] {
     if (vow && vow.type === "say" && !called("give_feedback")) add("false_feedback_promise", vow.text.slice(0, 80));
     const noApps = says.find((s) => s.type === "say" && NO_APPS.test(s.text) && !/\bclick|full control|my controls/i.test(s.text));
     if (noApps && noApps.type === "say") add("apps_refused", noApps.text.slice(0, 80));
+    const recordingClaim = says.find((s) => s.type === "say" && CLAIMS_RECORDING.test(s.text));
+    if (recordingClaim && recordingClaim.type === "say") add("claims_recording", recordingClaim.text.slice(0, 80));
     const noSkills = says.find((s) => s.type === "say" && NO_SKILLS.test(s.text));
     if (noSkills && noSkills.type === "say") add("skills_denied", noSkills.text.slice(0, 80));
     const queuedSay = says.find((s) => s.type === "say" && QUEUED_CLAIM.test(s.text));
