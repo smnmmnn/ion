@@ -36,5 +36,6 @@ export const config = {
   phonePushContact: process.env.ION_PHONE_PUSH_CONTACT || "mailto:ion@example.com",
   phonePushHosts: (process.env.ION_PHONE_PUSH_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
   phoneTailnetUser: process.env.ION_PHONE_TAILNET_USER || undefined,
+  phoneTranscripts: process.env.ION_PHONE_TRANSCRIPTS === "0" ? "" : expand(process.env.ION_PHONE_TRANSCRIPTS || "~/Documents/Ion/PhoneTranscripts"),
   timezone: process.env.ION_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
 };

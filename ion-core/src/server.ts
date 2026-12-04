@@ -8,7 +8,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { parseMode } from "./computer-use.js";
 import { heardUser, lastHeard } from "./heard.js";
-import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession } from "./log.js";
+import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession, syncPhoneTranscripts } from "./log.js";
 import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
 import { echoesHint, mintRealtimeSession, promptVersion } from "./realtime.js";
@@ -88,6 +88,11 @@ const phone = config.phone
   : undefined;
 if (phone) {
   ensurePhoneToken(config.home);
+  try {
+    log("phone.transcripts", { dir: config.phoneTranscripts || "off", ...syncPhoneTranscripts() });
+  } catch (err) {
+    log("phone.transcripts_error", { error: String(err) });
+  }
   phone.onActiveChange = (active) => {
     attention.headsetOn = active || macHeadset;
   };

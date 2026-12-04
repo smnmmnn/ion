@@ -74,6 +74,14 @@ The phone can only reach Ion while the Mac is awake, online and running Tailscal
 
 The bridge logs event names, ids and push status codes: never tokens, audio, SDP, push contents or IP addresses. What you say and hear goes into the session log, as it does on the Mac (marked `"from": "phone"`, redacted as usual), because the spoken-yes check and [self-review](self-review.md) read it.
 
+### Transcripts
+
+Each phone conversation is also kept in `~/Documents/Ion/PhoneTranscripts` (`ION_PHONE_TRANSCRIPTS`), so it survives a temporary Ion home and can be read later, for example by a Claude Code session. The file is the same JSON Lines session log, named by the time the conversation started (`2026-12-04T08-28-31-oesu.jsonl`, in UTC), and it's written line by line as you talk. Conversations through the Mac ear aren't copied there.
+
+- The folder is made when ion-core starts with phone mode on, if it's missing.
+- At start, phone sessions in the Ion home that the folder doesn't have yet are copied in, and a copy that has since grown gets the new lines added. A file is never overwritten: a new conversation whose name is taken gets a `-2` suffix, and at start a copy that differs from its session is left as it is (counted as `kept` in the `phone.transcripts` log line).
+- Only text is kept, never audio. `ION_PHONE_TRANSCRIPTS=0` turns it off.
+
 ## Settings
 
 All go in `ion-core/.env`:
@@ -87,6 +95,7 @@ All go in `ion-core/.env`:
 | `ION_PHONE_PUSH_DETAIL` | `title` | `generic` leaves task names off notifications |
 | `ION_PHONE_PUSH_CONTACT` | `mailto:ion@example.com` | contact sent to the push service in the VAPID key's claim |
 | `ION_PHONE_TAILNET_USER` | none | only accept this Tailscale login |
+| `ION_PHONE_TRANSCRIPTS` | `~/Documents/Ion/PhoneTranscripts` | where phone conversations are kept; `0` turns it off |
 | `ION_PHONE_PUSH_HOSTS` | none | extra push hosts, for tests (an `http` host must be loopback) |
 
 ## Tested
@@ -94,7 +103,9 @@ All go in `ion-core/.env`:
 On 3 Dec 2026, a second ion-core from the branch ran with a temporary home and ports, so the live Ion wasn't touched:
 - A scripted phone started a task, read its status, changed it mid-run, and closed the page ("pocketed"). It got an encrypted, signed notification for a yes-or-no question, answered no with a tap, and got a second notification when the task finished. The file ended up saying "hello from the phone", and the push was declined as asked. A local stand-in push service decrypted both notifications.
 - The real page, in Chrome on the Mac: a typed question went to the real Realtime model over WebRTC. The model called `get_task` through the bridge and answered from the live task list. Updates queued while the phone was away showed up as soon as it connected.
-- Not yet tested on an iPhone: Tailscale isn't installed on the Mac yet, and that needs your sign-in. Still to check on the phone: the microphone, background behaviour, Add to Home Screen keeping the pairing code, and Apple's push accepting the VAPID contact.
+- On 4 Dec 2026, Tailscale was installed and signed in on the Mac and the iPhone (same login). Both showed online, and `tailscale ping` reached the iPhone directly over the home network in 69 ms. A second ion-core from the branch ran with a temporary home and ports, plus `ION_PHONE_TAILNET_USER`. On loopback, the phone page loaded, `/phone/*` refused a missing token, a missing Tailscale login header and the wrong login, and with both it returned the task list, the push key and a Realtime session token. The ear's API isn't served on the phone port.
+- Blocked there: `tailscale serve` stopped with "Serve is not enabled on your tailnet" and waited for someone to approve it in the Tailscale admin console. `./ion phone on` sends that output to `/dev/null`, so it would hang with no message.
+- Not yet tested on an iPhone: the page over the tailnet, the microphone, background behaviour, Add to Home Screen keeping the pairing code, and Apple's push accepting the VAPID contact.
 
 ## Known limits
 
