@@ -119,8 +119,7 @@ nonisolated final class SpeechPlayer: @unchecked Sendable {
             onLevel(loudness(rms: (sum / Float(buffer.frameLength)).squareRoot()))
         }
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            self?.flush()
-            self?.ensureRunning()
+            self?.release()
         }
     }
 
@@ -173,6 +172,14 @@ nonisolated final class SpeechPlayer: @unchecked Sendable {
         queuedFrames = 0
         node.stop()
         if engine.isRunning { node.play() }
+    }
+
+    var holdsOutput: Bool { engine.isRunning }
+
+    func release() {
+        flush()
+        node.stop()
+        engine.stop()
     }
 
     private func currentSample() -> AVAudioFramePosition {

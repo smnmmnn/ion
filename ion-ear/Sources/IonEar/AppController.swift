@@ -167,6 +167,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             self?.reportVoiceState()
             self?.runAfterReplyIfDone()
             self?.scheduleClose()
+            if self?.gateOpen == false { self?.player.release() }
         }
 
         realtime.onAudio = { [weak self] pcm, itemId in
@@ -363,7 +364,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         mic.stop()
         stem.deactivate()
         gestures.disarm()
-        player.flush()
+        player.release()
         realtime.close()
     }
 
@@ -409,6 +410,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         afterReply = .none
         afterReplyArmed = false
         realtime.clearInputBuffer()
+        if !player.isPlaying { player.release() }
         if Config.listenMode == .press || headset == nil {
             // No AirPods (a hotkey conversation on the Mac's own mic): never leave the mic open.
             mic.stop()
