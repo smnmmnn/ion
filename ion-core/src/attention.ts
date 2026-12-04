@@ -61,7 +61,7 @@ export class Attention {
   private voiceState: VoiceState = "idle";
   private lastBusyAt = Date.now();
   private lastDelivery = 0;
-  private lastSpoken?: Notice & { at: number };
+  private lastSpoken?: Notice & { at: number; heard?: boolean };
   private userOpenedWindow = false;
   private wearing = false;
   private awaySince?: number;
@@ -167,10 +167,18 @@ export class Attention {
     const n = this.lastSpoken;
     if (!n || n.id !== id) return;
     this.lastSpoken = undefined;
-    const { at: _at, ...notice } = n;
+    const { at: _at, heard: _heard, ...notice } = n;
     this.queue.unshift(notice);
     this.save();
     log("notice.requeued", { id, text: n.text });
+  }
+
+  spoke() {
+    if (this.lastSpoken) this.lastSpoken.heard = true;
+  }
+
+  conversationEnded() {
+    if (this.lastSpoken && !this.lastSpoken.heard) this.notSpoken(this.lastSpoken.id);
   }
 
   drop(predicate: (n: Notice) => boolean) {

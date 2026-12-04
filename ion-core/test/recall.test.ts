@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,6 +44,7 @@ writeFileSync(
   join(claude, "projects", "-Users-me-Dev-ion", "memory", "airpods.md"),
   "---\nname: airpods\ndescription: AirPods in means work, out means work stops\n---\n\nThe queue holds everything until they are back.\n",
 );
+utimesSync(join(claude, "projects", "-Users-me-Dev-ion", "memory", "airpods.md"), new Date("2026-11-30T09:00:00Z"), new Date("2026-11-30T09:00:00Z"));
 
 const { RecallIndex, terms, scrubSecrets } = await import("../src/recall.js");
 const { Attention } = await import("../src/attention.js");
