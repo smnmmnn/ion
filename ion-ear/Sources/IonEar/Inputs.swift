@@ -323,41 +323,24 @@ final class StemControls {
     }
 }
 
-final class HeadGestures {
-    enum Gesture: String { case nod, shake }
-    var onGesture: ((Gesture) -> Void)?
+nonisolated struct HeadSwings {
+    enum Gesture: String, Sendable { case nod, shake }
 
-    private let manager = CMHeadphoneMotionManager()
-    private var armedUntil = Date.distantPast
+    var threshold = 1.8
+    var window: TimeInterval = 1.6
     private var samples: [(t: TimeInterval, pitch: Double, yaw: Double)] = []
-    private let threshold = 1.8
 
-    func arm(seconds: TimeInterval) {
-        armedUntil = Date().addingTimeInterval(seconds)
-        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let self, let motion else { return }
-            self.handle(motion)
-        }
-    }
-
-    func disarm() {
-        armedUntil = .distantPast
-        if manager.isDeviceMotionActive { manager.stopDeviceMotionUpdates() }
-        samples.removeAll()
-    }
-
-    private func handle(_ motion: CMDeviceMotion) {
-        guard Date() < armedUntil else { return disarm() }
-        let t = motion.timestamp
-        samples.append((t, motion.rotationRate.x, motion.rotationRate.z))
-        samples.removeAll { t - $0.t > 1.6 }
+    mutating func rotation(at t: TimeInterval, pitchRate: Double, yawRate: Double) -> Gesture? {
+        samples.append((t, pitchRate, yawRate))
+        samples.removeAll { t - $0.t > window }
         let pitch = samples.map(\.pitch), yaw = samples.map(\.yaw)
-        if alternations(pitch) >= 2 && energy(pitch) > energy(yaw) * 2 {
-            fire(.nod)
-        } else if alternations(yaw) >= 3 && energy(yaw) > energy(pitch) * 2 {
-            fire(.shake)
-        }
+        if alternations(pitch) >= 2 && energy(pitch) > energy(yaw) * 2 { return .nod }
+        if alternations(yaw) >= 3 && energy(yaw) > energy(pitch) * 2 { return .shake }
+        return nil
+    }
+
+    mutating func reset() {
+        samples.removeAll()
     }
 
     private func alternations(_ v: [Double]) -> Int {
@@ -372,7 +355,70 @@ final class HeadGestures {
         }
         return count
     }
+
     private func energy(_ v: [Double]) -> Double { v.reduce(0) { $0 + $1 * $1 } }
+}
+
+nonisolated struct DecisionGestures {
+    var listenFor: TimeInterval = 25
+    var holdFor: TimeInterval = 1.5
+    private var armAfterSpeech = false
+    private var held: HeadSwings.Gesture?
+
+    mutating func announced(decision: Bool) {
+        if decision { armAfterSpeech = true }
+    }
+
+    mutating func playbackEnded() -> TimeInterval? {
+        guard armAfterSpeech else { return nil }
+        armAfterSpeech = false
+        return listenFor
+    }
+
+    mutating func detected(_ gesture: HeadSwings.Gesture) {
+        held = gesture
+    }
+
+    mutating func holdEnded() -> HeadSwings.Gesture? {
+        defer { held = nil }
+        return held
+    }
+
+    mutating func userStartedSpeaking() -> HeadSwings.Gesture? {
+        defer { held = nil }
+        return held
+    }
+}
+
+final class HeadGestures {
+    typealias Gesture = HeadSwings.Gesture
+    var onGesture: ((Gesture) -> Void)?
+
+    private let manager = CMHeadphoneMotionManager()
+    private var armedUntil = Date.distantPast
+    private var swings = HeadSwings()
+
+    func arm(seconds: TimeInterval) {
+        armedUntil = Date().addingTimeInterval(seconds)
+        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let self, let motion else { return }
+            self.handle(motion)
+        }
+    }
+
+    func disarm() {
+        armedUntil = .distantPast
+        if manager.isDeviceMotionActive { manager.stopDeviceMotionUpdates() }
+        swings.reset()
+    }
+
+    private func handle(_ motion: CMDeviceMotion) {
+        guard Date() < armedUntil else { return disarm() }
+        if let gesture = swings.rotation(at: motion.timestamp, pitchRate: motion.rotationRate.x, yawRate: motion.rotationRate.z) {
+            fire(gesture)
+        }
+    }
 
     private func fire(_ gesture: Gesture) {
         Log.info("gesture: \(gesture.rawValue)")

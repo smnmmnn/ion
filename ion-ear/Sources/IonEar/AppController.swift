@@ -49,8 +49,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var afterReplyArmed = false
     private var failedReplies = FailedReplyRetry()
 
-    private var armGesturesAfterSpeech = false
-    private var heldGesture: (gesture: HeadGestures.Gesture, timer: Timer)?
+    private var decisionGestures = DecisionGestures()
+    private var gestureHold: Timer?
 
     private var speechStoppedAt: Date?
     private var announcedAt: Date?
@@ -128,19 +128,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         mic.onStarted = { [stem] in stem.inputStarted() }
         gestures.onGesture = { [weak self] gesture in
             guard let self else { return }
-            self.heldGesture?.timer.invalidate()
-            let timer = Timer.onMain(after: 1.5) { [weak self] _ in
-                guard let self, let held = self.heldGesture else { return }
-                self.heldGesture = nil
+            self.gestureHold?.invalidate()
+            self.decisionGestures.detected(gesture)
+            self.gestureHold = Timer.onMain(after: self.decisionGestures.holdFor) { [weak self] _ in
+                guard let self, let gesture = self.decisionGestures.holdEnded() else { return }
                 Earcon.attention.play()
-                self.core.send(["type": "gesture", "gesture": held.gesture.rawValue])
+                self.core.send(["type": "gesture", "gesture": gesture.rawValue])
             }
-            self.heldGesture = (gesture, timer)
         }
         player.onIdle = { [weak self] in
-            if self?.armGesturesAfterSpeech == true {
-                self?.armGesturesAfterSpeech = false
-                self?.gestures.arm(seconds: 25)
+            if let seconds = self?.decisionGestures.playbackEnded() {
+                self?.gestures.arm(seconds: seconds)
             }
             self?.reportVoiceState()
             self?.runAfterReplyIfDone()
@@ -166,11 +164,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.userSpeaking = true
             self.spokeInGate = true
             self.awaitingReply = false
-            if let held = self.heldGesture {
-                held.timer.invalidate()
-                self.heldGesture = nil
-                Log.info("gesture: \(held.gesture.rawValue) dropped, the user started speaking")
-                self.core.event("gesture_dropped", ["gesture": held.gesture.rawValue])
+            if let dropped = self.decisionGestures.userStartedSpeaking() {
+                self.gestureHold?.invalidate()
+                Log.info("gesture: \(dropped.rawValue) dropped, the user started speaking")
+                self.core.event("gesture_dropped", ["gesture": dropped.rawValue])
             }
             self.gestures.disarm()
             self.speechStoppedAt = nil
@@ -536,7 +533,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             awaitingReply = true
             reportVoiceState()
             realtime.inject(text)
-            if msg["decisionId"] is String { armGesturesAfterSpeech = true }
+            decisionGestures.announced(decision: msg["decisionId"] is String)
         case "decision_closed":
             gestures.disarm()
         case "end_conversation":
