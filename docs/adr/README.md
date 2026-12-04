@@ -91,3 +91,4 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0059](0059-real-git-and-temp-homes-fake-agents.md): Tests use real git and a temp Ion home, and fake the agents, screen and clock
 - [0060](0060-retro-files-through-ion-core.md): `npm run retro -- --apply` files through the running ion-core
 - [0063](0063-ear-tests-without-xcode.md): The ear's tests also run with only the Command Line Tools
+- [0064](0064-updates-never-lost-to-a-busy-reply.md): An update the voice model refused goes back in the queue

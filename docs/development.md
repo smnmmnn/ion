@@ -29,6 +29,7 @@ It only restarts the process: no git, no network. `npm start` runs without a wat
 - `~/.ion/sessions/<id>.jsonl`: one file per voice session. It starts with the model, voice, autonomy level, the exact instructions, and a `promptVersion` hash. Then everything in order, including timing:
   - `ear.turn_latency`: from when you stop speaking to Ion's first sound
   - `ear.notice_latency`, `ear.tool_roundtrip`, `ear.interrupted`
+  - `ear.announce_failed` and `notice.requeued`: an update the voice model refused because it was already replying, put back in the queue
   - when the conversation opened and closed, and how long each update waited before it was spoken
 - `~/.ion/core.log.jsonl`: everything, across all sessions.
 - `~/.ion/ear.log`: the ear's own log.
