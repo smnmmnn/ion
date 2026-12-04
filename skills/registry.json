@@ -52,6 +52,18 @@
         { "access": "act", "what": "sends, renames, shares or deletes a chat only after a spoken yes" }
       ],
       "install": { "type": "copy-dir", "path": "skills/claude-chats" }
+    },
+    {
+      "name": "work-log",
+      "version": "1.0.0",
+      "description": "Say what the user has been working on in Claude Code: Ion's tasks and the sessions they started in the Claude app or terminal, and what is still open.",
+      "capabilities": ["claude.sessions.read"],
+      "triggers": ["been working on", "what did i do", "what did ion do", "claude code sessions", "my sessions", "work log"],
+      "requires": { "services": [], "chrome": false },
+      "permissions": [
+        { "access": "sensitive", "what": "reads every saved Claude Code session on this Mac, including private ones" }
+      ],
+      "install": { "type": "copy-dir", "path": "skills/work-log" }
     }
   ]
 }
