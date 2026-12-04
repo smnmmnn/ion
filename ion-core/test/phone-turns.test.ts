@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -12,7 +13,6 @@ function setup(withMic = true) {
     withMic,
     now: () => t,
     setState: (s: string) => log.push(`state ${s}`),
-    chime: (id: string) => log.push(`chime ${id}`),
     failed: (id: string, reason: string) => log.push(`failed ${id}: ${reason}`),
     spoken: (id: string, ms: number) => log.push(`spoken ${id} ${ms}`),
   });
@@ -36,24 +36,24 @@ test("a reply cancelled before any sound doesn't leave Ion marked busy", () => {
   assert.equal(log.at(-1), "state listening");
 });
 
-test("the chime plays when Ion's reply to the update starts, not when the update arrives", () => {
+test("an update counts as spoken when Ion's reply to it starts, not when it arrives", () => {
   const { turns, log, advance } = setup();
   const metadata = turns.announce("n4");
   assert.deepEqual(metadata, { ion_notice: "n4" });
   assert.deepEqual(log, []);
   advance(700);
   turns.onEvent({ type: "response.created", response: { metadata } });
-  assert.deepEqual(log, ["state agent_speaking", "chime n4", "spoken n4 700"]);
+  assert.deepEqual(log, ["state agent_speaking", "spoken n4 700"]);
 });
 
-test("an update refused because Ion was already replying is handed back, without a chime (f38 on the phone)", () => {
+test("an update refused because Ion was already replying is handed back (f38 on the phone)", () => {
   const { turns, log } = setup();
   turns.announce("n5");
   const r = turns.onEvent({ type: "error", error: { code: "conversation_already_has_active_response" } });
   assert.equal(r.handled, true);
   assert.deepEqual(log, ["failed n5: Ion was already replying"]);
   turns.onEvent({ type: "response.created", response: {} });
-  assert.ok(!log.includes("chime n5"), "a later reply isn't mistaken for the update");
+  assert.ok(!log.includes("spoken n5"), "a later reply isn't mistaken for the update");
 });
 
 test("a reply that belongs to another update doesn't count as this one", () => {
@@ -90,4 +90,10 @@ test("in a typed conversation Ion goes back to idle when its reply is done", () 
   const { turns, log } = setup(false);
   turns.onEvent({ type: "response.done", response: { status: "completed", output: [] } });
   assert.equal(log.at(-1), "state idle");
+});
+
+test("the phone page never opens an audio context, which on iOS silences the mic and voice of a WebRTC call", () => {
+  for (const file of ["app.js", "turns.js", "link.js"]) assert.doesNotMatch(readFileSync(`${phoneDir}${file}`, "utf8"), /AudioContext/, file);
+  const phone = readFileSync(fileURLToPath(new URL("../src/phone.ts", import.meta.url)), "utf8");
+  for (const file of ["turns", "link"]) assert.match(phone, new RegExp(`"/${file}\\.js": \\{ file: "${file}\\.js"`));
 });

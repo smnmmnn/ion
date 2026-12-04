@@ -1,4 +1,3 @@
-import { chimeBlockedBy, playChime, unlockChime } from "/chime.js";
 import { Outbox, reconnectDelay, StreamWatch } from "/link.js";
 import { Turns } from "/turns.js";
 
@@ -202,16 +201,11 @@ function reconnectNow() {
   followEvents();
 }
 
-function chime(id) {
-  if (!playChime()) report("chime_blocked", { id, reason: chimeBlockedBy() });
-}
-
 function onCoreMessage(msg) {
   if (msg.type === "announce") {
     const text = msg.text.replace(/\s*\[ref: [^\]]*\]/g, "");
     if (live?.open) live.notify(msg.id, msg.text);
     else {
-      chime(msg.id);
       say("notice", text);
       report("announce_shown", { id: msg.id });
       api("/phone/state", { method: "POST", body: { state: "idle" } }).catch(() => {});
@@ -235,7 +229,6 @@ class Live {
     this.turns = new Turns({
       withMic,
       setState: (s) => this.state(s),
-      chime,
       failed: (id, reason) => report("announce_failed", { id, reason }),
       spoken: (id, ms) => report("announce_spoken", { id, ms }),
     });
@@ -422,7 +415,6 @@ async function openLive(withMic) {
 }
 
 $("talk").onclick = () => {
-  unlockChime();
   if (live?.withMic) live.stop(0);
   else startLive(true);
 };
@@ -432,7 +424,6 @@ $("say-form").onsubmit = async (e) => {
   const words = $("say").value.trim();
   if (!words) return;
   $("say").value = "";
-  unlockChime();
   say("user", words);
   const session = live ?? (await startLive(false));
   tellMac("user", words, { typed: true });
@@ -505,8 +496,6 @@ function boot() {
   clearInterval(poll);
   poll = setInterval(() => document.visibilityState === "visible" && refreshTasks(), 5000);
 }
-
-for (const gesture of ["touchend", "click", "keydown"]) document.addEventListener(gesture, () => unlockChime(), { capture: true, passive: true });
 
 document.addEventListener("visibilitychange", reconnectNow);
 window.addEventListener("pageshow", reconnectNow);

@@ -7,7 +7,7 @@ The first real iPhone session (4 Dec) showed the phone page missing what f38 gav
 
 ## Decision
 - **Confirm by the reply, not by sending.** The page sends `response.create` with `metadata: { ion_notice: <id> }`. When a reply starts with that id (or with no id while the update waits), the update is spoken: the chime plays then. If the model refuses it, nothing starts within 10 s, a newer update replaces it, or the voice connection closes, the page posts `announce_failed`, and Attention puts it back at the front of the queue (`Attention.notSpoken`).
-- **The chime only plays on a running audio context.** Sound is unlocked on every tap. A chime that can't play is skipped and reported, never queued.
+- **The chime only plays on a running audio context.** Superseded by [ADR 0069](0069-phone-page-plays-no-chime.md): the phone page plays no chime.
 - **A 20 s grace period** before ion-core treats the phone as gone. In that time `active` stays true, so updates are held for the phone (`send` returns false, and they stay queued) rather than sent to the Mac. Notifications look at `connected` instead, so a drop that turns out to be long doesn't skip a notification; at worst you get a notification and then hear the update.
 - **The page keeps what it says in an outbox** and sends it in order once the Mac is back, so a blip doesn't cut a transcript.
 - `session/end` carries its session id and ends only that session.
@@ -21,6 +21,5 @@ The first real iPhone session (4 Dec) showed the phone page missing what f38 gav
 - `ion-core/phone/turns.js`: `Turns`
 - `ion-core/phone/link.js`: `Outbox`, `StreamWatch`, `reconnectDelay`
 - `ion-core/phone/app.js`: `Live.notify`, `followEvents`, `playVoice`
-- `ion-core/phone/chime.js`: `playChime`, `unlockChime`
 - `ion-core/src/phone.ts`: `PhoneLink.openEvents`, `PhoneLink.gone`, the `/phone/event` route
 - `ion-core/src/server.ts`: `notifyPhone`

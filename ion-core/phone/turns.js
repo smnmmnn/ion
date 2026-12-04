@@ -3,10 +3,9 @@ const BUSY_CODE = "conversation_already_has_active_response";
 const ENDED_WITHOUT_AUDIO = new Set(["cancelled", "failed", "incomplete"]);
 
 export class Turns {
-  constructor({ withMic, setState, chime, failed, spoken, now = () => Date.now() }) {
+  constructor({ withMic, setState, failed, spoken, now = () => Date.now() }) {
     this.withMic = withMic;
     this.setState = setState;
-    this.chime = chime;
     this.failed = failed;
     this.spoken = spoken;
     this.now = now;
@@ -55,7 +54,6 @@ export class Turns {
         if (this.pending && (!forNotice || forNotice === this.pending.id)) {
           const p = this.pending;
           this.pending = undefined;
-          this.chime(p.id);
           this.spoken(p.id, this.now() - p.at);
         }
         break;

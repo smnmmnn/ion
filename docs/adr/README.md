@@ -99,3 +99,4 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0063](0063-ear-tests-without-xcode.md): The ear's tests also run with only the Command Line Tools
 - [0067](0067-updates-never-lost-to-a-busy-reply.md): An update the voice model refused goes back in the queue
 - [0068](0068-phone-confirms-updates-by-the-reply.md): The phone confirms an update by its reply, and waits out short drops
+- [0069](0069-phone-page-plays-no-chime.md): The phone page plays no chime, because an audio context silences the call on iOS

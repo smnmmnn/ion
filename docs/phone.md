@@ -34,9 +34,9 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
 - **Type:** the text box sends to the same conversation. That helps on a train, or when Ion asks for a yes and you'd rather type it.
 - **Tasks:** the list shows what's running and what needs you. A task that's waiting for an answer has **Yes** and **No** buttons. A tap counts as your answer (logged as "tapped on the phone").
 - **Updates:** while the page is open, Ion's updates come to the phone instead of the Mac. They follow the same rules as on the Mac ([update queue](design/update-queue.md)): never over you or over Ion's own answer, and your request comes first.
-  - If you're talking, the chime plays when Ion starts saying the update, so a chime always means words follow. If the voice model refuses the update because it's already replying, or no reply starts within 10 seconds, or the voice connection drops, the update goes back to the front of the queue and is said at the next gap.
-  - If you're not talking, the update shows in the conversation with a chime.
-  - iOS only lets a page make sound after a tap. Every tap re-enables it (after a call or the lock screen, too). A chime that can't play is skipped, never played late, and logged as `phone.chime_blocked`.
+  - If you're talking, Ion says the update at the next gap. If the voice model refuses the update because it's already replying, or no reply starts within 10 seconds, or the voice connection drops, the update goes back to the front of the queue and is said at the next gap.
+  - If you're not talking, the update shows in the conversation.
+  - The phone page plays no chime: on iOS, the audio it needed silenced the microphone and Ion's voice ([ADR 0069](adr/0069-phone-page-plays-no-chime.md)).
   - When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone.
@@ -90,7 +90,7 @@ The bridge logs event names, ids and push status codes: never tokens, audio, SDP
 
 What the page reports, so problems on the phone show up in the Mac's log (`phone.<name>`):
 - `announce_spoken` (with how long it took), `announce_shown`, `announce_failed` (with why)
-- `chime_blocked`, `audio_blocked` and `audio_unblocked` (iOS didn't let Ion's voice play until a tap), `mic_error`, `voice_error`, `voice_dropped`
+- `audio_blocked` and `audio_unblocked` (iOS didn't let Ion's voice play until a tap), `mic_error`, `voice_error`, `voice_dropped`
 - `events_reconnected` (how long the link was down), `push_error`
 
 From ion-core itself: `phone.dropped`, `phone.reconnected`, `phone.disconnected`, `phone.session.continued`, `phone.session.end_ignored`, and for notifications `phone.push.sent`, `phone.push.refused` (with the push service's reason, such as `BadJwtToken`), `phone.push.error` (network errors), `phone.push.skipped` (page open or AirPods on) and `phone.push.undelivered`. A push service that's busy (429, 5xx) or unreachable is tried twice more, after 1 and 4 seconds. **Send a test** says why a notification wasn't delivered.

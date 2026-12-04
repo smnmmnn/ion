@@ -22,7 +22,6 @@ const STATIC_DIR = fileURLToPath(new URL("../phone/", import.meta.url));
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
-  "/chime.js": { file: "chime.js", type: "text/javascript; charset=utf-8" },
   "/link.js": { file: "link.js", type: "text/javascript; charset=utf-8" },
   "/turns.js": { file: "turns.js", type: "text/javascript; charset=utf-8" },
   "/sw.js": { file: "sw.js", type: "text/javascript; charset=utf-8" },
@@ -38,7 +37,6 @@ export const PAGE_EVENTS = new Set([
   "announce_failed",
   "announce_spoken",
   "announce_shown",
-  "chime_blocked",
   "audio_blocked",
   "audio_unblocked",
   "mic_error",
