@@ -52,7 +52,7 @@ The README says what Ion does, how to install and use it, and links into `docs/`
 
 Two checks help:
 - `ion-core/test/docs.test.ts` (part of `npm test`) fails when a voice tool, setting, npm script or ion-ear setting isn't mentioned anywhere in `docs/`, when a link points to a file that doesn't exist, when a page in `docs/` isn't linked from the README, or when the README grows past 150 lines.
-- `.github/workflows/docs.yml` asks Claude to review the docs after code changes land on `main`. If something user-facing changed, it opens a pull request that updates `docs/` in plain words. It never pushes to `main`. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (make one with `claude setup-token`) and the Claude GitHub app. Without the secret it does nothing.
+- `.github/workflows/docs.yml` asks Claude to review the docs after code changes land on `main`. If something user-facing changed, it opens a pull request that updates `docs/` in plain words. If the commits taught a lesson that should change how Ion behaves elsewhere, or fixed something marked open, the same pull request adds a sentence to [Design principles](design-principles.md). Most pushes leave that page alone. It never pushes to `main`. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (make one with `claude setup-token`) and the Claude GitHub app. Without the secret it does nothing.
 
 Write docs plainly: the words you'd use to explain it to a friend, short sentences, examples over definitions.
 

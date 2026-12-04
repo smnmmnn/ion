@@ -65,7 +65,7 @@ jobs:
 
           How the docs are laid out:
           - README.md is short on purpose: what Ion is, how to start it, and a list of links into docs/.
-            Keep it under 60 lines. Don't put details there.
+            Keep it under 150 lines. Don't put details there.
           - docs/ has one page per topic. docs/README.md lists them all with one line each.
 
           1. Look at what changed: \`git log --oneline $BEFORE..$AFTER\` and \`git diff --stat $BEFORE..$AFTER\`,
@@ -84,9 +84,16 @@ jobs:
              Always check facts against the code at $AFTER, not against older docs.
              The default talk shortcut is \`$SHORTCUT\` (\`hotkey\` in ion-ear/Sources/IonEar/Config.swift);
              the workflow rejects edits that name a different one.
+          7. Then read docs/design-principles.md: how Ion should behave, as guidance, with what went wrong
+             each time it didn't. Ask whether these commits teach something beyond their own case: a lesson that
+             should change how Ion behaves elsewhere too (commit messages often say what went wrong). If so, add a
+             sentence or two to the principle it belongs to, in the page's tone: the rule, and what happened.
+             If a commit fixes something the page marks "(Open)", update that line. Most pushes teach nothing
+             new, so most of the time leave the page alone. Never add mechanics (timings, file or function names)
+             there, and don't rewrite principles that the commits don't touch.
           Only edit files in docs/ and README.md. Don't commit; the workflow does that.
           Your final message becomes the pull request description: say what you changed and why, in a few bullets,
-          or "No docs changes needed." and why.
+          with any change to the design principles in its own bullet, or "No docs changes needed." and why.
           EOF
 
           claude -p "$(cat /tmp/prompt.md)" \
