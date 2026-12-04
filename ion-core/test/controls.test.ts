@@ -173,6 +173,22 @@ test("handing back a finished task with nothing to do leaves it done", async () 
   assert.equal(sdk.calls.length, 1, "no new worker");
 });
 
+test("'show me it' with nothing running opens the task that finished last", async () => {
+  const { sdk, screen, run, dispatch } = setup();
+  const older = await dispatch("fix login test");
+  sdk.finishLatest();
+  await settle();
+  const t = await dispatch("write the readme");
+  sdk.finishLatest();
+  await settle();
+  assert.equal(t.task().status, "done");
+  assert.equal(older.task().status, "done");
+  const r = await run("give_controls");
+  assert.equal(r.say_like, "Your controls.");
+  assert.equal(t.task().status, "with_you");
+  assert.equal(screen.log.at(-1), `open ${screenCommand(t.task())}`);
+});
+
 test("Ion won't message a task on the user's screen", async () => {
   const { run, dispatch } = setup();
   const t = await dispatch("fix login test");
