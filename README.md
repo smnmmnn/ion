@@ -96,7 +96,7 @@ The ear's Swift tests run with `ion-ear/scripts/test.sh`. More in [Development](
 - **Using Ion:** [Setup](docs/setup.md) · [Phone (prototype)](docs/phone.md) · [Voice tools](docs/voice-tools.md) · [Safety](docs/safety.md) · [Configuration](docs/configuration.md) · [The ear](docs/ear.md) · [Skills](docs/skills.md) · [Computer use](docs/computer-use.md)
 - **Inside Ion:** [How Ion works](docs/how-it-works.md) · [The improvement loop](docs/feedback-loop.md) · [Self-review](docs/self-review.md) · [Evals](docs/evals.md)
 - **Working on Ion:** [Development](docs/development.md) · [Status](docs/status.md) · [Open-sourcing Ion](docs/open-source.md)
-- **Proposals:** [Calls](docs/calls-integration.md) · [iPhone](docs/iphone-handoff.md) · [Listen in (parked)](docs/listen-in.md)
+- **Proposals:** [Calls](docs/calls-integration.md) · [iPhone](docs/iphone-handoff.md) · [Talking with the iPhone locked](docs/design/locked-talk.md) · [Listen in (parked)](docs/listen-in.md)
 
 ## Status
 

@@ -63,7 +63,7 @@ The quickest way back in is a Shortcut that opens Ion and starts Talk. iOS still
 
 The Shortcut opens Ion in Safari, not the Home Screen app (iOS gives Shortcuts no way to open a Home Screen web app), which is why the Talk link carries the pairing code. Treat the Shortcut like the pairing link: `./ion phone rotate` makes it stop working, and then you make it again with the new link. Once the page opens, it takes `talk` out of the address, so a reload doesn't start a second call. If iOS doesn't let Ion's voice play until a tap, the page says "Tap anywhere to hear Ion."
 
-A native iPhone app could do more: keep a call going with the phone locked (CallKit and background audio, with the orange dot and a call on the lock screen), and start Talk from Siri without unlocking. That's step 4, "pocket mode", in [the iPhone proposal](iphone-handoff.md). It isn't built.
+A native iPhone app could do more: keep a call going with the phone locked (CallKit and background audio, with the orange dot and a call on the lock screen), and start Talk from Siri without unlocking. That's step 4, "pocket mode", in [the iPhone proposal](iphone-handoff.md), worked out in [Talking with the iPhone locked](design/locked-talk.md). It isn't built.
 
 ## Notifications
 

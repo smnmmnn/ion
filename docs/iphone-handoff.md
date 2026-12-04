@@ -179,5 +179,5 @@ To keep "in the derivd project" working with the Mac asleep, ion-core keeps a pr
 1. **Decide where ion-core lives while you're out:** a Mac left at home awake, an always-on Mac mini, or a cloud host (shape 3 above). Everything else depends on it.
 2. **ion-core plumbing, testable from the Mac alone:** private-network binding, several ears with one active, last turns added to new sessions, time zone from the ear.
 3. **Minimal iPhone ear, used with the app open:** port `RealtimeClient`, `Audio` (with `AVAudioSession`), `CoreLink`, head gestures, the Action button. Handoff by switching the AirPods.
-4. **Pocket mode** (the phone page can't do this: it ends the call when the phone locks and offers a Talk Shortcut instead, see [Talking with the phone locked](phone.md#talking-with-the-phone-locked)): background audio session first; push and a Live Activity if that's not enough.
+4. **Pocket mode** (the phone page can't do this: it ends the call when the phone locks and offers a Talk Shortcut instead, see [Talking with the phone locked](phone.md#talking-with-the-phone-locked); plan in [Talking with the iPhone locked](design/locked-talk.md)): background audio session first; push and a Live Activity if that's not enough.
 5. **Device-aware actions and "my controls" over Remote Control.**
