@@ -14,11 +14,12 @@ Both times Ion treated AirPods going in as "talk to Ion" and made sound to claim
 2. **Follow Apple's routing, never fight it.** macOS and iOS decide where the AirPods are. Ion listens wherever they are, and never plays a sound to claim them: on Apple devices a sound is what moves them.
 3. **Calls come first.** While another app uses the mic, Ion on that device is fully quiet: no wake listening, the stem belongs to the call, updates wait.
 4. **One Ion speaks at a time.** ion-core is the one place both surfaces report to, so it decides which is live. The phone holds it only during a call with Ion.
-5. **Updates go where you are:** spoken at the next gap where the AirPods are, held during a call, a notification when the AirPods are on neither device.
+5. **AirPods in means work, out means work stops.** Updates are spoken at the next gap on the device the AirPods are on, and held during a call. When the AirPods are on neither device, updates wait in the queue: no notifications unless you turned them on. When you're back, Ion catches you up in one short briefing, not a string of chimes ([update queue](update-queue.md)).
+6. **Putting the AirPods in is a choice to work, not a request to talk now.** The briefing is queued, not spoken straight away. It waits out the first 10 s and any call, so it never lands in a Meet you're joining. On the phone, the same moment is starting a call with Ion.
 
 "Am I at the Mac?" needs no extra trigger: AirPods on the Mac and the mic free is enough. Whether the Mac is unlocked doesn't matter, so the Mac's AirPods keep reaching Ion when you walk away from the desk.
 
 ## Phases
 1. **Stop the harm (built).** No greeting or sound on connect, and a 10 s hold before updates. The Mac ear steps aside while another app has the mic. Phone stand-by only during a phone call.
-2. **Routing.** ion-core keeps one record of where Ion is live (Mac, phone, nowhere) and sends updates there or to a notification. Today, an open phone page gets updates even when the AirPods are on the Mac. The menu bar and the phone page show where Ion is.
+2. **Routing.** ion-core keeps one record of where Ion is live (Mac, phone, nowhere) and sends updates there, or keeps them queued when it's nowhere. Today, an open phone page gets updates even when the AirPods are on the Mac. The menu bar and the phone page show where Ion is.
 3. **Edge cases, tried on real devices.** Mac asleep or locked with AirPods on it. AirPods shared with someone else. Going from a call straight into "Hey Ion". A phone call (cellular) while the Mac has the AirPods.
