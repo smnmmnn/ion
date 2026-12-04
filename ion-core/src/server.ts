@@ -8,7 +8,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { parseMode } from "./computer-use.js";
 import { heardUser, lastHeard } from "./heard.js";
-import { currentSessionId, endSession, log, onSessionEnded, sessionsDir, startSession, syncPhoneTranscripts } from "./log.js";
+import { currentSessionId, endSession, log, onSessionEnded, phoneTranscriptsWritable, sessionsDir, startSession, syncPhoneTranscripts } from "./log.js";
 import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
 import { echoesHint, mintRealtimeSession, promptVersion } from "./realtime.js";
@@ -89,7 +89,11 @@ const phone = config.phone
 if (phone) {
   ensurePhoneToken(config.home);
   try {
-    log("phone.transcripts", { dir: config.phoneTranscripts || "off", ...syncPhoneTranscripts() });
+    const writable = phoneTranscriptsWritable();
+    log(writable === true ? "phone.transcripts" : "phone.transcripts_error", {
+      dir: config.phoneTranscripts || "off",
+      ...(writable === true ? syncPhoneTranscripts() : { error: writable }),
+    });
   } catch (err) {
     log("phone.transcripts_error", { error: String(err) });
   }
@@ -99,9 +103,16 @@ if (phone) {
 }
 
 function notifyPhone(message: () => ReturnType<typeof pushForDecision> | undefined) {
-  if (!push || phone?.active || macHeadset) return;
+  if (!push) return;
   const m = message();
-  if (m) void push.send(m).catch((err) => log("phone.push.error", { error: String(err) }));
+  if (!m) return;
+  if (phone?.connected || macHeadset) return log("phone.push.skipped", { tag: m.tag, reason: phone?.connected ? "phone page open" : "AirPods on the Mac" });
+  void push
+    .send(m)
+    .then((delivered) => {
+      if (!delivered) log("phone.push.undelivered", { tag: m.tag, reason: push.lastFailure() ?? "no device subscribed" });
+    })
+    .catch((err) => log("phone.push.error", { tag: m.tag, error: String(err) }));
 }
 
 function sendToEar(msg: CoreMessage): boolean {

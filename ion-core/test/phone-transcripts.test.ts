@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ const transcripts = join(root, "Documents", "Ion", "PhoneTranscripts");
 process.env.ION_HOME = join(root, "home");
 process.env.ION_PHONE = "1";
 process.env.ION_PHONE_TRANSCRIPTS = transcripts;
-const { endSession, log, sessionsDir, startSession, syncPhoneTranscripts } = await import("../src/log.js");
+const { endSession, log, phoneTranscriptsWritable, sessionsDir, startSession, syncPhoneTranscripts } = await import("../src/log.js");
 
 test("a phone conversation is written to the transcripts folder as it happens", () => {
   const id = startSession({ from: "phone", model: "m" });
@@ -48,5 +48,24 @@ test("startup copies missing phone sessions, extends grown ones and never overwr
   assert.ok(!existsSync(join(transcripts, "mac.jsonl")));
 
   appendFileSync(join(from, "a.jsonl"), '{"event":"said.assistant"}\n');
-  assert.deepEqual(syncPhoneTranscripts(from), { copied: 0, extended: 1, kept: 2 });
+  assert.deepEqual(syncPhoneTranscripts(from), { copied: 0, extended: 1, kept: 1 }, "an identical copy isn't counted as kept");
+});
+
+test("after a failed write the transcript catches up from the session, so it doesn't stop partway", () => {
+  const id = startSession({ from: "phone", model: "m" });
+  log("said.user", { text: "first", from: "phone" });
+  const kept = join(transcripts, `${id}.jsonl`);
+  rmSync(transcripts, { recursive: true });
+  log("said.user", { text: "lost while the folder was missing", from: "phone" });
+  mkdirSync(transcripts, { recursive: true });
+  log("said.user", { text: "after", from: "phone" });
+  endSession("done");
+  const session = readFileSync(join(sessionsDir, `${id}.jsonl`), "utf8");
+  assert.equal(readFileSync(kept, "utf8"), session);
+  assert.match(session, /phone\.transcript_error/);
+});
+
+test("ion-core checks at start that it can write the transcripts folder", () => {
+  assert.equal(phoneTranscriptsWritable(), true);
+  assert.deepEqual(readdirSync(transcripts).filter((f) => f.startsWith(".ion-write-check")), []);
 });

@@ -1,4 +1,6 @@
-import { playChime, unlockChime } from "/chime.js";
+import { chimeBlockedBy, playChime, unlockChime } from "/chime.js";
+import { Outbox, reconnectDelay, StreamWatch } from "/link.js";
+import { Turns } from "/turns.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = "ionPhoneToken";
@@ -14,19 +16,38 @@ let live;
 let events;
 
 async function api(path, { method = "GET", body } = {}) {
-  const res = await fetch(path, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store",
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    setLink("Mac unreachable");
+    throw Object.assign(new Error("Mac unreachable"), { retry: true });
+  }
   if (res.status === 401) {
     showPairing();
-    throw new Error("not paired");
+    throw Object.assign(new Error("not paired"), { retry: false });
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { retry: res.status >= 500 });
   return data;
+}
+
+const outbox = new Outbox({
+  post: (path, body) => api(path, { method: "POST", body }),
+  onDropped: (count, reason) => console.warn(`ion: ${count} message(s) to the Mac dropped: ${reason}`),
+});
+
+function report(name, data = {}) {
+  outbox.add("/phone/event", { name, ...data }).catch(() => {});
+}
+
+function tellMac(role, text, extra = {}) {
+  outbox.add("/phone/said", { role, text, sessionId: live?.sessionId, ...extra }).catch(() => {});
 }
 
 function say(kind, text) {
@@ -110,20 +131,48 @@ async function refreshTasks() {
   }
 }
 
+let attempts = 0;
+let droppedAt;
+let retryTimer;
+
+function scheduleEvents(delay) {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(followEvents, delay);
+}
+
+async function onReconnected() {
+  report("events_reconnected", { ms: droppedAt ? Date.now() - droppedAt : 0, attempts });
+  droppedAt = undefined;
+  attempts = 0;
+  outbox.flush().catch(() => {});
+  refreshTasks();
+  resubscribePush().catch((err) => report("push_error", { reason: String(err.message || err).slice(0, 120) }));
+}
+
 async function followEvents() {
-  if (events) return;
+  if (events || !token) return;
+  clearTimeout(retryTimer);
   const controller = new AbortController();
   events = controller;
+  const watch = new StreamWatch({ onSilent: () => controller.abort() });
+  let unauthorized = false;
   try {
+    watch.heard();
     const res = await fetch("/phone/events", { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: "no-store" });
-    if (res.status === 401) return showPairing();
+    if (res.status === 401) {
+      unauthorized = true;
+      return showPairing();
+    }
     if (!res.ok || !res.body) throw new Error(`events: HTTP ${res.status}`);
     setLink("connected", true);
+    if (droppedAt) onReconnected();
+    else attempts = 0;
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      watch.heard();
       buffer += value;
       let cut;
       while ((cut = buffer.indexOf("\n\n")) >= 0) {
@@ -135,19 +184,36 @@ async function followEvents() {
     }
   } catch {
   } finally {
+    watch.stop();
     events = undefined;
-    setLink("reconnecting");
-    if (document.visibilityState === "visible") setTimeout(followEvents, 3000);
+    if (!unauthorized) {
+      droppedAt ??= Date.now();
+      setLink("reconnecting");
+      if (document.visibilityState === "visible") scheduleEvents(reconnectDelay(attempts++));
+    }
   }
+}
+
+function reconnectNow() {
+  if (document.visibilityState !== "visible" || !token) return;
+  refreshTasks();
+  if (events) return;
+  attempts = 0;
+  followEvents();
+}
+
+function chime(id) {
+  if (!playChime()) report("chime_blocked", { id, reason: chimeBlockedBy() });
 }
 
 function onCoreMessage(msg) {
   if (msg.type === "announce") {
-    playChime();
     const text = msg.text.replace(/\s*\[ref: [^\]]*\]/g, "");
-    if (live?.open) live.notify(msg.text);
+    if (live?.open) live.notify(msg.id, msg.text);
     else {
+      chime(msg.id);
       say("notice", text);
+      report("announce_shown", { id: msg.id });
       api("/phone/state", { method: "POST", body: { state: "idle" } }).catch(() => {});
     }
     refreshTasks();
@@ -166,12 +232,29 @@ class Live {
 
   async start(withMic) {
     this.withMic = withMic;
+    this.turns = new Turns({
+      withMic,
+      setState: (s) => this.state(s),
+      chime,
+      failed: (id, reason) => report("announce_failed", { id, reason }),
+      spoken: (id, ms) => report("announce_spoken", { id, ms }),
+    });
     const s = await api("/phone/session", { method: "POST" });
+    this.sessionId = s.sessionId;
+    if (this.stopping) {
+      outbox.add("/phone/session/end", { sessionId: s.sessionId }).catch(() => {});
+      return;
+    }
     const pc = new RTCPeerConnection();
     this.pc = pc;
-    pc.ontrack = (e) => ($("voice").srcObject = e.streams[0]);
+    pc.ontrack = (e) => playVoice(e.streams[0]);
     if (withMic) {
-      this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      try {
+        this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      } catch (err) {
+        report("mic_error", { reason: err.name || "unknown" });
+        throw new Error(err.name === "NotAllowedError" ? "Microphone blocked. Allow it in Settings, then tap Talk again." : `Microphone: ${err.message || err.name}`);
+      }
       pc.addTrack(this.mic.getAudioTracks()[0], this.mic);
     } else {
       pc.addTransceiver("audio", { direction: "recvonly" });
@@ -185,9 +268,23 @@ class Live {
       this.state("listening");
     };
     dc.onmessage = (e) => this.onEvent(JSON.parse(e.data));
-    dc.onclose = () => this.stop(0);
+    dc.onclose = () => {
+      if (!this.stopping) report("voice_dropped", { reason: "data channel closed" });
+      this.stop(0);
+    };
     pc.onconnectionstatechange = () => {
-      if (["failed", "closed", "disconnected"].includes(pc.connectionState)) this.stop(0);
+      clearTimeout(this.dropTimer);
+      if (pc.connectionState === "disconnected") {
+        this.dropTimer = setTimeout(() => {
+          if (pc.connectionState !== "connected") {
+            report("voice_dropped", { reason: `connection ${pc.connectionState}` });
+            this.stop(0);
+          }
+        }, 5000);
+      } else if (pc.connectionState === "failed") {
+        if (!this.stopping) report("voice_dropped", { reason: "connection failed" });
+        this.stop(0);
+      }
     };
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -196,7 +293,10 @@ class Live {
       body: offer.sdp,
       headers: { Authorization: `Bearer ${s.token}`, "Content-Type": "application/sdp" },
     });
-    if (!res.ok) throw new Error(`voice: HTTP ${res.status}`);
+    if (!res.ok) {
+      report("voice_error", { reason: `OpenAI answered HTTP ${res.status}` });
+      throw new Error(`voice: HTTP ${res.status}`);
+    }
     await pc.setRemoteDescription({ type: "answer", sdp: await res.text() });
   }
 
@@ -210,8 +310,12 @@ class Live {
     this.send({ type: "response.create" });
   }
 
-  notify(coreText) {
-    this.text(coreText, "[ion-core] ");
+  notify(id, coreText) {
+    const metadata = this.turns.announce(id);
+    this.send({ type: "conversation.item.create", item: { type: "message", role: "user", content: [{ type: "input_text", text: `[ion-core] ${coreText}` }] } });
+    this.send({ type: "response.create", response: { metadata } });
+    clearTimeout(this.overdueTimer);
+    this.overdueTimer = setTimeout(() => this.turns.checkOverdue(), 10_500);
   }
 
   state(s) {
@@ -219,23 +323,12 @@ class Live {
   }
 
   async onEvent(ev) {
+    const { handled } = this.turns.onEvent(ev);
     switch (ev.type) {
-      case "input_audio_buffer.speech_started":
-        this.state("user_speaking");
-        break;
-      case "input_audio_buffer.speech_stopped":
-        this.state("listening");
-        break;
-      case "response.created":
-        this.state("agent_speaking");
-        break;
-      case "output_audio_buffer.stopped":
-        this.state("listening");
-        break;
       case "conversation.item.input_audio_transcription.completed":
         if (ev.transcript?.trim()) {
           say("user", ev.transcript);
-          api("/phone/said", { method: "POST", body: { role: "user", text: ev.transcript } }).catch(() => {});
+          tellMac("user", ev.transcript);
         }
         break;
       case "response.output_audio_transcript.done":
@@ -243,16 +336,13 @@ class Live {
         const words = ev.transcript ?? ev.text;
         if (words?.trim()) {
           say("ion", words);
-          api("/phone/said", { method: "POST", body: { role: "assistant", text: words } }).catch(() => {});
+          tellMac("assistant", words);
         }
         break;
       }
       case "response.done": {
         const calls = (ev.response?.output ?? []).filter((i) => i.type === "function_call");
-        if (!calls.length) {
-          if (!this.withMic) this.state("idle");
-          break;
-        }
+        if (!calls.length) break;
         for (const call of calls) {
           let output;
           try {
@@ -267,7 +357,9 @@ class Live {
         break;
       }
       case "error":
+        if (handled) break;
         say("error", ev.error?.message || "Voice error");
+        report("voice_error", { reason: String(ev.error?.code || ev.error?.message || "unknown").slice(0, 120) });
         break;
     }
   }
@@ -275,19 +367,44 @@ class Live {
   stop(afterMs) {
     if (this.stopping) return;
     this.stopping = true;
+    clearTimeout(this.overdueTimer);
+    clearTimeout(this.dropTimer);
     setTimeout(() => {
+      this.turns?.closed();
       this.open = false;
       this.mic?.getTracks().forEach((t) => t.stop());
       this.pc?.close();
       if (live === this) live = undefined;
       $("talk").textContent = "Talk";
       $("talk").classList.remove("live");
-      api("/phone/session/end", { method: "POST" }).catch(() => {});
+      if (this.sessionId) outbox.add("/phone/session/end", { sessionId: this.sessionId }).catch(() => {});
     }, afterMs);
   }
 }
 
+function playVoice(stream) {
+  const el = $("voice");
+  el.srcObject = stream;
+  el.play().catch((err) => {
+    report("audio_blocked", { reason: err.name || "unknown" });
+    say("error", "Tap anywhere to hear Ion.");
+    const retry = () => el.play().then(() => report("audio_unblocked")).catch((e) => report("audio_blocked", { reason: e.name || "unknown", again: true }));
+    document.addEventListener("click", retry, { once: true });
+  });
+}
+
+let starting;
 async function startLive(withMic) {
+  if (starting) return starting;
+  starting = openLive(withMic);
+  try {
+    return await starting;
+  } finally {
+    starting = undefined;
+  }
+}
+
+async function openLive(withMic) {
   live?.stop(0);
   const next = new Live();
   live = next;
@@ -305,6 +422,7 @@ async function startLive(withMic) {
 }
 
 $("talk").onclick = () => {
+  unlockChime();
   if (live?.withMic) live.stop(0);
   else startLive(true);
 };
@@ -314,9 +432,10 @@ $("say-form").onsubmit = async (e) => {
   const words = $("say").value.trim();
   if (!words) return;
   $("say").value = "";
+  unlockChime();
   say("user", words);
-  await api("/phone/said", { method: "POST", body: { role: "user", text: words, typed: true } }).catch(() => {});
   const session = live ?? (await startLive(false));
+  tellMac("user", words, { typed: true });
   session.text(words);
 };
 
@@ -329,6 +448,17 @@ $("pair-form").onsubmit = (e) => {
   boot();
 };
 
+let pushKey;
+async function resubscribePush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || Notification.permission !== "granted") return false;
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && pushKey) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey });
+  if (!sub) return false;
+  await api("/phone/push/subscribe", { method: "POST", body: { subscription: sub.toJSON() } });
+  return true;
+}
+
 async function setupNotifications() {
   if (!("serviceWorker" in navigator)) return;
   const reg = await navigator.serviceWorker.register("/sw.js");
@@ -339,11 +469,10 @@ async function setupNotifications() {
     button.disabled = true;
     return;
   }
-  const existing = await reg.pushManager.getSubscription();
-  if (existing && Notification.permission === "granted") {
+  pushKey = info.publicKey;
+  if (await resubscribePush()) {
     button.textContent = "Notifications on";
     $("notify-test").hidden = false;
-    await api("/phone/push/subscribe", { method: "POST", body: { subscription: existing.toJSON() } }).catch(() => {});
   }
   button.onclick = async () => {
     try {
@@ -359,7 +488,7 @@ async function setupNotifications() {
   $("notify-test").onclick = async () => {
     try {
       const r = await api("/phone/push/test", { method: "POST" });
-      say("notice", r.delivered ? "Test notification sent." : "No notification was delivered.");
+      say(r.delivered ? "notice" : "error", r.delivered ? "Test notification sent." : `No notification was delivered${r.reason ? `: ${r.reason}` : "."}`);
     } catch (err) {
       say("error", String(err.message || err));
     }
@@ -377,13 +506,11 @@ function boot() {
   poll = setInterval(() => document.visibilityState === "visible" && refreshTasks(), 5000);
 }
 
-document.addEventListener("pointerdown", () => unlockChime(), { once: true });
+for (const gesture of ["touchend", "click", "keydown"]) document.addEventListener(gesture, () => unlockChime(), { capture: true, passive: true });
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && token) {
-    refreshTasks();
-    followEvents();
-  }
-});
+document.addEventListener("visibilitychange", reconnectNow);
+window.addEventListener("pageshow", reconnectNow);
+window.addEventListener("online", reconnectNow);
+window.addEventListener("focus", reconnectNow);
 
 boot();

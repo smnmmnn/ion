@@ -33,6 +33,8 @@ Rules 1, 2, 3 and 5 for refused updates are built in f38. Rules 4, 6 and 7 were 
 
 See [ADR 0067](../adr/0067-updates-never-lost-to-a-busy-reply.md) for the trade-offs.
 
+**On the phone** ([phone.md](../phone.md)), the page does the ear's part and goes further, taking steps 1 and 3 below: it asks for the update's reply with the update's id in `response.create` metadata, plays the chime when that reply starts, and hands the update back (`announce_failed`) if the model refuses it, nothing starts within 10 s, or the voice connection drops. See [ADR 0068](../adr/0068-phone-confirms-updates-by-the-reply.md).
+
 ## Next steps (not built)
 
 In order of value:
