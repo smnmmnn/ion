@@ -54,6 +54,12 @@ function loop(ctx: ToolContext): FeedbackLoop {
 
 const FINISHED: Task["status"][] = ["done", "failed", "cancelled"];
 
+function latestFinished(store: TaskStore): Task[] {
+  const finished = store.list().filter((t) => (t.status === "done" || t.status === "failed") && t.sessionId);
+  finished.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || Number(b.id.slice(1)) - Number(a.id.slice(1)));
+  return finished.slice(0, 1);
+}
+
 function brief(t: Task) {
   return { id: t.id, title: t.title, status: t.status, project: t.project, activity: t.lastActivity, summary: t.summary, error: t.error };
 }
@@ -266,14 +272,15 @@ const TOOLS: Tool[] = [
   {
     name: "give_controls",
     description:
-      "The user takes a task over on the Mac's screen. Use when they say 'my controls' (as a pilot takes the controls), or want to see, pull up, open or take over a task. Opens its real session in Terminal; if Ion was working on it, the work keeps going there in front of them and they steer it. Ion says nothing more about it until they hand it back. If they don't say which task and only one is running, leave task_id out. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words from the note.",
-    properties: { task_id: { ...TASK_REF, description: `${TASK_REF.description} Leave out when only one task is running.` } },
+      "The user takes a task over on the Mac's screen. Use when they say 'my controls' (as a pilot takes the controls), or want to see, pull up, open or take over a task. Opens its real session in Terminal; if Ion was working on it, the work keeps going there in front of them and they steer it. Ion says nothing more about it until they hand it back. Works the same for a finished task: they can open it to read the whole session or carry on typing, whoever had it. If they don't say which task, leave task_id out: it takes the only running task, or the one that finished last when none is running. Reply with the say_like line, as a pilot confirms the handover, plus at most a few words from the note.",
+    properties: { task_id: { ...TASK_REF, description: `${TASK_REF.description} Leave out when only one task is running, or for the one that just finished.` } },
     async run(a, { store, controls }) {
       let ref = str(a.task_id);
       if (!ref) {
         const active = store.list().filter(isActive);
-        if (active.length !== 1) return { error: "Which task? Ask the user, naming them by what they do.", tasks: (active.length ? active : store.list().slice(0, 5)).map(brief) };
-        ref = active[0].id;
+        const pick = active.length ? active : latestFinished(store);
+        if (pick.length !== 1) return { error: "Which task? Ask the user, naming them by what they do.", tasks: (active.length ? active : store.list().slice(0, 5)).map(brief) };
+        ref = pick[0].id;
       }
       try {
         const r = await controls.give(ref);

@@ -16,7 +16,7 @@ import type { DecisionInfo, Workers } from "./workers.js";
 
 export const PHONE_HIDDEN_TOOLS = new Set(["give_controls", "open_on_mac"]);
 
-export const PHONE_NOTE = `The user is talking to you from their iPhone, away from the Mac. They can't see the Mac's screen, so don't offer to open anything on it or hand them a task's controls. Everything else works as usual: tasks keep running on the Mac.`;
+export const PHONE_NOTE = `The user is talking to you from their iPhone, away from the Mac. They can't see the Mac's screen, so don't offer to open anything on it or hand them a task's controls. If they ask to see or take over a task, say it opens on the Mac with "my controls" once they're at it. Everything else works as usual: tasks keep running on the Mac.`;
 
 const STATIC_DIR = fileURLToPath(new URL("../phone/", import.meta.url));
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
