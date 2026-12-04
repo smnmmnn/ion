@@ -15,4 +15,5 @@ export type CoreMessage =
   | { type: "earcon"; sound: "done" | "attention" | "error" }
   | { type: "decision_closed"; decisionId: string }
   | { type: "end_conversation" }
-  | { type: "reset_session" };
+  | { type: "reset_session" }
+  | { type: "standby"; on: boolean };

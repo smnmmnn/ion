@@ -99,6 +99,7 @@ if (phone) {
   }
   phone.onActiveChange = (active) => {
     attention.headsetOn = active || macHeadset;
+    sendToEar({ type: "standby", on: active });
   };
 }
 
@@ -341,6 +342,7 @@ server.on("upgrade", (req, socket, head) => {
     ear?.close(4000, "replaced by a newer ear connection");
     ear = ws;
     log("ear.connected");
+    if (phone) sendToEar({ type: "standby", on: phone.active });
     ws.on("message", (data) => {
       try {
         void onEarMessage(JSON.parse(String(data)) as EarMessage);

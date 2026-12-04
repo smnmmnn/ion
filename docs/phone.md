@@ -38,6 +38,7 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
   - If you're not talking, the update shows in the conversation.
   - The phone page plays no chime: on iOS, the audio it needed silenced the microphone and Ion's voice ([ADR 0069](adr/0069-phone-page-plays-no-chime.md)).
   - When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
+- **The Mac stands by:** while the page is open, the Mac ear lets go of the microphone, makes no sound and doesn't greet you when the AirPods come back to it, so it never pulls them away from the iPhone. Its menu bar icon shows a phone. It starts listening again 20 seconds after the page closes ([ADR 0070](adr/0070-mac-ear-stands-by-for-the-phone.md)).
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone.
 

@@ -100,3 +100,4 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0067](0067-updates-never-lost-to-a-busy-reply.md): An update the voice model refused goes back in the queue
 - [0068](0068-phone-confirms-updates-by-the-reply.md): The phone confirms an update by its reply, and waits out short drops
 - [0069](0069-phone-page-plays-no-chime.md): The phone page plays no chime, because an audio context silences the call on iOS
+- [0070](0070-mac-ear-stands-by-for-the-phone.md): The Mac ear stands by while the phone page is open, so it never takes the AirPods back
