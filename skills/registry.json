@@ -4,14 +4,14 @@
   "skills": [
     {
       "name": "mac-apps",
-      "version": "1.0.0",
-      "description": "Use the Mac's own apps (Notes, Calendar, Mail, Messages, Music, Finder) instead of a browser.",
+      "version": "1.1.0",
+      "description": "Use the Mac's own apps (Notes, Calendar, Mail, Messages, Music, Finder) instead of a browser, and install apps without clicking.",
       "capabilities": ["mac.apps.read", "mac.apps.act"],
-      "triggers": ["notes app", "calendar app", "mail app", "messages app", "finder", "music", "mac app"],
+      "triggers": ["notes app", "calendar app", "mail app", "messages app", "finder", "music", "mac app", "install", "installer"],
       "requires": { "services": [], "chrome": false },
       "permissions": [
         { "access": "read", "what": "reads notes, events, mail and files in the Mac's apps" },
-        { "access": "act", "what": "creates notes or events, or sends a message, only after a spoken yes" }
+        { "access": "act", "what": "creates notes or events, installs an app, or sends a message, only after a spoken yes" }
       ],
       "install": { "type": "copy-dir", "path": "skills/mac-apps" }
     },
