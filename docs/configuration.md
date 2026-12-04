@@ -34,6 +34,8 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_PHONE` and the other `ION_PHONE_*` settings | off | The phone prototype. See [Ion on your phone](phone.md#settings) |
 | `ION_RELOAD_DEBOUNCE_MS`, `ION_RELOAD_BUSY_POLL_MS`, `ION_RELOAD_TYPECHECK` | see [Development](development.md) | `npm run dev` only |
 
+`ION_VOICE` is only the starting voice. Once you change the voice or autonomy by voice, `~/.ion/settings.json` wins over `.env`; remove the entry there to go back to `.env`.
+
 ## ion-ear
 
 ion-ear reads `~/.ion/ear.json`. See [The ear](ear.md) for every key.

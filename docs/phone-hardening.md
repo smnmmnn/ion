@@ -19,10 +19,10 @@ The phone prototype works: about 25 minutes of real use on 4 Dec, with fixes sin
 ## What's already sound
 
 Worth keeping as is:
-- Loopback only, Tailscale Serve, Funnel refused ([ADR 0065](adr/0065-phone-page-over-tailscale-serve.md)). A separate token from the ear's, read on each request and compared in constant time.
+- Loopback only, Tailscale Serve, Funnel refused. A separate token from the ear's, read on each request and compared in constant time.
 - The token goes in an `Authorization` header and never in a cookie. A web page elsewhere can't send it, and ion-core sends no CORS headers, so cross-site request forgery doesn't apply. **Keep it that way**: moving to cookies would bring CSRF back.
 - A strict CSP (`script-src 'self'`, no inline script), so a cross-site script can't easily read the token from `localStorage`.
-- Web Push encrypted to the phone, with an endpoint allowlist against server-side request forgery ([ADR 0066](adr/0066-web-push-without-an-account.md)). Lock-screen text names the task at most.
+- Web Push encrypted to the phone, with an endpoint allowlist against server-side request forgery. Lock-screen text names the task at most.
 - Logs without tokens, audio, SDP or IP addresses. An outbox for transcript lines, a 20 s grace period, and session-scoped `session/end`.
 
 ## Failure modes
@@ -221,7 +221,6 @@ If you lose the phone: remove it in the admin console (that cuts the network pat
 | 6 | Health, doctor, page status and Check button | recovery | a day |
 | 7 | Devices G, then Face ID H | S6, S4 | 2–4 days |
 
-Each step gets an ADR where it makes a decision (S1/S2 as one record on "whose words count", G as the pairing record replacing part of ADR 0065).
 
 ## Test matrix
 
@@ -266,7 +265,7 @@ Each step gets an ADR where it makes a decision (S1/S2 as one record on "whose w
 - **Before step 7:** a short threat model of pairing and devices: a leaked link, a stolen unlocked phone, a malicious app on the Mac, another device on the tailnet, a malicious page in the phone's Safari. Then `/security-review` on the PR. WebAuthn (H) gets its own review of the challenge and replay handling.
 - **Tailscale policy review** with the admin steps: that the grant doesn't open more than port 443, and doesn't cut off something you use.
 - **Privacy check** of what leaves the Mac: notification text, transcripts and iCloud, certificate logs, OpenAI audio. Update [phone.md](phone.md) with the results.
-- Keep the push endpoint allowlist under test: dropping it turns subscribe into a request-forgery tool (ADR 0066).
+- Keep the push endpoint allowlist under test: dropping it turns subscribe into a request-forgery tool.
 
 ## Assumptions to check
 

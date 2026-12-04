@@ -31,13 +31,12 @@ Rules 1, 2, 3 and 5 for refused updates are built in f38. Rules 4, 6 and 7 were 
 - **The ear** plays the chime and hands the update to the voice model. It reports "agent speaking" from the moment the user stops talking until Ion's answer is done. If the model refuses the update because a reply is already running, the ear tells ion-core (`announce_failed`), and the update goes back to the front of the queue.
 - **Opening the window** holds updates until the user has been heard.
 
-See [ADR 0067](../adr/0067-updates-never-lost-to-a-busy-reply.md) for the trade-offs.
 
-**On the phone** ([phone.md](../phone.md)), the page does the ear's part and goes further, taking steps 1 and 3 below: it asks for the update's reply with the update's id in `response.create` metadata, plays the chime when that reply starts, and hands the update back (`announce_failed`) if the model refuses it, nothing starts within 10 s, or the voice connection drops. See [ADR 0068](../adr/0068-phone-confirms-updates-by-the-reply.md).
+**On the phone** ([phone.md](../phone.md)), the page does the ear's part and goes further, taking steps 1 and 3 below: it asks for the update's reply with the update's id in `response.create` metadata, plays the chime when that reply starts, and hands the update back (`announce_failed`) if the model refuses it, nothing starts within 10 s, or the voice connection drops.
 
 ## Coming back
 
-AirPods in means work, AirPods out means work stops ([ADR 0072](../adr/0072-airpods-out-means-work-stops.md)). This rule makes the queue a promise: nothing reaches the user while they're away, and nothing is lost before they're back.
+AirPods in means work, AirPods out means work stops. This rule makes the queue a promise: nothing reaches the user while they're away, and nothing is lost before they're back.
 
 - **While away:** updates wait. No notifications unless the user turned them on. The queue is saved in `~/.ion/updates.json` on every change, along with when the AirPods came out. A restart keeps it, except for questions: their task died with the restart.
 - **Back, nothing happened:** silence. Putting the AirPods in isn't a request to talk ([audio handoff](audio-handoff.md)).

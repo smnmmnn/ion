@@ -47,6 +47,8 @@ Ion is a menu-bar app, so it has no Dock icon most of the time. Its app icon (a 
 
 ion-core runs in the background as a launchd agent (`dev.ion.core`). It starts when you log in, comes back if it crashes, and still reloads itself after code changes, never mid-task or mid-sentence (see [Development](development.md#auto-restart)). If you started one by hand in a terminal, `./ion` stops it first.
 
+The agent uses the PATH of the shell you ran `./ion` from, so tasks find the same `node`, `git` and `claude` you do. If you install a tool or change your PATH later, run `./ion` again.
+
 ```bash
 ./ion restart core     # or ear: just one part
 ./ion status           # up? ear connected? anything running?
@@ -64,6 +66,8 @@ The first `./ion` asks for every macOS permission Ion needs, one after another, 
 - **The ear:** microphone, speech recognition (for the wake phrase) and motion (for nod and shake). Motion is only asked when AirPods are connected.
 - **Tasks:** whether Ion may control Notes, Calendar, Reminders, Mail, Messages, Music, Finder and System Events. These open the apps and only read; nothing is sent or changed. The grant goes to `node`, the same program that runs tasks.
 - **Reading the screen:** Screen Recording and Accessibility, so a task can read an app's window and, as a last resort, click through it. Nothing is captured or clicked while asking. If macOS opens System Settings instead of asking, switch `node` on there. Screen Recording starts working after the next `./ion` restart.
+
+`./ion` asks from a short background job that runs the same `node` as ion-core, because macOS gives the permission to whichever program asked: asking from the terminal would allow the terminal, not Ion. If the `node` that runs ion-core changes, run `./ion permissions` again.
 
 It prints what was allowed and what was denied, with where to fix it. Run `./ion permissions` any time to go through it again, for example after saying no by mistake. One thing it can't ask for: site access for the Claude extension in Chrome (set in the extension).
 

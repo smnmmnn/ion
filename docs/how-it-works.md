@@ -44,7 +44,7 @@ ion-core holds the OpenAI key and starts each voice session.
 
 Putting your AirPods in means you're working. Taking them out means work stops. Tasks keep running, but nothing reaches you: no updates and no notifications (unless you turned [phone notifications](phone.md#notifications) on). Updates wait in the queue, saved in `~/.ion/updates.json`, so a restart doesn't lose them. An update only counts as heard once Ion starts saying it: if the conversation ends first, for example because you moved the AirPods from the Mac to the phone, it goes back in the queue and you hear it where you are next.
 
-When you put the AirPods back in, nothing happens until there's something to say. If something happened while you were away, Ion catches you up in one short briefing: what finished or failed, how many tasks wait for your yes or no, and where you left off. Then it asks where you want to start, and you get details only for what you pick. Questions come right after the briefing. Like any update, the briefing waits out the first 10 s and any call. Design: [Coming back](design/update-queue.md#coming-back), [ADR 0072](adr/0072-airpods-out-means-work-stops.md).
+When you put the AirPods back in, nothing happens until there's something to say. If something happened while you were away, Ion catches you up in one short briefing: what finished or failed, how many tasks wait for your yes or no, and where you left off. Then it asks where you want to start, and you get details only for what you pick. Questions come right after the briefing. Like any update, the briefing waits out the first 10 s and any call. Design: [Coming back](design/update-queue.md#coming-back).
 
 ## When Ion speaks up
 
@@ -54,6 +54,8 @@ ion-core decides when to interrupt you:
 
 Updates that arrive while you're talking or explaining something wait in this queue; nothing is spoken over you or over Ion's answer to you. That includes the moment Ion is still working out its answer. When you start a conversation yourself, your request comes first: updates wait until you've spoken, or until you close the window without saying anything. If an update can't be spoken right then, it isn't lost. It goes back to the front of the queue, so the update chime is always followed by the update. Design and next steps: [Task update queue](design/update-queue.md).
 - **digest:** held until you ask "what's new?".
+
+An update goes into the conversation as a message from ion-core, not as a one-off announcement, so the voice model remembers what it just told you and "yes, do that" makes sense. The phone page does the same.
 
 If you don't answer a decision, Ion asks again after a minute, up to three times.
 

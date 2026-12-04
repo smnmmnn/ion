@@ -19,6 +19,8 @@ Editing a file in place with `sed -i` or `sort -o` counts like any other edit: f
 
 The question you hear says what the step does, in the worker's own words ("push the fix to GitHub"), not the shell code. The full command is in `~/.ion/core.log.jsonl` under `permission.ask`.
 
+ion-core starts its own programs (git, osascript, Shortcuts, Claude) directly, never through a shell, and your words only ever reach them as arguments, never as part of a script, so nothing you say can run as code.
+
 ## Answering a question
 
 Answer by voice, or nod or shake your head. Each question is answered once: a repeat, like a double nod or the voice model repeating your nod, is ignored. Only your own clear yes or no counts. ion-core checks the words you actually said (`ion-core/src/heard.ts`), not just what the voice model decided you meant, so a mumble ("Běr."), a no that sounds like one ("Nono."), or a "yeah" about something else doesn't answer the question; Ion asks again instead. Yes and no are understood in English, German, French, Spanish and Italian. The same check guards merging and dropping an improvement. `npm test` in `ion-core` checks the policy and how answers are handled.

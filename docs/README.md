@@ -23,7 +23,6 @@ One page per topic. When something user-facing changes, update the page it belon
 
 **Working on Ion**
 - [Development](development.md): checks, auto-restart, logs, keeping the docs current, the no-comments rule.
-- [Decision records](adr/README.md): an archive of why the code is the way it is, up to 4 Dec 2026. New decisions go in commit messages and tests.
 - [Status](status.md): what's tested, known limits, what's next.
 - [Open-sourcing Ion](open-source.md): the license, personal data in logs and commit history, and the checklist before going public.
 - [Proposal: talking with the iPhone locked](design/locked-talk.md): what iOS allows, the security rules, and a plan for a native app that keeps talking after the phone locks (not built).

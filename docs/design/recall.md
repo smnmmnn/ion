@@ -106,5 +106,3 @@ This settles whether Haiku is strong enough to drive the search and how often re
 3. **The recall eval**, before deciding the lookup model and whether to add embeddings.
 4. **Converge:** tasks get their conversation, repeat requests look up the last time, and the voice model is told about recall next to the recent-tasks list.
 5. **Forgetting and redaction**, once those decisions are made.
-
-When it's built, write the rule up as a decision record: Ion keeps no designed memory and recalls from the record.

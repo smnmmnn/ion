@@ -4,8 +4,8 @@ Status: phases 1 and 2 built (4 Dec 2026). Phase 3 open.
 
 ## What went wrong
 On 4 Dec, Ion fought for the AirPods twice in one morning:
-- **Phone:** Talk on the iPhone stayed silent. Each time the AirPods came back to the Mac, the Mac ear greeted the user, and that sound pulled them away from the phone again ([ADR 0070](../adr/0070-mac-ear-stands-by-for-the-phone.md)).
-- **Google Meet on the Mac:** as the AirPods connected, Ion greeted the user. During the call its wake listener transcribed the meeting, and stem presses meant for Meet's mute opened Ion conversations. The AirPods dropped a bud, came back, then disconnected ([ADR 0071](../adr/0071-ion-steps-aside-for-calls.md)).
+- **Phone:** Talk on the iPhone stayed silent. Each time the AirPods came back to the Mac, the Mac ear greeted the user, and that sound pulled them away from the phone again.
+- **Google Meet on the Mac:** as the AirPods connected, Ion greeted the user. During the call its wake listener transcribed the meeting, and stem presses meant for Meet's mute opened Ion conversations. The AirPods dropped a bud, came back, then disconnected.
 
 Both times Ion treated AirPods going in as "talk to Ion" and made sound to claim them.
 
@@ -21,6 +21,6 @@ Both times Ion treated AirPods going in as "talk to Ion" and made sound to claim
 
 ## Phases
 1. **Stop the harm (built).** No greeting or sound on connect, and a 10 s hold before updates. The Mac ear steps aside while another app has the mic. Phone stand-by only during a phone call.
-2. **Routing (built).** ion-core keeps one record of where Ion is ([ADR 0073](../adr/0073-one-record-of-where-ion-is.md)): the phone during a call with Ion, else the Mac when its AirPods are on it, else nowhere. Updates go there or wait. Coming from nowhere to the Mac or a phone call is an arrival and gets the briefing. The phone page says where Ion is; the Mac's menu bar already shows it (a phone icon during a phone call, a waveform with AirPods, a crossed-out waveform without).
+2. **Routing (built).** ion-core keeps one record of where Ion is: the phone during a call with Ion, else the Mac when its AirPods are on it, else nowhere. Updates go there or wait. Coming from nowhere to the Mac or a phone call is an arrival and gets the briefing. The phone page says where Ion is; the Mac's menu bar already shows it (a phone icon during a phone call, a waveform with AirPods, a crossed-out waveform without).
    - Tried on 4 Dec: with the AirPods on the Mac, starting a call on the phone page doesn't move them to the iPhone, even with the Mac holding nothing. The call ran on the iPhone's speaker and mic and heard Ion's own voice back. So Talk on the phone refuses while the AirPods are on the Mac and points you there; the phone is Ion when the AirPods are with it.
 3. **Edge cases, tried on real devices.** Mac asleep or locked with AirPods on it. AirPods shared with someone else. Going from a call straight into "Hey Ion". A phone call (cellular) while the Mac has the AirPods.

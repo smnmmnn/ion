@@ -1,11 +1,10 @@
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type Comment = { file: string; line: number; endLine: number; text: string; ownLine: boolean };
+export type Comment = { file: string; line: number; text: string };
 
 export const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
-export const baselinePath = join(repoRoot, "comments-baseline.json");
 
 const SCANNED_DIRS = ["ion-core/src", "ion-core/scripts", "ion-core/eval", "ion-core/test", "ion-ear/Sources", "ion-ear/Tests", "ion-ear/scripts", "ion-ear/Package.swift", "ion", ".github"];
 const EXTENSIONS = [".ts", ".swift", ".sh", ".yml", ".yaml"];
@@ -42,11 +41,6 @@ function lineAt(src: string, index: number): number {
   return line;
 }
 
-function ownLine(src: string, start: number): boolean {
-  const lineStart = src.lastIndexOf("\n", start - 1) + 1;
-  return src.slice(lineStart, start).trim() === "";
-}
-
 const REGEX_PRECEDERS = new Set(["(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^", ""]);
 const REGEX_KEYWORDS = /(?:^|[^\w$])(return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
 
@@ -63,7 +57,7 @@ function scanCStyle(file: string, src: string, swift: boolean): Comment[] {
   const braceStack: number[] = [];
   let i = 0;
   const push = (start: number, end: number) =>
-    out.push({ file, line: lineAt(src, start), endLine: lineAt(src, end - 1), text: src.slice(start, end), ownLine: ownLine(src, start) });
+    out.push({ file, line: lineAt(src, start), text: src.slice(start, end) });
 
   const skipQuoted = (quote: string) => {
     i++;
@@ -164,7 +158,7 @@ function scanHash(file: string, src: string): Comment[] {
         else if (ch === quote) quote = null;
       } else if (ch === "'" || ch === '"') quote = ch;
       else if (ch === "#" && (k === 0 || /\s/.test(raw[k - 1])) && !raw.slice(0, k).trimEnd().endsWith("$")) {
-        out.push({ file, line: idx + 1, endLine: idx + 1, text: raw.slice(k), ownLine: raw.slice(0, k).trim() === "" });
+        out.push({ file, line: idx + 1, text: raw.slice(k) });
         break;
       }
     }
@@ -178,66 +172,10 @@ export function commentsIn(file: string, src = readFileSync(join(repoRoot, file)
   return found.filter((c) => !TOOLING_DIRECTIVE.test(c.text));
 }
 
-export function countLines(comments: Comment[]): number {
-  return comments.reduce((sum, c) => sum + (c.ownLine ? c.endLine - c.line + 1 : 0), 0);
-}
-
-export function currentCounts(): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const f of scannedFiles()) {
-    const n = commentsIn(f).length;
-    if (n > 0) counts[f] = n;
-  }
-  return counts;
-}
-
-export function readBaseline(): Record<string, number> {
-  try {
-    return JSON.parse(readFileSync(baselinePath, "utf8")).files;
-  } catch {
-    return {};
-  }
-}
-
-export function ratchetViolations(current: Record<string, number>, baseline: Record<string, number>) {
-  const grew = Object.entries(current).filter(([f, n]) => n > (baseline[f] ?? 0)).map(([f, n]) => ({ file: f, now: n, allowed: baseline[f] ?? 0 }));
-  const shrank = Object.entries(baseline).filter(([f, n]) => (current[f] ?? 0) < n).map(([f, n]) => ({ file: f, now: current[f] ?? 0, allowed: n }));
-  return { grew, shrank };
-}
-
-function writeBaseline(files: Record<string, number>) {
-  const total = Object.values(files).reduce((a, b) => a + b, 0);
-  const body = {
-    about: "Comments allowed per file. This only goes down: see docs/development.md#comments. Lower it with `npm run comments -- --update`.",
-    total,
-    files: Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))),
-  };
-  writeFileSync(baselinePath, JSON.stringify(body, null, 2) + "\n");
-}
-
 if (process.argv[1] && relative(process.argv[1], fileURLToPath(import.meta.url)) === "") {
-  const args = process.argv.slice(2);
-  if (args.includes("--list")) {
-    const target = args.filter((a) => !a.startsWith("--"));
-    const files = target.length ? scannedFiles().filter((f) => target.some((t) => f.startsWith(t))) : scannedFiles();
-    for (const f of files) for (const c of commentsIn(f)) console.log(`${c.file}:${c.line}: ${c.text.split("\n")[0]}`);
-  } else if (args.includes("--stats")) {
-    const all = scannedFiles().flatMap((f) => commentsIn(f));
-    console.log(JSON.stringify({ comments: all.length, linesShedIfAllDeleted: countLines(all), files: new Set(all.map((c) => c.file)).size }));
-  } else if (args.includes("--init")) {
-    writeBaseline(currentCounts());
-  } else if (args.includes("--update")) {
-    const current = currentCounts();
-    const baseline = readBaseline();
-    const lowered = Object.fromEntries(Object.entries(baseline).map(([f, n]) => [f, Math.min(n, current[f] ?? 0)]).filter(([, n]) => (n as number) > 0));
-    writeBaseline(lowered);
-    const { grew } = ratchetViolations(current, lowered);
-    for (const g of grew) console.error(`${g.file}: ${g.now} comments, ${g.allowed} allowed. Delete the new ones (see /delete-comment).`);
-    process.exitCode = grew.length ? 1 : 0;
-  } else {
-    const { grew, shrank } = ratchetViolations(currentCounts(), readBaseline());
-    for (const g of grew) console.error(`${g.file}: ${g.now} comments, ${g.allowed} allowed.`);
-    for (const s of shrank) console.error(`${s.file}: down to ${s.now} comments from ${s.allowed}. Run npm run comments -- --update to lock it in.`);
-    process.exitCode = grew.length || shrank.length ? 1 : 0;
-  }
+  const target = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+  const files = target.length ? scannedFiles().filter((f) => target.some((t) => f.startsWith(t))) : scannedFiles();
+  const found = files.flatMap((f) => commentsIn(f));
+  for (const c of found) console.log(`${c.file}:${c.line}: ${c.text.split("\n")[0]}`);
+  process.exitCode = found.length ? 1 : 0;
 }

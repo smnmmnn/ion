@@ -76,3 +76,5 @@ Tasks can also **use the apps on your Mac** (the Claude app, Notes, Calendar, Ma
 ## Ending
 
 `end_conversation` closes the conversation when you say goodbye.
+
+Ion closes the conversation only once its goodbye has finished playing, and `set_voice` starts the fresh session after the current reply, so the last thing Ion says is always heard.

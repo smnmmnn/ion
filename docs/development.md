@@ -8,6 +8,8 @@ npm run typecheck           # tsc --noEmit
 npm test                    # unit tests, including that the docs are up to date
 ```
 
+Tests never touch your real `~/.ion`: a test file that loads ion-core's config sets `ION_HOME` to a temp folder first, then loads the modules with `await import`, because a plain `import` runs before that line. Git is real in tests (a throwaway repo in a temp folder); workers, the Agent SDK, the screen and the clock are fakes.
+
 GitHub runs both on every push and pull request (`.github/workflows/ci.yml`).
 
 The ear has a few Swift tests for logic that needs no AirPods or mic (so far, which stem events count as a press). Run them on a Mac with `ion-ear/scripts/test.sh`; CI doesn't run them yet.
@@ -58,20 +60,6 @@ Write docs plainly: the words you'd use to explain it to a friend, short sentenc
 
 ## Comments
 
-Ion's code has no comments. A comment is allowed only as a rare exception, and even then the rules below come first. Most comments are one of four kinds, and each has a better home:
+Ion's code has no comments. A reason goes in the commit message, where `git log` and `git blame` find it next to the code. A workaround becomes a GitHub issue. A decision someone could "fix" and break gets a test that fails when they do. If it's about how Ion behaves for the user, it may belong in [Design principles](design-principles.md).
 
-- **Tautology** (says what the code already says): delete it. If the code isn't clear without it, rename things until it is.
-- **Stale** (describes code that has changed): delete it.
-- **Excuse** (a hack, workaround, TODO or "for now"): delete it and open a GitHub issue to fix the code. The issue is where the debt is tracked, not the source.
-- **Decision record** (why it's done this way, a trade-off, an outside constraint someone might "fix" and break): say it in the commit message, where `git log` and `git blame` find it next to the code. If breaking it would go unnoticed, add a test that fails. If it's about how Ion behaves for the user, it may belong in [Design principles](design-principles.md).
-
-Older decisions are in [`docs/adr/`](adr/README.md), kept as an archive. Don't add new records there.
-
-The rule is enforced with a ratchet, because not every old comment is gone yet:
-
-- `comments-baseline.json` (repo root) says how many comments each file may still have. It only goes down.
-- `ion-core/test/comments.test.ts` (part of `npm test`) fails when a file has more comments than its baseline allows, and when it has fewer, so the lower count gets locked in.
-- `npm run comments` runs the same check. `npm run comments -- --update` lowers the baseline to what's left. `npm run comments -- --list [path]` lists comments, and `npm run comments -- --stats` counts them.
-- A real exception means raising that file's number in `comments-baseline.json` by hand, so it shows up in review. Tooling lines (shebangs, `// swift-tools-version`, `// @ts-expect-error`) don't count.
-
-To clean up a file or folder, run the `/delete-comment` skill in Claude Code (`.claude/skills/delete-comment`).
+`npm test` fails on any comment. `npm run comments` in `ion-core` lists them (`npm run comments -- <path>` for one file or folder). Lines that tools need, like shebangs, `// swift-tools-version` and `// @ts-expect-error`, don't count.

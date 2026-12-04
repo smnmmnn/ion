@@ -37,9 +37,9 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
 - **Updates:** they go where Ion is ([audio handoff](design/audio-handoff.md)). During a call with Ion on the phone, that's the phone. Otherwise it's the Mac when your AirPods are on it, or nowhere, and then updates wait. An open page with no call doesn't get them: the line under the header says where Ion is, or how many updates are waiting. They follow the same rules as on the Mac ([update queue](design/update-queue.md)): never over you or over Ion's own answer, and your request comes first.
   - Starting a call after being away counts as coming back: Ion catches you up in one briefing after your first words, as the Mac does when the AirPods go in.
   - During a call, Ion says an update at the next gap. If the voice model refuses the update because it's already replying, or no reply starts within 10 seconds, or the voice connection drops, the update goes back to the front of the queue and is said at the next gap.
-  - The phone page plays no chime: on iOS, the audio it needed silenced the microphone and Ion's voice ([ADR 0069](adr/0069-phone-page-plays-no-chime.md)).
+  - The phone page plays no chime: on iOS, the audio it needed silenced the microphone and Ion's voice.
   - When the phone isn't connected and the Mac has no AirPods, updates wait in the queue until you're back. Only if you turned notifications on do you get one instead.
-- **The Mac stands by during a phone call:** from Talk (or a typed message) until the call ends, the Mac ear lets go of the microphone and makes no sound, so it never pulls the AirPods away from the iPhone. Its menu bar icon shows a phone. With the page open but no call, "Hey Ion" still works on the Mac ([ADR 0070](adr/0070-mac-ear-stands-by-for-the-phone.md), [audio handoff](design/audio-handoff.md)).
+- **The Mac stands by during a phone call:** from Talk (or a typed message) until the call ends, the Mac ear lets go of the microphone and makes no sound, so it never pulls the AirPods away from the iPhone. Its menu bar icon shows a phone. With the page open but no call, "Hey Ion" still works on the Mac ([audio handoff](design/audio-handoff.md)).
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone. If you ask to see a task there, Ion tells you to say "my controls" once you're at the Mac.
 
@@ -98,7 +98,7 @@ The phone can only reach Ion while the Mac is awake, online and running Tailscal
 - **ion-core** listens on `127.0.0.1:7812` (`ION_PHONE_PORT`) for the phone, next to its usual `127.0.0.1:7811`. Both are loopback only. `tailscale serve` is the only way in from the phone, and it accepts only tailnet traffic. Funnel (public) is refused by `./ion phone`.
 - **Two keys:** every `/phone/*` request needs the phone token (`~/.ion/phone-token`). That is a different token from the ear's, and ion-core's own API isn't reachable through the phone port. With `ION_PHONE_TAILNET_USER=you@example.com`, requests must also come from that Tailscale login (from the header Tailscale Serve adds).
 - **Voice:** as with the Mac ear, ion-core mints a 10-minute OpenAI token. The page talks to OpenAI Realtime over WebRTC with it, so audio goes from the phone straight to OpenAI. Tool calls come back to ion-core through `/phone/tool`.
-- **Files:** the page lives in `ion-core/phone/`, the bridge in `ion-core/src/phone.ts`, push in `ion-core/src/push.ts`, and the command in `ion` (`phone`). Decisions: [ADR 0065](adr/0065-phone-page-over-tailscale-serve.md), [ADR 0066](adr/0066-web-push-without-an-account.md).
+- **Files:** the page lives in `ion-core/phone/`, the bridge in `ion-core/src/phone.ts`, push in `ion-core/src/push.ts`, and the command in `ion` (`phone`).
 
 ### When the connection drops
 
