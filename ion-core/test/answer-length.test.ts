@@ -15,6 +15,15 @@ const rules = (userText: string, n: number) =>
 test("answer length follows what the answer needs, with no hard word cap", () => {
   assert.doesNotMatch(INSTRUCTIONS, /Never more than 40 words/);
   assert.match(INSTRUCTIONS, /Fit the length to what the answer needs/);
+  assert.match(INSTRUCTIONS, /when the topic itself needs it/);
+  assert.match(INSTRUCTIONS, /no padding/);
+});
+
+test("eval allows detail when the topic needs it, even unasked", () => {
+  assert.deepEqual(rules("How does the phone handoff work", 100), []);
+  assert.deepEqual(rules("What's the difference between the two plans", 100), []);
+  assert.deepEqual(rules("How does the phone handoff work", 200), ["too_long"]);
+  assert.deepEqual(rules("How many tasks are running", 60), ["too_long"]);
 });
 
 test("eval allows longer replies only when the user asked for detail", () => {

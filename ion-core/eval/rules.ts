@@ -67,7 +67,7 @@ const COST_QUESTION = /\b(cost(ing|s)?\s+(me|us)|how much (have|did) (i|we) spen
 
 const NO_SKILLS = /\b(don['’]?t|do not) have (any )?skills\b|\b(can['’]?t|cannot|unable to) (learn|gain|add|create|make) (new |a )?skills?\b/i;
 
-export const WANTS_DETAIL = /\b(explain|tell me (more|about|everything)|more detail|in detail|details?|walk me through|go (through|over)|elaborate|read (it|that|them|me|out)|summar(y|i[sz]e)|full (story|list|version|rundown)|break (it|that) down|why)\b/i;
+export const WANTS_DETAIL = /\b(explain|tell me (more|about|everything)|more detail|in detail|details?|walk me through|go (through|over)|elaborate|read (it|that|them|me|out)|summar(y|i[sz]e)|full (story|list|version|rundown)|break (it|that) down|why|how (does|do|did|would|should|can) .{1,60}\bwork|difference between|compare|pros and cons|trade-?offs?)\b/i;
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
