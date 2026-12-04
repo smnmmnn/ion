@@ -4,8 +4,6 @@ import CoreMotion
 import MediaPlayer
 import os
 
-/// Listens for the wake phrase with on-device speech
-/// recognition (SpeechAnalyzer, biased toward "Ion"; see OnDeviceSpeech.swift).
 final class WakeWordDetector {
     var onWake: (() -> Void)?
 
@@ -20,7 +18,6 @@ final class WakeWordDetector {
 
     static let contextualStrings = ["Ion", "hey Ion", "hi Ion", "okay Ion"]
 
-    /// `onReady` runs once the speech model is ready (it downloads on first use), or failed to be.
     init(onReady: (() -> Void)? = nil) {
         engine = OnDeviceTranscriber(
             locale: Locale(identifier: Config.wakeLocale), contextualStrings: Self.contextualStrings)
@@ -28,7 +25,6 @@ final class WakeWordDetector {
         Task { [engine] in
             if await engine.prepare() {
                 Log.info("wake: SpeechAnalyzer ready (\(Config.wakeLocale))")
-                // Start now if listening was asked for while the model was still loading.
                 if self.active { self.begin() }
             } else {
                 Log.info("wake: on-device speech recognition is unavailable; use the stem, the talk shortcut or press mode")
@@ -58,7 +54,6 @@ final class WakeWordDetector {
         await engine.stopped()
     }
 
-    /// Called on the audio thread.
     nonisolated func append(_ buffer: AVAudioPCMBuffer) {
         engine.append(buffer)
     }
@@ -80,7 +75,6 @@ final class WakeWordDetector {
         if isFinal {
             finalWords += words
             volatileWords = []
-            // Keep only the last stretch: matching looks at the start of an utterance and the last few words.
             if finalWords.count > 40 { finalWords.removeFirst(finalWords.count - 40) }
         } else {
             volatileWords = words
@@ -88,7 +82,6 @@ final class WakeWordDetector {
         heard(finalWords + volatileWords)
     }
 
-    /// Checks what has been heard so far for the wake phrase.
     private func heard(_ words: [HeardWord]) {
         let text = words.map(\.text).joined(separator: " ")
         pauseTimer?.invalidate()
@@ -96,14 +89,11 @@ final class WakeWordDetector {
             Log.info("wake: heard \"\(text)\"")
             return fire()
         }
-        // SpeechAnalyzer often hears "Hey Ion, what's…" as "Hey I am what's…". Accept that, but only at
-        // the start of an utterance, so "…and then hey, I am…" mid-sentence doesn't wake Ion.
         if startsUtteranceWithHeyIon(words) {
             Log.info("wake: heard \"\(text)\" at the start of an utterance")
             return fire()
         }
         if endsAtPausePhrase(text) {
-            // "Hey I" counts only if no more words arrive in the next moment.
             let current = session
             pauseTimer = Timer.onMain(after: 0.7) { [weak self] _ in
                 guard let self, self.active, current == self.session else { return }
@@ -111,7 +101,6 @@ final class WakeWordDetector {
                 self.fire()
             }
         }
-        // Only the last few words, and only when asked for: this is everything said near you.
         if Config.logWakeTranscripts {
             let tail = text.split(separator: " ").suffix(6).joined(separator: " ")
             if tail != lastHeard { lastHeard = tail; Log.info("wake: heard (no match) \"\(tail)\"") }
@@ -138,15 +127,11 @@ final class WakeWordDetector {
         return Config.wakePhrases.contains { words.contains(" " + $0 + " ") }
     }
 
-    /// Gap in seconds between a word and the one before it, when both are timed.
     private func gapBefore(_ i: Int, in words: [HeardWord]) -> Double? {
         guard i > 0, words[i].start >= 0, words[i - 1].start >= 0, words.contains(where: { $0.start > 0 }) else { return nil }
         return words[i].start - (words[i - 1].start + words[i - 1].duration)
     }
 
-    /// A greeting and a mishearing of "Ion" at the start of an utterance (first word heard, or after
-    /// 0.8 s of quiet): "hey I am", "hi eye", "okay Ian"… Plain "hey I" followed by anything else
-    /// ("hey, I think…") doesn't count; "hey I" alone is left to the pause rule.
     private func startsUtteranceWithHeyIon(_ words: [HeardWord]) -> Bool {
         let greetings: Set<String> = ["hey", "hi", "okay"]
         let names: Set<String> = ["eye", "ion", "ian", "eon", "aion"]
@@ -234,7 +219,6 @@ final class StemControls {
             }
             targets.append((command, target))
         }
-        // Claim "now playing" so the press comes to us rather than to a music app.
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Ion", MPMediaItemPropertyArtist: "listening"]
         MPNowPlayingInfoCenter.default().playbackState = .paused
         registerMuteHandler()
@@ -302,8 +286,6 @@ final class StemControls {
     }
 }
 
-/// Nod = yes, head shake = no, using the AirPods' motion sensors.
-/// Only armed for a short time after a decision is asked, to avoid false positives.
 final class HeadGestures {
     enum Gesture: String { case nod, shake }
     var onGesture: ((Gesture) -> Void)?
@@ -311,7 +293,7 @@ final class HeadGestures {
     private let manager = CMHeadphoneMotionManager()
     private var armedUntil = Date.distantPast
     private var samples: [(t: TimeInterval, pitch: Double, yaw: Double)] = []
-    private let threshold = 1.8 // rad/s; 1.3 fired on ordinary head turns while walking
+    private let threshold = 1.8
 
     func arm(seconds: TimeInterval) {
         armedUntil = Date().addingTimeInterval(seconds)
@@ -332,10 +314,8 @@ final class HeadGestures {
         guard Date() < armedUntil else { return disarm() }
         let t = motion.timestamp
         samples.append((t, motion.rotationRate.x, motion.rotationRate.z))
-        samples.removeAll { t - $0.t > 1.6 } // room for a back-and-forth shake
+        samples.removeAll { t - $0.t > 1.6 }
         let pitch = samples.map(\.pitch), yaw = samples.map(\.yaw)
-        // A nod is down-up (two swings); a shake must go back and forth at least twice (three
-        // swings), because one sideways turn is just looking around.
         if alternations(pitch) >= 2 && energy(pitch) > energy(yaw) * 2 {
             fire(.nod)
         } else if alternations(yaw) >= 3 && energy(yaw) > energy(pitch) * 2 {
@@ -343,7 +323,6 @@ final class HeadGestures {
         }
     }
 
-    /// How many times the movement crosses the threshold in alternating directions.
     private func alternations(_ v: [Double]) -> Int {
         var count = 0
         var last = 0
@@ -365,16 +344,13 @@ final class HeadGestures {
     }
 }
 
-/// Short sounds instead of speech for low-stakes signals.
 enum Earcon: String {
     case open = "Tink", close = "Pop", done = "Glass", attention = "Ping", error = "Basso"
-    /// Soft tick while a slow tool (like lookup) runs, so the silence doesn't feel like a dropout.
     case working = "Morse"
 
     func play() { NSSound(named: NSSound.Name(rawValue))?.play() }
 }
 
-/// Writes 24 kHz mono PCM16 to a WAV file. Used only when recordAudio is on.
 final class WavWriter {
     let path: String
     private let handle: FileHandle

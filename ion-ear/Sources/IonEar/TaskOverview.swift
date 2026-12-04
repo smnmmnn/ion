@@ -2,12 +2,6 @@ import AppKit
 import Observation
 import SwiftUI
 
-// The task overview: a desktop window listing Ion's tasks, for when the user is at the screen.
-// Data comes from ion-core's GET /tasks/overview (shaped in ion-core/src/overview.ts); "Open
-// Session" calls POST /tasks/<id>/show, the same handover as saying "my controls".
-
-// MARK: Data
-
 nonisolated struct TaskRow: Decodable, Identifiable, Hashable, Sendable {
     struct Decision: Decodable, Hashable, Sendable {
         let id: String
@@ -19,13 +13,13 @@ nonisolated struct TaskRow: Decodable, Identifiable, Hashable, Sendable {
     let title: String
     let project: String
     let folder: String
-    let status: String // running | waiting_decision | done | failed | cancelled
-    let group: String // needs_you | running | recent
+    let status: String
+    let group: String
     let detail: String
     let createdAt: String
     let updatedAt: String
     let costUsd: Double?
-    let opensAs: String? // session | handover | nil (no session yet)
+    let opensAs: String?
     let decision: Decision?
     let instructions: String
     let result: String?
@@ -50,7 +44,6 @@ nonisolated struct TaskOverviewData: Decodable, Sendable {
     let tasks: [TaskRow]
 }
 
-/// Where the window gets its tasks: ion-core over HTTP, or made-up ones for the demo.
 protocol TaskSource {
     func load(_ done: @escaping @MainActor (Result<TaskOverviewData, Error>) -> Void)
     func show(_ id: String, _ done: @escaping @MainActor (Result<String, Error>) -> Void)
@@ -94,8 +87,6 @@ final class CoreTaskSource: TaskSource {
     }
 }
 
-// MARK: Model
-
 @Observable
 final class TaskOverviewModel {
     var tasks: [TaskRow] = []
@@ -104,7 +95,6 @@ final class TaskOverviewModel {
     var filter = ""
     var problem: String?
     var banner: String?
-    /// Ticks with each poll so relative times ("2 min ago") stay current.
     var now = Date()
 
     @ObservationIgnored private let source: TaskSource
@@ -124,7 +114,6 @@ final class TaskOverviewModel {
         }
     }
 
-    /// Polls while the window is open; nothing runs while it's closed.
     func start() {
         refresh()
         timer?.invalidate()
@@ -186,8 +175,6 @@ final class TaskOverviewModel {
         bannerTimer = Timer.onMain(after: 5, repeats: false) { [weak self] _ in self?.banner = nil }
     }
 }
-
-// MARK: Views
 
 private struct StatusStyle {
     let symbol: String
@@ -354,7 +341,6 @@ struct TaskOverviewView: View {
                     Button("Show Folder") { model.revealFolder(ids.first) }
                     Button("Copy Summary") { model.copySummary(ids.first) }
                 } primaryAction: { ids in
-                    // Double-click or Return.
                     model.open(ids.first)
                 }
                 .overlay {
@@ -386,9 +372,6 @@ struct TaskOverviewView: View {
     }
 }
 
-// MARK: Window
-
-/// The task window, made on first use and kept. Polls ion-core only while it's on screen.
 final class TaskOverviewWindow: NSObject, NSWindowDelegate {
     let model: TaskOverviewModel
     private var window: NSWindow?
@@ -428,9 +411,6 @@ final class TaskOverviewWindow: NSObject, NSWindowDelegate {
     }
 }
 
-// MARK: Demo
-
-/// Made-up tasks for `--tasks-demo` and `--tasks-snapshot`, so the window can be designed without ion-core.
 final class DemoTaskSource: TaskSource {
     private func iso(_ minutesAgo: Double) -> String {
         Date().addingTimeInterval(-minutesAgo * 60).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
@@ -467,14 +447,12 @@ final class DemoTaskSource: TaskSource {
 }
 
 enum TaskOverviewDemo {
-    /// `IonEar --tasks-demo`: the window with made-up tasks. Add `--live` to read from ion-core instead.
     static func run(live: Bool) -> TaskOverviewWindow {
         let window = TaskOverviewWindow(source: live ? CoreTaskSource() : DemoTaskSource())
         window.show()
         return window
     }
 
-    /// `IonEar --tasks-snapshot out.png [--live]`: renders the window to a PNG and quits. For design reviews and docs.
     static func snapshot(to path: String, live: Bool) -> TaskOverviewWindow {
         let controller = TaskOverviewWindow(source: live ? CoreTaskSource() : DemoTaskSource())
         let window = controller.makeWindow()

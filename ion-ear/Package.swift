@@ -8,8 +8,6 @@ let package = Package(
         .executableTarget(
             name: "IonEar",
             path: "Sources/IonEar",
-            // A menu-bar app: everything runs on the main thread unless marked nonisolated
-            // (the audio thread, network callbacks, the speech engine).
             swiftSettings: [
                 .defaultIsolation(MainActor.self),
                 .enableUpcomingFeature("NonisolatedNonsendingByDefault"),

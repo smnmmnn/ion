@@ -1,19 +1,11 @@
 import AVFoundation
 import Foundation
 
-/// Realtime API audio format: 24 kHz, mono, 16-bit little-endian PCM.
 nonisolated let realtimeSampleRate: Double = 24_000
 
-/// Captures the default input (the AirPods mic) and delivers it as 24 kHz PCM16,
-/// plus the native buffers for the on-device wake-phrase recognizer.
-/// Kept separate from playback so playback alone never opens the mic.
-///
-/// Threads: start and stop on the main thread; the callbacks run on the audio thread, so they
-/// are @Sendable and must hop to the main thread themselves. Set them before `start`.
 nonisolated final class MicCapture: @unchecked Sendable {
     var onPCM: (@Sendable (Data) -> Void)?
     var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
-    /// Loudness 0…1 of each captured chunk, for the notch waveform.
     var onLevel: (@Sendable (Float) -> Void)?
     var onStarted: (@MainActor () -> Void)?
     private(set) var running = false
@@ -90,13 +82,8 @@ private nonisolated final class DiscardedEngine: @unchecked Sendable {
     init(_ engine: AVAudioEngine) { self.engine = engine }
 }
 
-/// Plays the model's 24 kHz PCM16 audio. Can be flushed instantly when the user cuts in.
-///
-/// Threads: used from the main thread, except `onLevel`, which the audio thread calls.
 nonisolated final class SpeechPlayer: @unchecked Sendable {
-    /// Called on the main thread when everything queued has played.
     var onIdle: (@MainActor () -> Void)?
-    /// Loudness 0…1 of what is actually coming out of the speakers right now. Called on the audio thread.
     var onLevel: (@Sendable (Float) -> Void)?
 
     private let engine = AVAudioEngine()
@@ -130,7 +117,6 @@ nonisolated final class SpeechPlayer: @unchecked Sendable {
         if engine.isRunning && !node.isPlaying { node.play() }
     }
 
-    /// Mark where a new response item starts, so we can tell the model how much was actually heard.
     func beginItem() {
         ensureRunning()
         itemStartSample = currentSample() + AVAudioFramePosition(Double(queuedFrames) )
@@ -161,7 +147,6 @@ nonisolated final class SpeechPlayer: @unchecked Sendable {
         }
     }
 
-    /// Milliseconds of the current item that have played so far.
     func playedMsOfItem() -> Int {
         max(0, Int(Double(currentSample() - itemStartSample) / realtimeSampleRate * 1000))
     }
@@ -188,14 +173,11 @@ nonisolated final class SpeechPlayer: @unchecked Sendable {
     }
 }
 
-/// Maps RMS to 0…1 on a -50…-10 dBFS scale, which is roughly where speech lives.
 nonisolated func loudness(rms: Float) -> Float {
     guard rms > 0 else { return 0 }
     return min(1, max(0, (20 * log10(rms) + 50) / 40))
 }
 
-/// Bounded buffer of the last couple of seconds of mic audio, so the words right
-/// after the wake phrase ("hey Ion, check my inbox") aren't lost.
 struct PreRoll {
     let maxBytes: Int
     private(set) var data = Data()

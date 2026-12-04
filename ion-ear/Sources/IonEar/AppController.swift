@@ -4,10 +4,6 @@ import CoreMotion
 import os
 import Speech
 
-/// Wires the pieces together:
-/// headset in → listen (wake phrase or stem press) → open a conversation window →
-/// stream audio to OpenAI Realtime → forward its tool calls to ion-core →
-/// play its voice → close the window after a quiet spell.
 final class AppController: NSObject, NSApplicationDelegate {
     private let headsetMonitor = HeadsetMonitor()
     private let mic = MicCapture()
@@ -34,48 +30,37 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var spokeInGate = false
     private var mayListen: Bool { headset != nil && !paused && !standingBy && micTakenBy.isEmpty }
 
-    // Conversation window
     private var gateOpen = false { didSet { updateMicRoute() } }
     private var preRoll = PreRoll(seconds: 2.5)
     private var closeTimer: Timer?
     private var userSpeaking = false
     private var currentItemId = ""
     private var fetchingSession = false
-    /// The user has finished a turn (or Ion was asked to speak) and no reply audio has arrived yet.
     private var awaitingReply = false
 
-    // Tool calls in flight for the current response
     private var pendingCalls = Set<String>()
     private var finishedCalls: [(callId: String, output: String)] = []
     private var callStarted: [String: (name: String, at: Date)] = [:]
     private var lastVoiceState = ""
     private var workingTimer: Timer?
 
-    // Requested by ion-core: act once the reply that follows has finished playing.
     private enum AfterReply { case none, endConversation, resetSession }
     private var afterReply = AfterReply.none
-    private var afterReplyArmed = false // set once that reply's response.done has arrived
-    private var retriedFailedResponse = false // one retry per failed reply, reset by any reply that didn't fail
+    private var afterReplyArmed = false
+    private var retriedFailedResponse = false
 
-    // Head gestures: armed only once a decision has been asked out loud, and held briefly so
-    // that speaking right after a detected gesture overrides it.
     private var armGesturesAfterSpeech = false
     private var heldGesture: (gesture: HeadGestures.Gesture, timer: Timer)?
 
-    // Timing for the session log
     private var speechStoppedAt: Date?
     private var announcedAt: Date?
     private var lastAnnounce: (id: String, at: Date)?
 
-    // Optional audio recording
     private var userTrack: WavWriter?
     private var ionTrack: WavWriter?
 
-    /// Whether the wake recognizer gets the mic's native buffers. The audio thread reads it.
     private nonisolated enum MicRoute: Sendable { case wake, none }
     private let micRoute = OSAllocatedUnfairLock(initialState: MicRoute.wake)
-
-    // MARK: Lifecycle
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -113,24 +98,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func requestPermissions() {
-        // These answer on any thread, hence @Sendable.
         AVCaptureDevice.requestAccess(for: .audio) { @Sendable granted in
             Log.info("permission: microphone \(granted ? "granted" : "denied")")
         }
-        // `./ion permissions` launches with --ask-permissions to ask for everything up front.
         if CommandLine.arguments.contains("--ask-permissions") {
-            // Starting motion updates is what makes macOS ask for motion access (for nod / shake).
             let motion = CMHeadphoneMotionManager()
             motion.startDeviceMotionUpdates(to: .main) { _, _ in }
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { motion.stopDeviceMotionUpdates() }
         }
-        // On-device recognition of the wake phrase.
         SFSpeechRecognizer.requestAuthorization { @Sendable status in
             Log.info("permission: speech recognition \(status == .authorized ? "granted" : "status \(status.rawValue)")")
         }
     }
 
-    /// The wake recognizer listens while the conversation is closed.
     private func updateMicRoute() {
         let route: MicRoute = gateOpen ? .none : .wake
         micRoute.withLock { $0 = route }
@@ -148,7 +128,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         mic.onStarted = { [stem] in stem.inputStarted() }
         gestures.onGesture = { [weak self] gesture in
             guard let self else { return }
-            // Wait a moment: if the user starts talking, their words answer instead of the movement.
             self.heldGesture?.timer.invalidate()
             let timer = Timer.onMain(after: 1.5) { [weak self] _ in
                 guard let self, let held = self.heldGesture else { return }
@@ -160,7 +139,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         player.onIdle = { [weak self] in
             if self?.armGesturesAfterSpeech == true {
-                // The decision has been asked out loud; only now does a nod or shake mean an answer.
                 self?.armGesturesAfterSpeech = false
                 self?.gestures.arm(seconds: 25)
             }
@@ -188,7 +166,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.userSpeaking = true
             self.spokeInGate = true
             self.awaitingReply = false
-            // Speaking is the clearer answer: drop a gesture that hasn't been sent yet, and stop watching.
             if let held = self.heldGesture {
                 held.timer.invalidate()
                 self.heldGesture = nil
@@ -198,7 +175,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.gestures.disarm()
             self.speechStoppedAt = nil
             if self.player.isPlaying {
-                // Barge-in: the server cancels its response; we stop the audio we already have.
                 let played = self.player.playedMsOfItem()
                 if !self.currentItemId.isEmpty {
                     self.realtime.truncate(itemId: self.currentItemId, audioEndMs: played)
@@ -222,8 +198,6 @@ final class AppController: NSObject, NSApplicationDelegate {
                 if !reason.isEmpty { data["error"] = reason }
                 self.core.event("response_status", data)
             }
-            // A failed reply leaves the user in silence (e.g. the answer after a tool call). Ask once more;
-            // a second failure in a row is left alone so a lasting problem can't loop.
             if status == "failed" && calls.isEmpty && !self.retriedFailedResponse && !self.userSpeaking {
                 self.retriedFailedResponse = true
                 self.core.event("response_retry")
@@ -281,7 +255,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         core.onMessage = { [weak self] in self?.coreMessage($0) }
     }
 
-    /// First audio of a new reply: how long the user waited.
     private func recordFirstAudio() {
         if let stopped = speechStoppedAt {
             core.event("turn_latency", ["ms": Int(Date().timeIntervalSince(stopped) * 1000)])
@@ -291,8 +264,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         announcedAt = nil
     }
-
-    // MARK: Headset
 
     private func headsetChanged(_ headset: Headset?) {
         self.headset = headset
@@ -368,8 +339,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         realtime.close()
     }
 
-    // MARK: Conversation window
-
     private func openGate(reason: String) {
         guard !paused, !standingBy, micTakenBy.isEmpty, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
         if !gateOpen {
@@ -380,7 +349,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             if !mic.running { mic.start() }
             ensureRealtime()
             if reason == "wake" {
-                // Send the words spoken right after the wake phrase.
                 let pre = preRoll.drain()
                 realtime.appendAudio(pre)
                 userTrack?.write(pre)
@@ -412,7 +380,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         realtime.clearInputBuffer()
         if !player.isPlaying { player.release() }
         if Config.listenMode == .press || headset == nil {
-            // No AirPods (a hotkey conversation on the Mac's own mic): never leave the mic open.
             mic.stop()
         } else if mayListen {
             wake.start()
@@ -424,7 +391,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         refreshMenu()
     }
 
-    /// Close after a quiet spell, but never mid-sentence, mid-playback or while tools run.
     private func scheduleClose() {
         closeTimer?.invalidate()
         guard gateOpen else { return }
@@ -438,7 +404,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// end_conversation / reset_session take effect once the goodbye (or confirmation) has played.
     private func runAfterReplyIfDone() {
         guard afterReply != .none, afterReplyArmed, !player.isPlaying, pendingCalls.isEmpty else { return }
         let action = afterReply
@@ -457,8 +422,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func micAudio(_ pcm: Data) {
-        // Without AirPods Ion speaks through the Mac's speakers and the mic would hear it and
-        // interrupt itself, so talk in turns: press the hotkey to cut Ion off instead.
         if gateOpen && headset == nil && player.isPlaying { return }
         if gateOpen {
             realtime.appendAudio(pcm)
@@ -486,7 +449,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Quick tool calls stay silent; one that runs past 1.2 s gets a soft tick every 3 s.
     private func startWorkingSound() {
         workingTimer?.invalidate()
         workingTimer = Timer.onMain(after: 1.2) { [weak self] _ in
@@ -504,8 +466,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         workingTimer = nil
     }
 
-    /// After ion-core restarts (new code), the open OpenAI session still has the old instructions
-    /// and tools. Start a fresh one: right away if nobody is talking, otherwise after this reply.
     private func refreshVoiceSessionAfterCoreRestart() {
         guard realtime.state != .closed else { return }
         if !player.isPlaying && pendingCalls.isEmpty && !userSpeaking {
@@ -538,12 +498,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         talkKeyPressed(source: "press")
     }
 
-    /// Stem press, hotkey and a click on the notch all do the same: stop Ion if it's talking,
-    /// otherwise open or close the conversation.
     private func talkKeyPressed(source: String) {
         if source != "press" { Log.info("\(source): press") }
         if player.isPlaying {
-            // Press while Ion talks = stop talking.
             realtime.cancelResponse()
             player.flush()
             core.event("stopped_by_press")
@@ -555,8 +512,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             openGate(reason: source)
         }
     }
-
-    // MARK: ion-core
 
     private func coreMessage(_ msg: [String: Any]) {
         switch msg["type"] as? String {
@@ -585,7 +540,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             realtime.inject(text)
             if msg["decisionId"] is String { armGesturesAfterSpeech = true }
         case "decision_closed":
-            // Answered some other way; a head movement now would only be a false positive.
             gestures.disarm()
         case "end_conversation":
             afterReply = .endConversation
@@ -634,8 +588,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         else if gateOpen { notch.setState(.listening) }
         else { notch.setState(.idle) }
     }
-
-    // MARK: Menu bar
 
     private func refreshMenu() {
         let symbol = paused ? "pause.circle" : standingBy ? "iphone" : !micTakenBy.isEmpty ? "mic.slash" : gateOpen ? "waveform.circle.fill" : headset != nil ? "waveform" : "waveform.slash"

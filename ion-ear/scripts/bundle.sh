@@ -1,5 +1,4 @@
 #!/bin/bash
-# Builds ion-ear and wraps it in a minimal .app so macOS can grant it mic, speech and motion permissions.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release
@@ -9,9 +8,6 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/IonEar "$APP/Contents/MacOS/IonEar"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-# macOS ties permissions to the signature. An ad-hoc one changes with every build, so permissions
-# (Device Control for pasting, the mic) would reset each time. Sign with ION_SIGN_IDENTITY if set,
-# else "Ion Local Signing" from scripts/make-signing-cert.sh if it exists, else ad-hoc.
 IDENTITY="${ION_SIGN_IDENTITY:-}"
 if [ -z "$IDENTITY" ] && security find-certificate -c "Ion Local Signing" >/dev/null 2>&1; then
   IDENTITY="Ion Local Signing"
