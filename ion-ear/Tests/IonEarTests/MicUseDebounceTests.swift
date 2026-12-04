@@ -1,3 +1,4 @@
+import Dispatch
 import Testing
 @testable import IonEar
 
@@ -26,6 +27,13 @@ import Testing
         #expect(MicUsers.counts("com.google.Chrome.helper"))
         #expect(MicUsers.counts("com.apple.FaceTime"))
         #expect(MicUsers.counts("com.apple.avconferenced"))
+    }
+
+    @Test func theMicCheckRunsOffTheMainThreadAsTheEarCallsIt() async {
+        let names = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async { done.resume(returning: MicUsers.others()) }
+        }
+        #expect(!names.contains("com.apple.CoreSpeech"))
     }
 
     @Test func aOneCheckBlipDoesNothing() {

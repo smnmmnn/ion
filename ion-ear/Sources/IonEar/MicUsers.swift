@@ -1,7 +1,7 @@
 import CoreAudio
 import Foundation
 
-enum MicUsers {
+nonisolated enum MicUsers {
     static let backgroundListeners: Set<String> = [
         "com.apple.CoreSpeech", "com.apple.assistantd", "com.apple.Siri", "com.apple.accessibility.heard",
     ]
