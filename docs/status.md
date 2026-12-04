@@ -27,4 +27,5 @@ Ion is in Phase 0: it works on one Mac, with you nearby.
 ## Next
 
 - **Phase 1:** keep running with the lid closed, and start the ear at login. ion-core already starts at login once you've run `./ion`; until the ear does too, run `./ion` or add Ion.app to your Login Items.
+- **Parked:** "listen in" on a meeting as it happens. It was built once and taken out; see [listening in](listen-in.md) for why and what would bring it back.
 - **Phase 2:** an iPhone app for the audio (AirPods → iPhone → WebRTC), with ion-core as its server. ion-ear's audio and session code is meant to move to iOS.
