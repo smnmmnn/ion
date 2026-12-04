@@ -33,7 +33,7 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
 - **Talk:** tap Talk, allow the microphone, and speak as you would to the Mac ear. Tap Stop when you're done, or say goodbye.
 - **Type:** the text box sends to the same conversation. That helps on a train, or when Ion asks for a yes and you'd rather type it.
 - **Tasks:** the list shows what's running and what needs you. A task that's waiting for an answer has **Yes** and **No** buttons. A tap counts as your answer (logged as "tapped on the phone").
-- **Updates:** while the page is open, Ion's updates come to the phone instead of the Mac and are spoken if you're talking. When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
+- **Updates:** while the page is open, Ion's updates come to the phone instead of the Mac and are spoken if you're talking, with a short chime first, as on the Mac. (iOS only lets a page make sound after you've tapped it once.) When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone.
 

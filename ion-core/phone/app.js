@@ -1,3 +1,5 @@
+import { playChime, unlockChime } from "/chime.js";
+
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = "ionPhoneToken";
 
@@ -141,6 +143,7 @@ async function followEvents() {
 
 function onCoreMessage(msg) {
   if (msg.type === "announce") {
+    playChime();
     const text = msg.text.replace(/\s*\[ref: [^\]]*\]/g, "");
     if (live?.open) live.notify(msg.text);
     else {
@@ -373,6 +376,8 @@ function boot() {
   clearInterval(poll);
   poll = setInterval(() => document.visibilityState === "visible" && refreshTasks(), 5000);
 }
+
+document.addEventListener("pointerdown", () => unlockChime(), { once: true });
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && token) {
