@@ -25,6 +25,7 @@ nonisolated final class MicCapture: @unchecked Sendable {
 
     func start() {
         guard !running else { return }
+        Self.discardInBackground(engine)
         engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -64,6 +65,11 @@ nonisolated final class MicCapture: @unchecked Sendable {
         Log.info("mic: stopped")
     }
 
+    private static func discardInBackground(_ engine: AVAudioEngine) {
+        let discarded = DiscardedEngine(engine)
+        DispatchQueue.global(qos: .utility).async { discarded.engine = nil }
+    }
+
     private func process(_ buffer: AVAudioPCMBuffer) {
         onBuffer?(buffer)
         guard let converter, let out = convertOnce(buffer, with: converter, to: outFormat), let channel = out.int16ChannelData else { return }
@@ -77,6 +83,11 @@ nonisolated final class MicCapture: @unchecked Sendable {
         }
         onPCM?(Data(bytes: channel[0], count: Int(out.frameLength) * MemoryLayout<Int16>.size))
     }
+}
+
+private nonisolated final class DiscardedEngine: @unchecked Sendable {
+    var engine: AVAudioEngine?
+    init(_ engine: AVAudioEngine) { self.engine = engine }
 }
 
 /// Plays the model's 24 kHz PCM16 audio. Can be flushed instantly when the user cuts in.

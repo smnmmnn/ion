@@ -77,6 +77,7 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0048](0048-wake-phrase-recognition.md): The wake phrase is heard on the Mac and biased toward "Ion"
 - [0061](0061-stem-press-two-paths.md): A stem press is caught on two paths, and Ion never mutes
 - [0062](0062-app-icon-drawn-in-code.md): The app icon is drawn in code, and Ion shows in the Dock only while the Tasks window is open
+- [0064](0064-mic-engine-released-off-main-thread.md): The mic's old audio engine is released off the main thread
 
 ### Launcher, signing and CI
 
