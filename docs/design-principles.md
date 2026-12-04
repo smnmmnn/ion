@@ -19,7 +19,7 @@ Screen features (the task window, the notch, "my controls", computer use) are fa
 **If you never look at a screen, the record is the only place your work exists.** There's no document to glance at, no tab still open, no scrollback. What was said and what was done exists only in the transcripts and task results, so the record has to be complete, exact and searchable.
 
 - **Keep everything raw.** Summaries are a quick view; anything that matters is answered from the full text. Ion's own words count too, including replies that got cut off: those used to go missing from the log.
-- **Look it up, don't memorise it.** A memory is only as good as the model that wrote it, and a fact dropped while summarising is gone for good. That's why the memory file was taken out. Ion should search the record instead ([Recall](design/recall.md), not built yet).
+- **Look it up, don't memorise it.** A memory is only as good as the model that wrote it, and a fact dropped while summarising is gone for good. That's why the memory file was taken out. Ion should search the record instead ([Recall](design/recall.md), now built: it answers in milliseconds).
 - **Say it back, so the right spelling lands in the record.** The transcriber gets names wrong; Ion's own words are written down exactly. "Ana, your sister. Got it."
 - **Answers from the past say when.** "On Tuesday you said…" makes recall checkable. When the record disagrees with itself, the newest answer wins, and Ion says it changed.
 
