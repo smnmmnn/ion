@@ -52,7 +52,7 @@ The README says what Ion does, how to install and use it, and links into `docs/`
 
 Two checks help:
 - `ion-core/test/docs.test.ts` (part of `npm test`) fails when a voice tool, setting, npm script or ion-ear setting isn't mentioned anywhere in `docs/`, when a link points to a file that doesn't exist, when a page in `docs/` isn't linked from the README, or when the README grows past 150 lines.
-- `.github/workflows/docs.yml` asks Claude to review the docs after code changes land on `main`. If something user-facing changed, it opens a pull request that updates `docs/` in plain words. It never pushes to `main`. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (make one with `claude setup-token`) and the Claude GitHub app. Without the secret it does nothing.
+- `.github/workflows/docs.yml` asks Claude to review the docs after code changes land on `main`. If something user-facing changed, it opens a pull request that updates `docs/` in plain words. If the commits taught a lesson that should change how Ion behaves elsewhere, or fixed something marked open, the same pull request adds a sentence to [Design principles](design-principles.md). Most pushes leave that page alone. It never pushes to `main`. It needs a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (make one with `claude setup-token`) and the Claude GitHub app. Without the secret it does nothing.
 
 Write docs plainly: the words you'd use to explain it to a friend, short sentences, examples over definitions.
 
@@ -63,7 +63,9 @@ Ion's code has no comments. A comment is allowed only as a rare exception, and e
 - **Tautology** (says what the code already says): delete it. If the code isn't clear without it, rename things until it is.
 - **Stale** (describes code that has changed): delete it.
 - **Excuse** (a hack, workaround, TODO or "for now"): delete it and open a GitHub issue to fix the code. The issue is where the debt is tracked, not the source.
-- **Decision record** (why it's done this way, a trade-off, an outside constraint someone might "fix" and break): write it up in [`docs/adr/`](adr/README.md) and name the file and function it applies to.
+- **Decision record** (why it's done this way, a trade-off, an outside constraint someone might "fix" and break): say it in the commit message, where `git log` and `git blame` find it next to the code. If breaking it would go unnoticed, add a test that fails. If it's about how Ion behaves for the user, it may belong in [Design principles](design-principles.md).
+
+Older decisions are in [`docs/adr/`](adr/README.md), kept as an archive. Don't add new records there.
 
 The rule is enforced with a ratchet, because not every old comment is gone yet:
 

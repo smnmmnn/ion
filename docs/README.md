@@ -3,6 +3,7 @@
 One page per topic. When something user-facing changes, update the page it belongs to. For something new, add a page here and link it from this list and the main README.
 
 - [Manifesto](MANIFESTO.md): the shape of work, and the ideas behind Ion.
+- [Design principles](design-principles.md): what a voice-first agent has to get right, and what went wrong each time Ion didn't.
 
 **Using Ion**
 - [Setup](setup.md): install and start both parts.
@@ -22,10 +23,10 @@ One page per topic. When something user-facing changes, update the page it belon
 
 **Working on Ion**
 - [Development](development.md): checks, auto-restart, logs, keeping the docs current, the no-comments rule.
-- [Decision records](adr/README.md): why the code is the way it is, written up instead of code comments.
+- [Decision records](adr/README.md): an archive of why the code is the way it is, up to 4 Dec 2026. New decisions go in commit messages and tests.
 - [Status](status.md): what's tested, known limits, what's next.
 - [Open-sourcing Ion](open-source.md): the license, personal data in logs and commit history, and the checklist before going public.
-- [Proposal: calls](calls-integration.md): how Ion could help with Meet, Zoom, phone and FaceTime calls (not built).
 - [Proposal: recall](design/recall.md): remember everything by searching the raw record of conversations and tasks, with no memory files (not built).
+- [Proposal: calls](calls-integration.md): how Ion could help with Meet, Zoom, phone and FaceTime calls (not built).
 - [Parked: listening in on a meeting](listen-in.md): following a meeting as it happens, why it was taken out, and what would bring it back (not built).
 - [Proposal: Ion on the iPhone](iphone-handoff.md): which features carry over from the Mac to an iPhone ear, which are hard, and which are impossible (not built).

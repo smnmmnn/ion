@@ -1,10 +1,11 @@
 # Decision records
 
-Why Ion's code is the way it is. Code has no comments (see [Development](../development.md#comments)), so a non-obvious decision — a trade-off, an outside constraint, a rule someone might "simplify" and break — is written up here instead.
+An archive. Up to 4 Dec 2026, a non-obvious decision was written up here, one file each. That turned every case into a document. Now:
 
-One file per decision, numbered in order. Each says what forced it, what was decided, what would break without it, and where in the code it lives (file and function, never a line number). When the code changes, update or retire the record in the same change.
+- How Ion should behave for the user is in [Design principles](../design-principles.md): guidance, not a log.
+- The why behind a specific change goes in its commit message. A decision someone could "fix" and break gets a test.
 
-To add one: copy the shape of an existing record, take the next number, and add it to the list below.
+Don't add new records. A record here may be out of date; the code and its tests win.
 
 ## Records
 
