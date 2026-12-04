@@ -31,7 +31,7 @@ export const config = {
   phone: process.env.ION_PHONE === "1",
   phonePort: Number(process.env.ION_PHONE_PORT ?? 7812),
   phoneAwake: process.env.ION_PHONE_AWAKE !== "0",
-  phonePush: process.env.ION_PHONE_PUSH !== "0",
+  phonePush: process.env.ION_PHONE_PUSH === "1",
   phonePushDetail: (process.env.ION_PHONE_PUSH_DETAIL === "generic" ? "generic" : "title") as "title" | "generic",
   phonePushContact: process.env.ION_PHONE_PUSH_CONTACT || "mailto:ion@example.com",
   phonePushHosts: (process.env.ION_PHONE_PUSH_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),

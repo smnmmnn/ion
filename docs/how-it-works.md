@@ -40,6 +40,12 @@ ion-core holds the OpenAI key and starts each voice session.
 
 **Tasks.** Each task is its own Claude Code session. ion-core keeps the list in `~/.ion/tasks.json`. Workers use your normal Claude Code setup: its login, settings, MCP servers and CLAUDE.md files. When a worker wants to do something risky, you get a spoken question first. See [Safety](safety.md). To take a task over on screen, say "my controls"; say "your controls" to hand it back. See [Taking the controls](voice-tools.md#taking-the-controls).
 
+## When you're away
+
+Putting your AirPods in means you're working. Taking them out means work stops. Tasks keep running, but nothing reaches you: no updates and no notifications (unless you turned [phone notifications](phone.md#notifications) on). Updates wait in the queue, saved in `~/.ion/updates.json`, so a restart doesn't lose them.
+
+When you put the AirPods back in, nothing happens until there's something to say. If something happened while you were away, Ion catches you up in one short briefing: what finished or failed, how many tasks wait for your yes or no, and where you left off. Then it asks where you want to start, and you get details only for what you pick. Questions come right after the briefing. Like any update, the briefing waits out the first 10 s and any call. Design: [Coming back](design/update-queue.md#coming-back), [ADR 0072](adr/0072-airpods-out-means-work-stops.md).
+
 ## When Ion speaks up
 
 ion-core decides when to interrupt you:

@@ -41,7 +41,7 @@ function authorized(req: IncomingMessage) {
 }
 
 const store = new TaskStore();
-const attention = new Attention();
+const attention = new Attention(join(config.home, "updates.json"));
 const workers = new Workers(store, attention);
 const feedback = new FeedbackLoop(workers, {
   notify: (text, urgency) => attention.push(text, urgency),
@@ -156,7 +156,10 @@ async function onEarMessage(msg: EarMessage) {
       const fresh = attention.headset(msg.connected);
       log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, ...(msg.connected && !fresh ? { repeat: true } : {}) });
       if (!msg.connected) endSession("headset disconnected");
-      if (fresh) earSettlesAt = Date.now() + HEADSET_SETTLE_MS;
+      if (fresh) {
+        earSettlesAt = Date.now() + HEADSET_SETTLE_MS;
+        if (process.uptime() > 15) attention.welcomeBack(lastHeard());
+      }
       break;
     }
     case "mic_taken":

@@ -22,7 +22,7 @@ Talk or type to Ion from your iPhone while the Mac stays at home and does the wo
 
    This checks that Tailscale is connected and that Funnel is off. It adds `ION_PHONE=1` to `ion-core/.env` and restarts ion-core (it waits if Ion is busy). Then it runs `tailscale serve`, which gives the page an HTTPS address on your tailnet only, and prints a pairing link like `https://your-mac.your-tailnet.ts.net/#pair=…`.
 3. Get that link to the iPhone (AirDrop is easiest) and open it in Safari with Tailscale on. Then tap **Share → Add to Home Screen** and open Ion from the Home Screen.
-4. In the Home Screen app, tap **Turn on notifications**, allow them, then **Send a test**.
+4. Optional: notifications. They are off by default, because AirPods out means work stops (see [Notifications](#notifications)). To turn them on, add `ION_PHONE_PUSH=1` to `ion-core/.env`. Then, in the Home Screen app, tap **Turn on notifications**, allow them, and tap **Send a test**.
 
 The pairing code sits in the part of the link after `#`, which browsers never send to a server. Treat the link like a password. `./ion phone rotate` makes a new code and signs out every paired phone at once.
 
@@ -37,12 +37,14 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
   - If you're talking, Ion says the update at the next gap. If the voice model refuses the update because it's already replying, or no reply starts within 10 seconds, or the voice connection drops, the update goes back to the front of the queue and is said at the next gap.
   - If you're not talking, the update shows in the conversation.
   - The phone page plays no chime: on iOS, the audio it needed silenced the microphone and Ion's voice ([ADR 0069](adr/0069-phone-page-plays-no-chime.md)).
-  - When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
+  - When the phone isn't connected and the Mac has no AirPods, updates wait in the queue until you're back. Only if you turned notifications on do you get one instead.
 - **The Mac stands by during a phone call:** from Talk (or a typed message) until the call ends, the Mac ear lets go of the microphone and makes no sound, so it never pulls the AirPods away from the iPhone. Its menu bar icon shows a phone. With the page open but no call, "Hey Ion" still works on the Mac ([ADR 0070](adr/0070-mac-ear-stands-by-for-the-phone.md), [audio handoff](design/audio-handoff.md)).
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone.
 
 ## Notifications
+
+**Off unless you turn them on** (`ION_PHONE_PUSH=1`). Taking the AirPods out means work stops: what happens meanwhile waits in the queue, and when you put them back in, Ion catches you up in one short briefing ([update queue](design/update-queue.md#coming-back)). Notifications are for when you'd rather be reached anyway.
 
 They use Web Push, which iOS supports for Home Screen web apps. The Mac makes its own signing key (VAPID) in `~/.ion/phone-push.json` and sends through Apple's push service. **No account, app or third-party service is needed**, and the message is end-to-end encrypted to your phone, so Apple can't read it.
 
@@ -55,7 +57,7 @@ Safety checks:
 - **Little on the lock screen:** a notification names the task, never its result and never the command it wants to run. `ION_PHONE_PUSH_DETAIL=generic` leaves out the task name too.
 - **Only real push services:** subscriptions must point at Apple's, Google's, Mozilla's or Microsoft's push servers over HTTPS. Anything else is refused, so a stolen pairing code can't make the Mac send requests to other hosts.
 - **Capped:** at most 6 a minute, at most 5 subscribed devices. Devices the push service says are gone are dropped.
-- **Off switch:** `ION_PHONE_PUSH=0`.
+- **On switch:** `ION_PHONE_PUSH=1`.
 
 ## Keeping the Mac reachable
 
@@ -119,7 +121,7 @@ All go in `ion-core/.env`:
 | `ION_PHONE` | off | `1` serves the phone page (loopback only) |
 | `ION_PHONE_PORT` | `7812` | its port |
 | `ION_PHONE_AWAKE` | on | `0` lets the Mac idle-sleep |
-| `ION_PHONE_PUSH` | on | `0` turns notifications off |
+| `ION_PHONE_PUSH` | off | `1` turns notifications on |
 | `ION_PHONE_PUSH_DETAIL` | `title` | `generic` leaves task names off notifications |
 | `ION_PHONE_PUSH_CONTACT` | `mailto:ion@example.com` | contact sent to the push service in the VAPID key's claim |
 | `ION_PHONE_TAILNET_USER` | none | only accept this Tailscale login |

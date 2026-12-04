@@ -35,6 +35,18 @@ See [ADR 0067](../adr/0067-updates-never-lost-to-a-busy-reply.md) for the trade-
 
 **On the phone** ([phone.md](../phone.md)), the page does the ear's part and goes further, taking steps 1 and 3 below: it asks for the update's reply with the update's id in `response.create` metadata, plays the chime when that reply starts, and hands the update back (`announce_failed`) if the model refuses it, nothing starts within 10 s, or the voice connection drops. See [ADR 0068](../adr/0068-phone-confirms-updates-by-the-reply.md).
 
+## Coming back
+
+AirPods in means work, AirPods out means work stops ([ADR 0072](../adr/0072-airpods-out-means-work-stops.md)). This rule makes the queue a promise: nothing reaches the user while they're away, and nothing is lost before they're back.
+
+- **While away:** updates wait. No notifications unless the user turned them on. The queue is saved in `~/.ion/updates.json` on every change, along with when the AirPods came out. A restart keeps it, except for questions: their task died with the restart.
+- **Back, nothing happened:** silence. Putting the AirPods in isn't a request to talk ([audio handoff](audio-handoff.md)).
+- **Back, something happened:** one briefing, first in line, in place of the updates it bundles. It names what happened without details, says how many tasks wait for a yes or no, says how long the user was away (from 2 minutes) and where they left off (their last words before leaving), then asks where to start. Digest items are only counted.
+- **Questions stay separate.** They're asked right after the briefing, one by one, as before. Decisions are never bundled. Built for coming back after the AirPods were out ([Coming back](#coming-back)); not yet for updates that pile up while the user is in a conversation.
+- **A briefing talked over is said again,** since it carries the news. A briefing isn't dropped when the user asks about one of its tasks.
+
+Not covered yet: the phone. An open phone page gets updates one at a time, as text when no call is running, and no briefing.
+
 ## Next steps (not built)
 
 In order of value:
@@ -42,6 +54,6 @@ In order of value:
 1. **Confirm by success, not only by failure.** Count an update as delivered only when Ion's spoken reply to it starts (the ear already measures `notice_latency`). Re-queue it if nothing is spoken within about 10 s. That also covers failures we don't know about yet: a dropped connection, an empty reply.
 2. **Bundle when several are waiting.** If three or more finished-task updates are due at once, send one combined update: "Three tasks finished: the LinkedIn check, the Tailscale setup and the phone test. Want them one by one?" This is shorter than three chimes and three reports in a row. Decisions are never bundled.
 3. **Chime only when speech is certain.** Move the chime from "update sent" to "Ion's update reply has started". That needs the ear to know which reply belongs to the update (`response.create` with metadata).
-4. **Persist the queue.** Updates live in memory. A core restart (dev reload) loses those not yet spoken. Store them next to `tasks.json` and reload them on start.
+4. **Persist the queue.** Built: see [Coming back](#coming-back).
 5. **"I'm busy" mode.** In a meeting (listen-in), hold all but decisions until the user says "what did I miss?".
 6. **Measure it.** Add to the retro: chimes with no spoken update, refused updates, and the time from a task finishing to the user hearing it.

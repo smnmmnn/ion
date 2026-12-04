@@ -45,6 +45,7 @@ ion-ear reads `~/.ion/ear.json`. See [The ear](ear.md) for every key.
 | `phrasing.json` | Your own wording for what Ion says. See [How Ion works](how-it-works.md#phrasing-templates) |
 | `ear.json` | Ear settings |
 | `tasks.json` | The task list |
+| `updates.json` | Updates you haven't heard yet, and when the AirPods came out. See [How Ion works](how-it-works.md#when-youre-away) |
 | `phone-token`, `phone-push.json` | The phone's pairing code, and the push signing key and subscribed devices (both private). See [Ion on your phone](phone.md) |
 | `feedback.json` | The improvement list |
 | `computer-use.json` | The apps computer use may touch. Without it: Grok Bot, Notion, Figma and Messages. See [Computer use](computer-use.md#the-allowlist) |

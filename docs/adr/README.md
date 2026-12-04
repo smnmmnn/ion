@@ -102,3 +102,4 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0069](0069-phone-page-plays-no-chime.md): The phone page plays no chime, because an audio context silences the call on iOS
 - [0070](0070-mac-ear-stands-by-for-the-phone.md): The Mac ear stands by during a phone call, so it never takes the AirPods back
 - [0071](0071-ion-steps-aside-for-calls.md): Ion steps aside while another app uses the mic, and doesn't greet when the AirPods connect
+- [0072](0072-airpods-out-means-work-stops.md): AirPods out means work stops: updates wait, and coming back is one briefing

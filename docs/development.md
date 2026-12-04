@@ -18,7 +18,7 @@ The ear has a few Swift tests for logic that needs no AirPods or mic (so far, wh
 
 - A burst of edits gives one restart, 1.5 s after the last change (`ION_RELOAD_DEBOUNCE_MS`).
 - The new code must pass `tsc --noEmit` first. If it doesn't, the old server keeps running and the errors go to the log (`reload.blocked`). The next edit tries again. `ION_RELOAD_TYPECHECK=0` skips the check.
-- While a task runs (an improvement's tests included), a question waits for you, a conversation is open, or an update hasn't been spoken yet, the restart waits (`reload.waiting`). It checks `GET /status` every 5 s (`ION_RELOAD_BUSY_POLL_MS`) and goes ahead once Ion is idle. So a worker editing Ion never kills itself mid-task, you're never cut off mid-sentence, and a finished task's result isn't lost before you hear it. ion-ear reconnects by itself, without greeting you again.
+- While a task runs (an improvement's tests included), a question waits for you, or a conversation is open, the restart waits (`reload.waiting`). It checks `GET /status` every 5 s (`ION_RELOAD_BUSY_POLL_MS`) and goes ahead once Ion is idle. So a worker editing Ion never kills itself mid-task and you're never cut off mid-sentence. Updates you haven't heard yet don't hold a restart: they're saved in `~/.ion/updates.json` and come back after it. ion-ear reconnects by itself, without greeting you again.
 - Type `rs` and Enter in the terminal to restart now (or `./ion restart core --now` when it runs under `./ion`). That skips the wait but not the typecheck, and running tasks are marked failed, as with any restart.
 - If the server crashes, it stays down until the next file change.
 

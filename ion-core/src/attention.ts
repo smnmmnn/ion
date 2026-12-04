@@ -1,6 +1,8 @@
 import { config } from "./config.js";
+import type { Heard } from "./heard.js";
 import { log } from "./log.js";
 import type { CoreMessage, VoiceState } from "./protocol.js";
+import { readJson, writeJson } from "./util.js";
 
 export type Priority = "now" | "soon" | "digest";
 
@@ -11,12 +13,41 @@ export interface Notice {
   createdAt: number;
   decisionId?: string;
   repeat?: boolean;
+  first?: boolean;
   about: string[];
 }
 
 function refsIn(text: string): string[] {
   const tag = /\[ref: ([^\]]+)\]/.exec(text);
   return tag ? tag[1].split(/,\s*/).map((r) => r.trim().split(/\s+/).pop()!) : [];
+}
+
+interface SavedQueue {
+  notices: Notice[];
+  awaySince?: number;
+}
+
+function awayFor(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? "an hour" : `${hours} hours`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "a day" : `${days} days`;
+}
+
+export function welcomeBackText(w: { awayMs?: number; updates: string[]; questions: number; later: number; lastWords?: string }): string {
+  const away = w.awayMs !== undefined && w.awayMs >= 2 * 60_000 ? ` after ${awayFor(w.awayMs)} away` : "";
+  const lines = [
+    `The user put their AirPods back in${away}, so they're starting work again. Catch them up: in one or two sentences name what happened while they were away, without details, then ask where they want to start. Give details only for what they pick.`,
+  ];
+  if (w.updates.length) lines.push("While they were away:", ...w.updates.map((u) => `- ${u}`));
+  if (w.questions) {
+    lines.push(`${w.questions === 1 ? "One task is" : `${w.questions} tasks are`} paused, waiting for their yes or no. Just mention it: the question${w.questions === 1 ? " comes" : "s come"} right after this.`);
+  }
+  if (w.later) lines.push(`${w.later} smaller update${w.later === 1 ? " waits" : "s wait"} until they ask what's new. Don't list ${w.later === 1 ? "it" : "them"}.`);
+  if (w.lastWords) lines.push(`The last thing they said before they left: "${w.lastWords}". If it helps them pick up, say in a few words where you left off.`);
+  return lines.join("\n");
 }
 
 const RANK: Record<Priority, number> = { now: 0, soon: 1, digest: 2 };
@@ -32,10 +63,38 @@ export class Attention {
   private lastDelivery = 0;
   private lastSpoken?: Notice & { at: number };
   private userOpenedWindow = false;
-  headsetOn = false;
+  private wearing = false;
+  private awaySince?: number;
 
-  constructor() {
+  constructor(private file?: string) {
+    if (file) this.restore(file);
     setInterval(() => this.tick(), 500).unref();
+  }
+
+  private restore(file: string) {
+    const saved = readJson<SavedQueue>(file, { notices: [] });
+    const notices = Array.isArray(saved.notices) ? saved.notices : [];
+    this.queue = notices.filter((n) => !n.decisionId);
+    this.awaySince = saved.awaySince;
+    this.counter = Math.max(0, ...notices.map((n) => Number(n.id.slice(1)) || 0));
+    if (notices.length) log("notice.restored", { kept: this.queue.length, droppedDecisions: notices.length - this.queue.length });
+    this.save();
+  }
+
+  private save() {
+    if (this.file) writeJson(this.file, { notices: this.queue, awaySince: this.awaySince } satisfies SavedQueue);
+  }
+
+  get headsetOn() {
+    return this.wearing;
+  }
+
+  set headsetOn(on: boolean) {
+    if (this.wearing && !on) {
+      this.awaySince = Date.now();
+      this.save();
+    }
+    this.wearing = on;
   }
 
   attach(send: ((msg: CoreMessage) => boolean) | undefined) {
@@ -43,9 +102,38 @@ export class Attention {
   }
 
   headset(connected: boolean): boolean {
-    const fresh = connected && !this.headsetOn;
+    const fresh = connected && !this.wearing;
     this.headsetOn = connected;
     return fresh;
+  }
+
+  welcomeBack(lastWords?: Heard, now = Date.now()): Notice | undefined {
+    const awayMs = this.awaySince === undefined ? undefined : now - this.awaySince;
+    const leftAt = this.awaySince ?? now;
+    this.awaySince = undefined;
+    const updates = this.queue.filter((n) => n.priority !== "digest" && !n.decisionId);
+    const questions = new Set(this.queue.filter((n) => n.decisionId).map((n) => n.decisionId)).size;
+    if (!updates.length && !questions) {
+      this.save();
+      return undefined;
+    }
+    const later = this.pendingCount((n) => n.priority === "digest");
+    this.queue = this.queue.filter((n) => !updates.includes(n));
+    const text = welcomeBackText({
+      awayMs,
+      updates: updates.map((n) => n.text),
+      questions,
+      later,
+      lastWords: lastWords && lastWords.at <= leftAt ? lastWords.text : undefined,
+    });
+    const briefing = this.push(text, "now");
+    briefing.about = [];
+    briefing.repeat = updates.length === 0;
+    briefing.first = true;
+    this.queue = [briefing, ...this.queue.filter((n) => n !== briefing)];
+    this.save();
+    log("notice.welcome_back", { id: briefing.id, awayMs, bundled: updates.map((n) => n.id), questions, later });
+    return briefing;
   }
 
   setVoiceState(state: VoiceState) {
@@ -59,7 +147,8 @@ export class Attention {
   push(text: string, priority: Priority, decisionId?: string): Notice {
     const notice: Notice = { id: `n${++this.counter}`, text, priority, createdAt: Date.now(), decisionId, about: refsIn(text) };
     this.queue.push(notice);
-    this.queue.sort((a, b) => RANK[a.priority] - RANK[b.priority] || a.createdAt - b.createdAt);
+    this.queue.sort((a, b) => Number(!!b.first) - Number(!!a.first) || RANK[a.priority] - RANK[b.priority] || a.createdAt - b.createdAt);
+    this.save();
     log("notice.queued", { id: notice.id, priority, text });
     return notice;
   }
@@ -80,17 +169,20 @@ export class Attention {
     this.lastSpoken = undefined;
     const { at: _at, ...notice } = n;
     this.queue.unshift(notice);
+    this.save();
     log("notice.requeued", { id, text: n.text });
   }
 
   drop(predicate: (n: Notice) => boolean) {
     this.queue = this.queue.filter((n) => !predicate(n));
+    this.save();
   }
 
   forget(id: string): string[] {
     const stale = this.queue.filter((n) => !n.decisionId && n.about.includes(id));
     if (stale.length) {
       this.queue = this.queue.filter((n) => !stale.includes(n));
+      this.save();
       log("notice.dropped", { about: id, ids: stale.map((n) => n.id) });
     }
     if (this.lastSpoken && !this.lastSpoken.decisionId && this.lastSpoken.about.includes(id)) this.lastSpoken = undefined;
@@ -104,6 +196,7 @@ export class Attention {
   takeAll(): Notice[] {
     const all = this.queue;
     this.queue = [];
+    this.save();
     return all;
   }
 
@@ -117,7 +210,7 @@ export class Attention {
 
   private tick() {
     const calm = this.voiceState === "idle" || (this.voiceState === "listening" && !this.userOpenedWindow);
-    if (!this.send || !this.headsetOn || !calm) return;
+    if (!this.send || !this.wearing || !calm) return;
     const now = Date.now();
     if (now - this.lastDelivery < MIN_GAP_MS) return;
     const quietFor = now - this.lastBusyAt;
@@ -129,6 +222,7 @@ export class Attention {
     if (!next) return;
     if (!this.send({ type: "announce", id: next.id, text: next.text, decisionId: next.decisionId })) return;
     this.queue = this.queue.filter((n) => n !== next);
+    this.save();
     this.lastDelivery = now;
     this.voiceState = "agent_speaking";
     this.lastBusyAt = now;

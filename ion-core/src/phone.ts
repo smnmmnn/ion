@@ -352,7 +352,7 @@ export class PhoneLink {
       return json(res, 200, { enabled: !!push, publicKey: push?.publicKey(), subscribers: push?.subscriberCount() ?? 0 });
     }
     if (req.method === "POST" && path === "/phone/push/subscribe") {
-      if (!push) return json(res, 409, { error: "push is off (ION_PHONE_PUSH=0)" });
+      if (!push) return json(res, 409, { error: "push is off (set ION_PHONE_PUSH=1 to turn it on)" });
       const body = await readJson(req);
       if (!push.subscribe(body.subscription)) return json(res, 400, { error: "not a subscription from a known push service" });
       return json(res, 200, { ok: true });
