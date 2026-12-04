@@ -22,6 +22,12 @@ test("a missing skill is recommended; an installed one isn't", () => {
   assert.deepEqual(recommendSkills("check my LinkedIn", registry, new Set(["linkedin-check"])), []);
 });
 
+test("catching up on Claude.ai chats recommends claude-chats, which needs a yes", () => {
+  const rec = recommendSkills("summarize my recent Claude chats and follow-ups", registry, new Set())[0];
+  assert.equal(rec?.name, "claude-chats");
+  assert.equal(rec.needsYes, true);
+});
+
 test("skills that act or read private data need a yes; read-only ones come first", () => {
   const li = recommendSkills("linkedin", registry, new Set())[0];
   assert.equal(li.access, "sensitive");
