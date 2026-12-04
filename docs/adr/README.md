@@ -24,6 +24,11 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0009](0009-spoken-questions-plain-words.md): Permission questions and problems are worded to be heard, not read
 - [0010](0010-worker-permissions-two-layers.md): Worker permissions have two layers: Claude Code's rules, then Ion's risk check
 
+### Phone
+
+- [0065](0065-phone-page-over-tailscale-serve.md): The phone page is served on its own loopback port, reached only through Tailscale Serve
+- [0066](0066-web-push-without-an-account.md): Notifications use standard Web Push from the Mac, with no account or push app
+
 ### Self-improvement, retro and reload
 
 - [0011](0011-detect-outside-claude-sessions.md): Ion finds Claude Code sessions it didn't start from the process list

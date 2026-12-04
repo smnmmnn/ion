@@ -1,0 +1,28 @@
+:root { color-scheme: dark; --bg: #0b0d10; --fg: #e8eaed; --dim: #8a9099; --accent: #5ac8fa; --warn: #ffb340; --line: #1f242b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 -apple-system, system-ui, sans-serif; padding: env(safe-area-inset-top) 0 calc(140px + env(safe-area-inset-bottom)); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 20px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 16px 16px 8px; }
+.pill { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--line); color: var(--dim); }
+.pill.on { color: var(--bg); background: var(--accent); }
+ul, ol { list-style: none; margin: 0; padding: 0 16px; }
+#tasks li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+#tasks .title { font-weight: 600; }
+#tasks .detail { color: var(--dim); font-size: 14px; }
+#tasks .ask { color: var(--warn); margin-top: 6px; }
+#tasks .buttons { display: flex; gap: 8px; margin-top: 8px; }
+#feed li { padding: 6px 0; }
+#feed .user { color: var(--accent); }
+#feed .notice { color: var(--warn); }
+#feed .error { color: #ff6b6b; }
+button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; background: var(--accent); color: var(--bg); font-weight: 600; }
+button.quiet { background: var(--line); color: var(--fg); font-weight: 500; }
+button.no { background: var(--line); color: var(--fg); }
+#notify-row { display: flex; gap: 8px; padding: 16px; }
+form { display: flex; gap: 8px; }
+input { flex: 1; font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #14181d; color: var(--fg); }
+#pair { padding: 16px; }
+footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: grid; gap: 10px; }
+.talk { width: 100%; padding: 16px; font-size: 18px; }
+.talk.live { background: var(--warn); }

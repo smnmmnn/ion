@@ -30,6 +30,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
 | `ION_PORT` | `7811` | Port ion-core listens on (this Mac only) |
 | `ION_HOME` | `~/.ion` | Where tasks, settings and logs live |
+| `ION_PHONE` and the other `ION_PHONE_*` settings | off | The phone prototype. See [Ion on your phone](phone.md#settings) |
 | `ION_RELOAD_DEBOUNCE_MS`, `ION_RELOAD_BUSY_POLL_MS`, `ION_RELOAD_TYPECHECK` | see [Development](development.md) | `npm run dev` only |
 
 ## ion-ear
@@ -44,6 +45,7 @@ ion-ear reads `~/.ion/ear.json`. See [The ear](ear.md) for every key.
 | `phrasing.json` | Your own wording for what Ion says. See [How Ion works](how-it-works.md#phrasing-templates) |
 | `ear.json` | Ear settings |
 | `tasks.json` | The task list |
+| `phone-token`, `phone-push.json` | The phone's pairing code, and the push signing key and subscribed devices (both private). See [Ion on your phone](phone.md) |
 | `feedback.json` | The improvement list |
 | `computer-use.json` | The apps computer use may touch. Without it: Grok Bot, Notion, Figma and Messages. See [Computer use](computer-use.md#the-allowlist) |
 | `services.json` | The last list of your Claude connectors, so Ion still knows them right after a restart |

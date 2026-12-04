@@ -9,6 +9,9 @@ ION_HOME="${ION_HOME:-$HOME/.ion}"
 PORT=""
 [ -f "$CORE/.env" ] && PORT="$(sed -n 's/^ION_PORT=\([0-9]*\).*/\1/p' "$CORE/.env" | tail -1)"
 PORT="${PORT:-7811}"
+PHONE_PORT=""
+[ -f "$CORE/.env" ] && PHONE_PORT="$(sed -n 's/^ION_PHONE_PORT=\([0-9]*\).*/\1/p' "$CORE/.env" | tail -1)"
+PHONE_PORT="${PHONE_PORT:-7812}"
 LABEL="dev.ion.core"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
@@ -23,6 +26,8 @@ One command to build and (re)start Ion.
   ./ion status           is ion-core up, is the ear connected, is anything running
   ./ion logs             follow ion-core's and the ear's logs
   ./ion permissions      ask macOS for every permission Ion needs, now (the first ./ion does this too)
+  ./ion phone [on|off|pair|rotate|status]
+                         use Ion from your iPhone over your private Tailscale network (docs/phone.md)
   ./ion help             show this help
 
 ion-core runs as a launchd agent (dev.ion.core): it starts at login, comes back if it dies,
@@ -165,7 +170,81 @@ EOF
   say "Done. One thing macOS can't ask for here: in Chrome, give the Claude extension access to the sites you want tasks to use. Screen Recording takes effect after the next ./ion restart."
 }
 
+tailscale_cli() {
+  if command -v tailscale >/dev/null 2>&1; then command -v tailscale; return; fi
+  local app="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+  [ -x "$app" ] && { echo "$app"; return; }
+  return 1
+}
+
+phone_host() {
+  "$TS" status --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);if(j.BackendState!=="Running")process.exit(1);console.log(j.Self.DNSName.replace(/\.$/,""))})'
+}
+
+phone_checks() {
+  TS="$(tailscale_cli)" || die "Tailscale isn't installed. Install it from the Mac App Store or https://tailscale.com/download/mac, sign in, and install Tailscale on the iPhone with the same account. Then run ./ion phone again."
+  HOST="$(phone_host)" || die "Tailscale is installed but not connected. Open Tailscale and sign in, then run ./ion phone again."
+  if "$TS" funnel status 2>/dev/null | grep -qi "funnel on"; then
+    die "Tailscale Funnel is on, which puts services on the public internet. Ion won't run its phone page next to it. Turn it off with: $TS funnel reset"
+  fi
+}
+
+phone_pair_url() {
+  local tok
+  tok="$(cat "$ION_HOME/phone-token" 2>/dev/null)" || die "No phone token yet: run ./ion phone on first."
+  echo "https://$HOST/#pair=$tok"
+}
+
+phone() {
+  local sub="${1:-on}"
+  case "$sub" in
+    on)
+      require_env
+      phone_checks
+      if ! grep -q '^ION_PHONE=1' "$CORE/.env"; then
+        say "Turning phone mode on in ion-core/.env (ION_PHONE=1)"
+        printf '\nION_PHONE=1\n' >> "$CORE/.env"
+        check_idle
+        restart_core
+      fi
+      for _ in $(seq 20); do curl -sf --max-time 2 "http://127.0.0.1:$PHONE_PORT/" >/dev/null && break; sleep 0.5; done
+      curl -sf --max-time 2 "http://127.0.0.1:$PHONE_PORT/" >/dev/null || die "The phone page isn't answering on 127.0.0.1:$PHONE_PORT. See: tail -50 $ION_HOME/core.out"
+      if "$TS" serve status 2>/dev/null | grep -q "https://$HOST" && ! "$TS" serve status 2>/dev/null | grep -q "127.0.0.1:$PHONE_PORT"; then
+        die "Tailscale Serve already serves something else on https://$HOST. Check with: $TS serve status"
+      fi
+      "$TS" serve --bg --https=443 "http://127.0.0.1:$PHONE_PORT" >/dev/null
+      say "Ion's phone page is on your tailnet only (Tailscale Serve, not Funnel)."
+      echo "On the iPhone (Tailscale on, same account), open this link in Safari, then Share > Add to Home Screen:"
+      echo "  $(phone_pair_url)"
+      echo "The link holds the pairing code: don't share it. ./ion phone rotate makes a new one."
+      ;;
+    off)
+      TS="$(tailscale_cli)" || die "Tailscale isn't installed."
+      "$TS" serve --https=443 off 2>/dev/null || true
+      say "The phone page is off the tailnet. ion-core still listens on 127.0.0.1:$PHONE_PORT only; remove ION_PHONE=1 from ion-core/.env to stop that too."
+      ;;
+    pair) phone_checks; phone_pair_url ;;
+    rotate)
+      rm -f "$ION_HOME/phone-token"
+      node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],require("crypto").randomBytes(24).toString("hex")+"\n",{mode:0o600})' "$ION_HOME/phone-token"
+      say "New pairing code. Paired phones are signed out; pair again with ./ion phone pair."
+      ;;
+    status)
+      if curl -sf --max-time 2 "http://127.0.0.1:$PHONE_PORT/" >/dev/null; then echo "phone page: up on 127.0.0.1:$PHONE_PORT"; else echo "phone page: off (ION_PHONE=1 in ion-core/.env turns it on)"; fi
+      if TS="$(tailscale_cli)"; then
+        if HOST="$(phone_host)"; then echo "tailscale: connected as $HOST"; "$TS" serve status 2>/dev/null | sed 's/^/  /'; else echo "tailscale: installed, not connected"; fi
+        "$TS" funnel status 2>/dev/null | grep -qi "funnel on" && echo "WARNING: Tailscale Funnel is on (public internet)."
+      else
+        echo "tailscale: not installed"
+      fi
+      pmset -g | grep -E '^ *sleep ' | sed 's/^ */power: /'
+      ;;
+    *) die "unknown: ./ion phone $sub (on, off, pair, rotate, status)" ;;
+  esac
+}
+
 CMD="${1:-restart}"; shift || true
+if [ "$CMD" = phone ]; then NOW=0; phone "$@"; exit 0; fi
 NOW=0; WHAT=all
 for a in "$@"; do
   case "$a" in

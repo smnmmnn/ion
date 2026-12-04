@@ -28,5 +28,13 @@ export const config = {
   soonMaxWaitMs: Number(process.env.ION_SOON_MAX_WAIT_MS ?? 20000),
   retro: process.env.ION_RETRO !== "0",
   logRedact: process.env.ION_LOG_REDACT !== "0",
+  phone: process.env.ION_PHONE === "1",
+  phonePort: Number(process.env.ION_PHONE_PORT ?? 7812),
+  phoneAwake: process.env.ION_PHONE_AWAKE !== "0",
+  phonePush: process.env.ION_PHONE_PUSH !== "0",
+  phonePushDetail: (process.env.ION_PHONE_PUSH_DETAIL === "generic" ? "generic" : "title") as "title" | "generic",
+  phonePushContact: process.env.ION_PHONE_PUSH_CONTACT || "mailto:ion@example.com",
+  phonePushHosts: (process.env.ION_PHONE_PUSH_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean),
+  phoneTailnetUser: process.env.ION_PHONE_TAILNET_USER || undefined,
   timezone: process.env.ION_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
 };

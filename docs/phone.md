@@ -1,0 +1,104 @@
+# Ion on your phone (prototype)
+
+Status: prototype, built 3 Dec 2026 from [the iPhone proposal](iphone-handoff.md). Off by default.
+
+Talk or type to Ion from your iPhone while the Mac stays at home and does the work. You can start a task, ask how it's going, change it, answer its yes-or-no questions, and get a notification when it finishes or needs you. It's a web page served by your Mac over your private [Tailscale](https://tailscale.com) network, added to the Home Screen. It isn't an app.
+
+## What you need
+
+- **Tailscale** on the Mac and on the iPhone, signed in to the same account. Free for personal use. Nothing is opened to the internet: only your own devices on your tailnet can reach the page.
+- **iOS 16.4 or later**, with Ion added to the Home Screen. iOS only allows notifications from web pages added there.
+- **A Mac that stays awake** at home (see [Keeping the Mac reachable](#keeping-the-mac-reachable)).
+- `OPENAI_API_KEY` in `ion-core/.env`, as for the Mac ear.
+
+## Turn it on
+
+1. Install Tailscale on the Mac (Mac App Store or tailscale.com/download) and sign in. Install it on the iPhone and sign in with the same account.
+2. On the Mac, in the Ion folder:
+
+   ```bash
+   ./ion phone on
+   ```
+
+   This checks that Tailscale is connected and that Funnel is off. It adds `ION_PHONE=1` to `ion-core/.env` and restarts ion-core (it waits if Ion is busy). Then it runs `tailscale serve`, which gives the page an HTTPS address on your tailnet only, and prints a pairing link like `https://your-mac.your-tailnet.ts.net/#pair=…`.
+3. Get that link to the iPhone (AirDrop is easiest) and open it in Safari with Tailscale on. Then tap **Share → Add to Home Screen** and open Ion from the Home Screen.
+4. In the Home Screen app, tap **Turn on notifications**, allow them, then **Send a test**.
+
+The pairing code sits in the part of the link after `#`, which browsers never send to a server. Treat the link like a password. `./ion phone rotate` makes a new code and signs out every paired phone at once.
+
+Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel warning, sleep setting), `./ion phone pair` (print the link again), `./ion phone off` (take the page off the tailnet).
+
+## Using it
+
+- **Talk:** tap Talk, allow the microphone, and speak as you would to the Mac ear. Tap Stop when you're done, or say goodbye.
+- **Type:** the text box sends to the same conversation. That helps on a train, or when Ion asks for a yes and you'd rather type it.
+- **Tasks:** the list shows what's running and what needs you. A task that's waiting for an answer has **Yes** and **No** buttons. A tap counts as your answer (logged as "tapped on the phone").
+- **Updates:** while the page is open, Ion's updates come to the phone instead of the Mac and are spoken if you're talking, with a short chime first, as on the Mac. (iOS only lets a page make sound after you've tapped it once.) When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
+
+The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone.
+
+## Notifications
+
+They use Web Push, which iOS supports for Home Screen web apps. The Mac makes its own signing key (VAPID) in `~/.ion/phone-push.json` and sends through Apple's push service. **No account, app or third-party service is needed**, and the message is end-to-end encrypted to your phone, so Apple can't read it.
+
+You get one when:
+- a task finishes, fails or is cancelled ("The login fix is done."), and
+- a task needs a yes or no ("Ion needs a yes or no: the login fix is waiting for you.").
+
+Safety checks:
+- **Only when you're away:** no notification while the phone page is connected (you hear it there), or while AirPods are connected to the Mac (you hear it there).
+- **Little on the lock screen:** a notification names the task, never its result and never the command it wants to run. `ION_PHONE_PUSH_DETAIL=generic` leaves out the task name too.
+- **Only real push services:** subscriptions must point at Apple's, Google's, Mozilla's or Microsoft's push servers over HTTPS. Anything else is refused, so a stolen pairing code can't make the Mac send requests to other hosts.
+- **Capped:** at most 6 a minute, at most 5 subscribed devices. Devices the push service says are gone are dropped.
+- **Off switch:** `ION_PHONE_PUSH=0`.
+
+## Keeping the Mac reachable
+
+The phone can only reach Ion while the Mac is awake, online and running Tailscale.
+
+- With phone mode on, ion-core runs `caffeinate -i` for as long as it runs. This stops idle sleep but lets the display sleep. `ION_PHONE_AWAKE=0` turns that off.
+- **A MacBook still sleeps when you close the lid**, unless it's on power with an external display connected. Leave it open (the display sleeps by itself), or use a Mac mini.
+- Keep it plugged in. `caffeinate` doesn't stop sleep when the battery runs low.
+- Tailscale should start at login (its default), and so does ion-core (the launchd agent from `./ion`).
+- There's no safe way to wake a sleeping Mac over Tailscale. Wake on LAN needs a device on the home network, and "Wake for network access" doesn't work through Tailscale. Plan on keeping it awake.
+- `./ion phone status` shows the sleep setting and what is keeping the Mac awake.
+
+## How it's built
+
+- **ion-core** listens on `127.0.0.1:7812` (`ION_PHONE_PORT`) for the phone, next to its usual `127.0.0.1:7811`. Both are loopback only. `tailscale serve` is the only way in from the phone, and it accepts only tailnet traffic. Funnel (public) is refused by `./ion phone`.
+- **Two keys:** every `/phone/*` request needs the phone token (`~/.ion/phone-token`). That is a different token from the ear's, and ion-core's own API isn't reachable through the phone port. With `ION_PHONE_TAILNET_USER=you@example.com`, requests must also come from that Tailscale login (from the header Tailscale Serve adds).
+- **Voice:** as with the Mac ear, ion-core mints a 10-minute OpenAI token. The page talks to OpenAI Realtime over WebRTC with it, so audio goes from the phone straight to OpenAI. Tool calls come back to ion-core through `/phone/tool`.
+- **Files:** the page lives in `ion-core/phone/`, the bridge in `ion-core/src/phone.ts`, push in `ion-core/src/push.ts`, and the command in `ion` (`phone`). Decisions: [ADR 0065](adr/0065-phone-page-over-tailscale-serve.md), [ADR 0066](adr/0066-web-push-without-an-account.md).
+
+### Logs
+
+The bridge logs event names, ids and push status codes: never tokens, audio, SDP, push contents or IP addresses. What you say and hear goes into the session log, as it does on the Mac (marked `"from": "phone"`, redacted as usual), because the spoken-yes check and [self-review](self-review.md) read it.
+
+## Settings
+
+All go in `ion-core/.env`:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ION_PHONE` | off | `1` serves the phone page (loopback only) |
+| `ION_PHONE_PORT` | `7812` | its port |
+| `ION_PHONE_AWAKE` | on | `0` lets the Mac idle-sleep |
+| `ION_PHONE_PUSH` | on | `0` turns notifications off |
+| `ION_PHONE_PUSH_DETAIL` | `title` | `generic` leaves task names off notifications |
+| `ION_PHONE_PUSH_CONTACT` | `mailto:ion@example.com` | contact sent to the push service in the VAPID key's claim |
+| `ION_PHONE_TAILNET_USER` | none | only accept this Tailscale login |
+| `ION_PHONE_PUSH_HOSTS` | none | extra push hosts, for tests (an `http` host must be loopback) |
+
+## Tested
+
+On 3 Dec 2026, a second ion-core from the branch ran with a temporary home and ports, so the live Ion wasn't touched:
+- A scripted phone started a task, read its status, changed it mid-run, and closed the page ("pocketed"). It got an encrypted, signed notification for a yes-or-no question, answered no with a tap, and got a second notification when the task finished. The file ended up saying "hello from the phone", and the push was declined as asked. A local stand-in push service decrypted both notifications.
+- The real page, in Chrome on the Mac: a typed question went to the real Realtime model over WebRTC. The model called `get_task` through the bridge and answered from the live task list. Updates queued while the phone was away showed up as soon as it connected.
+- Not yet tested on an iPhone: Tailscale isn't installed on the Mac yet, and that needs your sign-in. Still to check on the phone: the microphone, background behaviour, Add to Home Screen keeping the pairing code, and Apple's push accepting the VAPID contact.
+
+## Known limits
+
+- **One conversation at a time.** While the phone page is open, it takes Ion's updates from the Mac. The two ears don't negotiate yet (point 2 in the proposal).
+- **No "hey Ion" and no pocket listening.** iOS stops the page soon after the screen locks. Notifications cover that gap. Tap one to open Ion.
+- **The pairing code is kept per app.** Safari and the Home Screen app keep separate storage. If the Home Screen app asks for a code, paste the link or code into it.
+- If the Mac sleeps or Tailscale drops, the page says "Mac unreachable".

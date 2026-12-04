@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ion">
+<meta name="theme-color" content="#0b0d10">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<title>Ion</title>
+</head>
+<body>
+<header>
+  <h1>Ion</h1>
+  <span id="link" class="pill">offline</span>
+</header>
+<section id="pair" hidden>
+  <p>This phone isn't paired yet. On the Mac, run <code>./ion phone pair</code> and open the link it prints, or paste the code here.</p>
+  <form id="pair-form"><input id="pair-code" autocomplete="off" placeholder="Pairing code"><button>Pair</button></form>
+</section>
+<main id="app" hidden>
+  <section>
+    <h2>Tasks</h2>
+    <ul id="tasks"></ul>
+  </section>
+  <section>
+    <h2>Conversation</h2>
+    <ol id="feed"></ol>
+  </section>
+  <section id="notify-row">
+    <button id="notify" class="quiet">Turn on notifications</button>
+    <button id="notify-test" class="quiet" hidden>Send a test</button>
+  </section>
+</main>
+<footer id="controls" hidden>
+  <form id="say-form"><input id="say" autocomplete="off" enterkeyhint="send" placeholder="Type to Ion"><button>Send</button></form>
+  <button id="talk" class="talk">Talk</button>
+</footer>
+<audio id="voice" autoplay playsinline></audio>
+<script src="/app.js" type="module"></script>
+</body>
+</html>
