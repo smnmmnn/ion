@@ -91,7 +91,7 @@ const phone = config.phone
       runTool: (name, args) => tools.handle(name, args),
       mintSession: () => mintRealtimeSession(store, workers),
       tailnetUser: config.phoneTailnetUser,
-      whereIon: () => ({ where, waiting: attention.pendingCount() }),
+      whereIon: () => ({ where, waiting: attention.pendingCount(), airpodsOnMac: macHeadset }),
     })
   : undefined;
 if (phone) {

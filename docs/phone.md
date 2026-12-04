@@ -31,6 +31,7 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
 ## Using it
 
 - **Talk:** tap Talk, allow the microphone, and speak as you would to the Mac ear. Tap Stop when you're done, or say goodbye.
+  - Your AirPods have to be with the iPhone. iOS doesn't move them from the Mac for a web page's call, so while they're on the Mac, Talk doesn't start a call: the page says to say "Hey Ion" on the Mac, or to switch the AirPods to the iPhone in Control Center first. Typing still works.
 - **Type:** the text box sends to the same conversation. That helps on a train, or when Ion asks for a yes and you'd rather type it.
 - **Tasks:** the list shows what's running and what needs you. A task that's waiting for an answer has **Yes** and **No** buttons. A tap counts as your answer (logged as "tapped on the phone").
 - **Updates:** they go where Ion is ([audio handoff](design/audio-handoff.md)). During a call with Ion on the phone, that's the phone. Otherwise it's the Mac when your AirPods are on it, or nowhere, and then updates wait. An open page with no call doesn't get them: the line under the header says where Ion is, or how many updates are waiting. They follow the same rules as on the Mac ([update queue](design/update-queue.md)): never over you or over Ion's own answer, and your request comes first.

@@ -34,6 +34,8 @@ const CSP = "default-src 'self'; connect-src 'self' https://api.openai.com; medi
 const VOICE_STATES: VoiceState[] = ["idle", "listening", "user_speaking", "agent_speaking"];
 const BODY_LIMIT = 32 * 1024;
 const HEARTBEAT_MS = 15_000;
+export const AIRPODS_ON_MAC = "Your AirPods are on your Mac. Say \"Hey Ion\" there, or switch them to this iPhone in Control Center, then tap Talk.";
+
 export const PAGE_EVENTS = new Set([
   "announce_failed",
   "announce_spoken",
@@ -77,7 +79,7 @@ export interface PhoneDeps {
   runTool: (name: string, args: string) => Promise<unknown>;
   mintSession: () => Promise<MintedSession>;
   tailnetUser?: string;
-  whereIon?: () => { where: string; waiting: number };
+  whereIon?: () => { where: string; waiting: number; airpodsOnMac: boolean };
   graceMs?: number;
 }
 
@@ -283,6 +285,11 @@ export class PhoneLink {
       return json(res, 200, { ...overview, tasks: overview.tasks.map(({ instructions: _i, ...t }) => t), ...this.deps.whereIon?.() });
     }
     if (req.method === "POST" && path === "/phone/session") {
+      const body = await readJson(req);
+      if (body.mic === true && this.deps.whereIon?.().airpodsOnMac) {
+        log("phone.talk_refused", { reason: "AirPods on the Mac" });
+        return json(res, 409, { error: AIRPODS_ON_MAC, airpodsOnMac: true });
+      }
       const minted = await this.deps.mintSession();
       const update = phoneSessionUpdate(minted);
       this.setSession(startSession({ from: "phone", backend: minted.backend, model: minted.model, instructions: update.session.instructions, tools: update.session.tools.map((t) => t.name) }));

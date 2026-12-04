@@ -243,7 +243,7 @@ class Live {
       spoken: (id, ms) => report("announce_spoken", { id, ms }),
     });
     this.startedAt = Date.now();
-    const s = await api("/phone/session", { method: "POST" });
+    const s = await api("/phone/session", { method: "POST", body: { mic: withMic } });
     this.sessionId = s.sessionId;
     if (this.stopping) {
       outbox.add("/phone/session/end", { sessionId: s.sessionId }).catch(() => {});

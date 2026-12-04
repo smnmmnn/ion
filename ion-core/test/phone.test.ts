@@ -266,3 +266,14 @@ test("the phone's task list says where Ion is and how many updates wait", async 
   assert.equal((await call("/where.js", {}, "")).status, 200);
   link.close();
 });
+
+test("Talk on the phone starts no voice call while the AirPods are on the Mac, but typing still works", async () => {
+  const { call, link } = await start({ whereIon: () => ({ where: "mac", waiting: 0, airpodsOnMac: true }) });
+  const talk = await call("/phone/session", { method: "POST", body: JSON.stringify({ mic: true }) });
+  assert.equal(talk.status, 409);
+  assert.match((await talk.json()).error, /AirPods are on your Mac/);
+  assert.ok(!link.inCall, "the Mac keeps Ion");
+  const typed = await call("/phone/session", { method: "POST", body: JSON.stringify({ mic: false }) });
+  assert.equal(typed.status, 200);
+  link.close();
+});

@@ -45,4 +45,6 @@ test("the phone page says where Ion is, and how many updates wait while it's now
   assert.match(whereText({ where: "mac" }), /on your Mac/);
   assert.equal(whereText({ where: "nowhere", waiting: 3 }), "3 updates waiting for you. Tap Talk to hear them.");
   assert.equal(whereText({ where: "nowhere", waiting: 0 }), "");
+  assert.match(whereText({ where: "mac", airpodsOnMac: true }), /AirPods are on your Mac: say "Hey Ion" there/);
+  assert.equal(whereText({ where: "phone", airpodsOnMac: true }), "Ion is on this phone.");
 });
