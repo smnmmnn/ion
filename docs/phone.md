@@ -90,7 +90,8 @@ The bridge logs event names, ids and push status codes: never tokens, audio, SDP
 
 What the page reports, so problems on the phone show up in the Mac's log (`phone.<name>`):
 - `announce_spoken` (with how long it took), `announce_shown`, `announce_failed` (with why)
-- `audio_blocked` and `audio_unblocked` (iOS didn't let Ion's voice play until a tap), `mic_error`, `voice_error`, `voice_dropped`
+- `audio_blocked` and `audio_unblocked` (iOS didn't let Ion's voice play until a tap), `mic_error`, `voice_error` (including a call that hasn't connected after 10 s, with its connection states), `voice_dropped`
+- `voice_connected` (how long the call took to connect) and `speech_heard` (the first time the voice model heard you speak in a call)
 - `events_reconnected` (how long the link was down), `push_error`
 
 From ion-core itself: `phone.dropped`, `phone.reconnected`, `phone.disconnected`, `phone.session.continued`, `phone.session.end_ignored`, and for notifications `phone.push.sent`, `phone.push.refused` (with the push service's reason, such as `BadJwtToken`), `phone.push.error` (network errors), `phone.push.skipped` (page open or AirPods on) and `phone.push.undelivered`. A push service that's busy (429, 5xx) or unreachable is tried twice more, after 1 and 4 seconds. **Send a test** says why a notification wasn't delivered.

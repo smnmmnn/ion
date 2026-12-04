@@ -218,6 +218,8 @@ function onCoreMessage(msg) {
   }
 }
 
+const CONNECT_MS = 10_000;
+
 class Live {
   constructor() {
     this.open = false;
@@ -232,6 +234,7 @@ class Live {
       failed: (id, reason) => report("announce_failed", { id, reason }),
       spoken: (id, ms) => report("announce_spoken", { id, ms }),
     });
+    this.startedAt = Date.now();
     const s = await api("/phone/session", { method: "POST" });
     this.sessionId = s.sessionId;
     if (this.stopping) {
@@ -256,6 +259,7 @@ class Live {
     this.dc = dc;
     dc.onopen = () => {
       this.open = true;
+      report("voice_connected", { ms: Date.now() - this.startedAt });
       dc.send(JSON.stringify(s.sessionUpdate));
       for (const m of this.queue.splice(0)) dc.send(JSON.stringify(m));
       this.state("listening");
@@ -291,6 +295,15 @@ class Live {
       throw new Error(`voice: HTTP ${res.status}`);
     }
     await pc.setRemoteDescription({ type: "answer", sdp: await res.text() });
+    this.connectTimer = setTimeout(() => this.checkConnected(), CONNECT_MS);
+  }
+
+  checkConnected() {
+    const { pc, dc } = this;
+    if (this.stopping || (this.open && pc.connectionState === "connected")) return;
+    report("voice_error", { reason: `not connected after ${CONNECT_MS / 1000}s: ice ${pc.iceConnectionState}, connection ${pc.connectionState}, channel ${dc.readyState}` });
+    say("error", "Couldn't reach the voice service. Check the phone's internet connection, then tap Talk again.");
+    this.stop(0);
   }
 
   send(event) {
@@ -318,6 +331,10 @@ class Live {
   async onEvent(ev) {
     const { handled } = this.turns.onEvent(ev);
     switch (ev.type) {
+      case "input_audio_buffer.speech_started":
+        if (!this.heardSpeech) report("speech_heard", { ms: Date.now() - this.startedAt });
+        this.heardSpeech = true;
+        break;
       case "conversation.item.input_audio_transcription.completed":
         if (ev.transcript?.trim()) {
           say("user", ev.transcript);
@@ -362,6 +379,7 @@ class Live {
     this.stopping = true;
     clearTimeout(this.overdueTimer);
     clearTimeout(this.dropTimer);
+    clearTimeout(this.connectTimer);
     setTimeout(() => {
       this.turns?.closed();
       this.open = false;

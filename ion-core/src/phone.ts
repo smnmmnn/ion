@@ -40,6 +40,8 @@ export const PAGE_EVENTS = new Set([
   "audio_blocked",
   "audio_unblocked",
   "mic_error",
+  "voice_connected",
+  "speech_heard",
   "voice_error",
   "voice_dropped",
   "events_reconnected",
