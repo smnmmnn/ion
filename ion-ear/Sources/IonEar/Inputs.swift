@@ -13,8 +13,9 @@ final class WakeWordDetector {
     private var volatileWords: [HeardWord] = []
     private var active = false
     private var announcedListening = false
-    private var lastHeard = ""
     private var pauseTimer: Timer?
+    private let phrases = WakePhrases()
+    private var transcriptLog = WakeTranscriptLog()
 
     static let contextualStrings = ["Ion", "hey Ion", "hi Ion", "okay Ion"]
 
@@ -85,26 +86,24 @@ final class WakeWordDetector {
     private func heard(_ words: [HeardWord]) {
         let text = words.map(\.text).joined(separator: " ")
         pauseTimer?.invalidate()
-        if matches(text) {
+        switch phrases.judge(words) {
+        case .phrase:
             Log.info("wake: heard \"\(text)\"")
             return fire()
-        }
-        if startsUtteranceWithHeyIon(words) {
+        case .startOfUtterance:
             Log.info("wake: heard \"\(text)\" at the start of an utterance")
             return fire()
-        }
-        if endsAtPausePhrase(text) {
+        case .ifQuietFor(let seconds):
             let current = session
-            pauseTimer = Timer.onMain(after: 0.7) { [weak self] _ in
+            pauseTimer = Timer.onMain(after: seconds) { [weak self] _ in
                 guard let self, self.active, current == self.session else { return }
                 Log.info("wake: heard \"\(text)\" then a pause")
                 self.fire()
             }
+        case .none:
+            break
         }
-        if Config.logWakeTranscripts {
-            let tail = text.split(separator: " ").suffix(6).joined(separator: " ")
-            if tail != lastHeard { lastHeard = tail; Log.info("wake: heard (no match) \"\(tail)\"") }
-        }
+        if let tail = transcriptLog.line(for: text) { Log.info("wake: heard (no match) \"\(tail)\"") }
     }
 
     private func fire() {
@@ -116,6 +115,26 @@ final class WakeWordDetector {
         pauseTimer?.invalidate()
         engine.stop()
     }
+}
+
+nonisolated struct WakePhrases {
+    enum Verdict: Equatable { case phrase, startOfUtterance, ifQuietFor(TimeInterval), none }
+
+    static let standard = ["hey ion", "hi ion", "okay ion", "hey ian", "hey eon", "hey aeon", "hey iron", "hey ayan", "hey i on", "hey eye on", "hey ions", "hey eyon", "hey aion", "hey ein", "hey ayn", "hey ione", "hey i an", "hey eye in", "hi eon", "okay eon"]
+    static let standardAtPause = ["hey i", "hi i", "hey eye"]
+
+    var phrases = Config.wakePhrases
+    var atPause = Config.wakePhrasesAtPause
+    var quietBeforeGreeting = 0.8
+    var quietAfterPausePhrase: TimeInterval = 0.7
+
+    func judge(_ words: [HeardWord]) -> Verdict {
+        let text = words.map(\.text).joined(separator: " ")
+        if matches(text) { return .phrase }
+        if startsUtteranceWithHeyIon(words) { return .startOfUtterance }
+        if endsAtPausePhrase(text) { return .ifQuietFor(quietAfterPausePhrase) }
+        return .none
+    }
 
     private func normalized(_ text: String) -> String {
         text.lowercased().replacingOccurrences(of: "[^a-z ]", with: " ", options: .regularExpression)
@@ -124,7 +143,7 @@ final class WakeWordDetector {
 
     private func matches(_ text: String) -> Bool {
         let words = " " + normalized(text) + " "
-        return Config.wakePhrases.contains { words.contains(" " + $0 + " ") }
+        return phrases.contains { words.contains(" " + $0 + " ") }
     }
 
     private func gapBefore(_ i: Int, in words: [HeardWord]) -> Double? {
@@ -140,14 +159,32 @@ final class WakeWordDetector {
             let next = w[i + 1]
             guard names.contains(next) || (next == "i" && i + 2 < w.count && w[i + 2] == "am") else { continue }
             if i == 0 { return true }
-            if let gap = gapBefore(i, in: words), gap >= 0.8 { return true }
+            if let gap = gapBefore(i, in: words), gap >= quietBeforeGreeting { return true }
         }
         return false
     }
 
     private func endsAtPausePhrase(_ text: String) -> Bool {
         let words = " " + normalized(text)
-        return Config.wakePhrasesAtPause.contains { words.hasSuffix(" " + $0) }
+        return atPause.contains { words.hasSuffix(" " + $0) }
+    }
+}
+
+nonisolated struct WakeTranscriptLog {
+    var enabled: Bool
+    var lastWords = 6
+    private var last = ""
+
+    init(enabled: Bool = Config.logWakeTranscripts) {
+        self.enabled = enabled
+    }
+
+    mutating func line(for text: String) -> String? {
+        guard enabled else { return nil }
+        let tail = text.split(separator: " ").suffix(lastWords).joined(separator: " ")
+        guard tail != last else { return nil }
+        last = tail
+        return tail
     }
 }
 
