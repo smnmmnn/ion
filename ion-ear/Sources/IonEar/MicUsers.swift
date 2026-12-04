@@ -2,6 +2,14 @@ import CoreAudio
 import Foundation
 
 enum MicUsers {
+    static let backgroundListeners: Set<String> = [
+        "com.apple.CoreSpeech", "com.apple.assistantd", "com.apple.Siri", "com.apple.accessibility.heard",
+    ]
+
+    static func counts(_ bundle: String) -> Bool {
+        !backgroundListeners.contains(bundle)
+    }
+
     static func others() -> [String] {
         let system = AudioObjectID(kAudioObjectSystemObject)
         var address = AudioObjectPropertyAddress(
@@ -20,6 +28,7 @@ enum MicUsers {
             let pid = value(process, kAudioProcessPropertyPID, pid_t(0)) ?? 0
             guard pid != me else { continue }
             let bundle = (value(process, kAudioProcessPropertyBundleID, "" as CFString) as String?) ?? ""
+            guard counts(bundle) else { continue }
             let name = bundle.isEmpty ? "pid \(pid)" : bundle
             if !names.contains(name) { names.append(name) }
         }

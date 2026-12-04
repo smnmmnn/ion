@@ -20,6 +20,14 @@ import Testing
         #expect(d.observe(othersUsing: false) == false)
     }
 
+    @Test func macOSBackgroundSpeechListenersDontCountButCallsDo() {
+        #expect(!MicUsers.counts("com.apple.CoreSpeech"))
+        #expect(!MicUsers.counts("com.apple.accessibility.heard"))
+        #expect(MicUsers.counts("com.google.Chrome.helper"))
+        #expect(MicUsers.counts("com.apple.FaceTime"))
+        #expect(MicUsers.counts("com.apple.avconferenced"))
+    }
+
     @Test func aOneCheckBlipDoesNothing() {
         var d = MicUseDebounce()
         #expect(d.observe(othersUsing: true) == nil)
