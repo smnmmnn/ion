@@ -306,7 +306,17 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func refreshListening(reason: String) {
         if mayListen {
-            if !listening { startListening() }
+            guard !listening else { return }
+            let others = MicUsers.others()
+            guard others.isEmpty else {
+                micUse.assumeTaken()
+                micTakenBy = others
+                Log.info("mic: in use by \(others.joined(separator: ", ")), Ion doesn't start listening")
+                core.send(["type": "mic_taken", "taken": true, "by": others])
+                refreshMenu()
+                return
+            }
+            startListening()
         } else if listening {
             stopListening(reason: reason)
         }

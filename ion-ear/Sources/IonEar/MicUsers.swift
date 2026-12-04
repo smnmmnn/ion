@@ -46,6 +46,11 @@ struct MicUseDebounce {
     private(set) var taken = false
     private var streak = 0
 
+    mutating func assumeTaken() {
+        taken = true
+        streak = 0
+    }
+
     mutating func observe(othersUsing: Bool) -> Bool? {
         if othersUsing == taken {
             streak = 0
