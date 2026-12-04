@@ -8,11 +8,11 @@ That setup made sense for one reason: human execution was the bottleneck. Moving
 
 ## The challenge
 
-That bottleneck is breaking. Software agents are rapidly becoming better than humans at mechanical computer tasks—pulling together an analysis, a draft, or a working prototype in minutes.
+That bottleneck is breaking. Software agents are rapidly becoming better than humans at mechanical computer tasks—pulling together an analysis, a draft, or a working prototype in minutes. Inside Anthropic, agents now log more work hours than the people they work for: by August 2026, about six agent hours for every human one.
 
 Once execution is cheap, raw speed stops being worth optimizing for. Supersonic airplanes existed for decades, yet they came with trade-offs that made them uneconomical. Once you have the capability, the harder job is slowing down enough to hold direction—working at a pace where your thinking, and your soul, can stay on the journey.
 
-The scarce input now is judgment. And the quality of your judgment is downstream of the quality of your inputs.
+The scarce input now is judgment. Even hiring shows it: when Anthropic interviews engineers today, autonomy and judgment get the most comments and domain expertise gets fewer. And the quality of your judgment is downstream of the quality of your inputs.
 
 If your only inputs are Slack threads, calendar invites, and terminal logs, your judgment degrades. Designing a day that protects it looks uncomfortably different from what we currently call a productive day. What used to look like rest becomes the actual work: a long walk, an afternoon at a museum, a serendipitous conversation with someone outside your field, quiet gaps where nothing asks for your attention.
 
@@ -25,6 +25,8 @@ In theory, agents should have freed us from the desk to protect our judgment.
 In practice, the opposite happened. Walk into an AI-native team today and you see people lined up like battery hens, hunched over glowing rectangles for ten hours a day, sedentarily switching context every few seconds between five instances of Codex, Grok, and Claude Code.
 
 It is the widest imaginable evolutionary mismatch between what humans are built for and how we spend our days. Sitting still wears down your body, and standing desks or ergonomic chairs only treat the symptoms. Worse, supervising machine-speed software turns you into a meat proxy—bouncing between meetings and generated artifacts, approving outputs faster while thinking less.
+
+The numbers say the same. When Anthropic's economists [studied their own company](https://www.anthropic.com/research/employment-at-anthropic), they found agents spend about 80% of interactive session time waiting for a human. For a non-technical team, just reading everything Claude wrote in those sessions would take more than half a work week. A fifth of employees said their job had moved from doing the work to managing Claudes. The authors' conclusion: human attention, not agent capacity, is now what limits output.
 
 Why are we more glued to the desk now that agents are supposed to be doing the work?
 
