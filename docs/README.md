@@ -26,6 +26,7 @@ One page per topic. When something user-facing changes, update the page it belon
 - [Decision records](adr/README.md): an archive of why the code is the way it is, up to 4 Dec 2026. New decisions go in commit messages and tests.
 - [Status](status.md): what's tested, known limits, what's next.
 - [Open-sourcing Ion](open-source.md): the license, personal data in logs and commit history, and the checklist before going public.
+- [Proposal: talking with the iPhone locked](design/locked-talk.md): what iOS allows, the security rules, and a plan for a native app that keeps talking after the phone locks (not built).
 - [Proposal: recall](design/recall.md): remember everything by searching the raw record of conversations and tasks, with no memory files (not built).
 - [Proposal: calls](calls-integration.md): how Ion could help with Meet, Zoom, phone and FaceTime calls (not built).
 - [Parked: listening in on a meeting](listen-in.md): following a meeting as it happens, why it was taken out, and what would bring it back (not built).
