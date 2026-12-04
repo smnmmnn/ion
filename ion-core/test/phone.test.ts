@@ -11,6 +11,8 @@ const { PhoneLink, phoneSessionUpdate, ensurePhoneToken, pushForTaskFinished, pu
 const { Attention } = await import("../src/attention.js");
 const { TaskStore } = await import("../src/store.js");
 const { lastHeard } = await import("../src/heard.js");
+const { currentSessionId, endSession } = await import("../src/log.js");
+const { transcriptionPrompt } = await import("../src/realtime.js");
 
 const minted = {
   backend: "realtime",
@@ -117,7 +119,7 @@ test("tapping yes or no answers that decision; anything else is refused", async 
 });
 
 test("the phone is active while its event stream is open, and gets core messages on it", async () => {
-  const { base, link } = await start();
+  const { base, link } = await start({ graceMs: 0 });
   const changes: boolean[] = [];
   link.onActiveChange = (a) => changes.push(a);
   const abort = new AbortController();
@@ -144,4 +146,96 @@ test("notifications say which task, or nothing about it with the generic setting
   const d = pushForDecision({ id: "d1", taskId: "t4", question: "run git push --force", options: [], createdAt: 0, reminders: 0 }, task, "title");
   assert.ok(!JSON.stringify(d).includes("git push"), "the risky command stays off the lock screen");
   assert.equal(d.urgent, true);
+});
+
+async function openStream(base: string) {
+  const abort = new AbortController();
+  const res = await fetch(`${base}/phone/events`, { headers: { Authorization: `Bearer ${ensurePhoneToken(home)}` }, signal: abort.signal });
+  await res.body!.getReader().read();
+  return abort;
+}
+
+test("a short drop (Tailscale switching networks) keeps the conversation; updates wait instead of going to the Mac", async () => {
+  const { base, link, call } = await start({ graceMs: 300 });
+  const changes: boolean[] = [];
+  link.onActiveChange = (a) => changes.push(a);
+  const first = await openStream(base);
+  const { sessionId } = await (await call("/phone/session", { method: "POST" })).json();
+  first.abort();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(link.active, "still counted as the phone's conversation");
+  assert.ok(!link.connected);
+  assert.equal(link.send({ type: "announce", id: "n1", text: "x" }), false, "not sent into the gap, so it stays queued");
+  const second = await openStream(base);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(changes, [true]);
+  assert.equal(currentSessionId(), sessionId);
+  second.abort();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(changes, [true, false]);
+  assert.equal(currentSessionId(), undefined, "a phone gone for good ends its conversation");
+  link.close();
+});
+
+test("ending an old conversation late doesn't end the new one (a double tap on Talk)", async () => {
+  const { call, link } = await start();
+  const a = await (await call("/phone/session", { method: "POST" })).json();
+  const b = await (await call("/phone/session", { method: "POST" })).json();
+  assert.notEqual(a.sessionId, b.sessionId);
+  const late = await (await call("/phone/session/end", { method: "POST", body: JSON.stringify({ sessionId: a.sessionId }) })).json();
+  assert.equal(late.ignored, true);
+  assert.equal(currentSessionId(), b.sessionId);
+  await call("/phone/session/end", { method: "POST", body: JSON.stringify({ sessionId: b.sessionId }) });
+  assert.equal(currentSessionId(), undefined);
+  link.close();
+});
+
+test("words said after ion-core restarted mid-conversation go into a new phone session that names the old one", async () => {
+  const { call, link } = await start();
+  endSession("core restarted");
+  await call("/phone/said", { method: "POST", body: JSON.stringify({ role: "user", text: "still there?", sessionId: "2026-12-04T08-28-31-oesu" }) });
+  const id = currentSessionId();
+  assert.ok(id);
+  const { readFileSync } = await import("node:fs");
+  const lines = readFileSync(join(home, "sessions", `${id}.jsonl`), "utf8");
+  assert.match(lines.split("\n")[0], /"from":"phone","continues":"2026-12-04T08-28-31-oesu"/);
+  assert.match(lines, /still there\?/);
+  endSession("done");
+  link.close();
+});
+
+test("the transcription hint echoed back as speech is logged as noise and doesn't count as heard", async () => {
+  const { call, link } = await start();
+  await call("/phone/said", { method: "POST", body: JSON.stringify({ role: "user", text: "yes" }) });
+  const r = await (await call("/phone/said", { method: "POST", body: JSON.stringify({ role: "user", text: transcriptionPrompt() }) })).json();
+  assert.equal(r.noise, true);
+  assert.equal(lastHeard()?.text, "yes");
+  link.close();
+});
+
+test("an update the phone's voice model refused goes back to the front of the queue", async () => {
+  const { call, link, attention } = await start();
+  const sent: string[] = [];
+  attention.attach((m) => (m.type === "announce" && sent.push(m.id), true));
+  attention.headsetOn = true;
+  attention.push("Task t1 is done.", "now");
+  (attention as unknown as { tick(): void }).tick();
+  assert.deepEqual(sent, ["n1"]);
+  assert.equal(attention.pendingCount(), 0);
+  const r = await call("/phone/event", { method: "POST", body: JSON.stringify({ name: "announce_failed", id: "n1", reason: "Ion was already replying" }) });
+  assert.equal(r.status, 200);
+  assert.equal(attention.pendingCount(), 1);
+  link.close();
+});
+
+test("the page reports audio and voice problems; only known events with tidy fields are logged", async () => {
+  const { call, link } = await start();
+  assert.equal((await call("/phone/event", { method: "POST", body: JSON.stringify({ name: "audio_blocked", reason: "NotAllowedError <script>", token: "secret" }) })).status, 200);
+  assert.equal((await call("/phone/event", { method: "POST", body: JSON.stringify({ name: "rm_rf" }) })).status, 400);
+  const { readFileSync } = await import("node:fs");
+  const lines = readFileSync(join(home, "core.log.jsonl"), "utf8").split("\n").filter((l) => l.includes("phone.audio_blocked"));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /"reason":"NotAllowedError script"/);
+  assert.ok(!lines[0].includes("secret"));
+  link.close();
 });

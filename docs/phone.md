@@ -33,7 +33,11 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
 - **Talk:** tap Talk, allow the microphone, and speak as you would to the Mac ear. Tap Stop when you're done, or say goodbye.
 - **Type:** the text box sends to the same conversation. That helps on a train, or when Ion asks for a yes and you'd rather type it.
 - **Tasks:** the list shows what's running and what needs you. A task that's waiting for an answer has **Yes** and **No** buttons. A tap counts as your answer (logged as "tapped on the phone").
-- **Updates:** while the page is open, Ion's updates come to the phone instead of the Mac and are spoken if you're talking, with a short chime first, as on the Mac. (iOS only lets a page make sound after you've tapped it once.) When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
+- **Updates:** while the page is open, Ion's updates come to the phone instead of the Mac. They follow the same rules as on the Mac ([update queue](design/update-queue.md)): never over you or over Ion's own answer, and your request comes first.
+  - If you're talking, the chime plays when Ion starts saying the update, so a chime always means words follow. If the voice model refuses the update because it's already replying, or no reply starts within 10 seconds, or the voice connection drops, the update goes back to the front of the queue and is said at the next gap.
+  - If you're not talking, the update shows in the conversation with a chime.
+  - iOS only lets a page make sound after a tap. Every tap re-enables it (after a call or the lock screen, too). A chime that can't play is skipped, never played late, and logged as `phone.chime_blocked`.
+  - When the phone isn't connected and the Mac has no AirPods, you get a notification instead.
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone.
 
@@ -70,9 +74,39 @@ The phone can only reach Ion while the Mac is awake, online and running Tailscal
 - **Voice:** as with the Mac ear, ion-core mints a 10-minute OpenAI token. The page talks to OpenAI Realtime over WebRTC with it, so audio goes from the phone straight to OpenAI. Tool calls come back to ion-core through `/phone/tool`.
 - **Files:** the page lives in `ion-core/phone/`, the bridge in `ion-core/src/phone.ts`, push in `ion-core/src/push.ts`, and the command in `ion` (`phone`). Decisions: [ADR 0065](adr/0065-phone-page-over-tailscale-serve.md), [ADR 0066](adr/0066-web-push-without-an-account.md).
 
+### When the connection drops
+
+Tailscale drops for a moment when the phone switches between Wi-Fi and mobile data, or walks out of range.
+
+- **Dropped events:** the Mac sends a heartbeat every 15 seconds. If the page hears nothing for 45 seconds, it treats the link as dead and reconnects, waiting 1, 2, 4, up to 15 seconds between tries. It also reconnects straight away when the page comes back to the front, the phone goes back online, or the app is reopened. After reconnecting it re-sends its push subscription and refreshes the task list.
+- **A short drop isn't the end:** ion-core waits 20 seconds before it treats the phone as gone. In that time the conversation stays open, and updates wait in the queue instead of going to the Mac. After 20 seconds the conversation ends and updates go back to the Mac or to notifications.
+- **Nothing you said is lost:** what you say and hear is sent to the Mac in order, and kept on the phone while the Mac can't be reached (up to 10 minutes or 200 lines).
+- **The voice keeps going:** voice goes from the phone straight to OpenAI, not through Tailscale. A WebRTC connection that drops is given 5 seconds to recover before the conversation stops.
+- **Double taps:** a second tap on Talk while one is starting does nothing, and ending an old conversation late never ends the new one.
+
 ### Logs
 
-The bridge logs event names, ids and push status codes: never tokens, audio, SDP, push contents or IP addresses. What you say and hear goes into the session log, as it does on the Mac (marked `"from": "phone"`, redacted as usual), because the spoken-yes check and [self-review](self-review.md) read it.
+The bridge logs event names, ids and push status codes: never tokens, audio, SDP, push contents or IP addresses.
+
+What the page reports, so problems on the phone show up in the Mac's log (`phone.<name>`):
+- `announce_spoken` (with how long it took), `announce_shown`, `announce_failed` (with why)
+- `chime_blocked`, `audio_blocked` and `audio_unblocked` (iOS didn't let Ion's voice play until a tap), `mic_error`, `voice_error`, `voice_dropped`
+- `events_reconnected` (how long the link was down), `push_error`
+
+From ion-core itself: `phone.dropped`, `phone.reconnected`, `phone.disconnected`, `phone.session.continued`, `phone.session.end_ignored`, and for notifications `phone.push.sent`, `phone.push.refused` (with the push service's reason, such as `BadJwtToken`), `phone.push.error` (network errors), `phone.push.skipped` (page open or AirPods on) and `phone.push.undelivered`. A push service that's busy (429, 5xx) or unreachable is tried twice more, after 1 and 4 seconds. **Send a test** says why a notification wasn't delivered.
+
+If the transcription hint comes back as your words (Whisper does this with silence: "Hey Ion. Ion, Claude, Claude Code, …"), it's logged as `said.noise` and doesn't count as something you said, as on the Mac. What you say and hear goes into the session log, as it does on the Mac (marked `"from": "phone"`, redacted as usual), because the spoken-yes check and [self-review](self-review.md) read it.
+
+### Transcripts
+
+Each phone conversation is also kept in `~/Documents/Ion/PhoneTranscripts` (`ION_PHONE_TRANSCRIPTS`), so it survives a temporary Ion home and can be read later, for example by a Claude Code session. The file is the same JSON Lines session log, named by the time the conversation started (`2026-12-04T08-28-31-oesu.jsonl`, in UTC), and it's written line by line as you talk. Conversations through the Mac ear aren't copied there.
+
+- The folder is made when ion-core starts with phone mode on, if it's missing.
+- At start, phone sessions in the Ion home that the folder doesn't have yet are copied in, and a copy that has since grown gets the new lines added. A file is never overwritten: a new conversation whose name is taken gets a `-2` suffix, and at start a copy that differs from its session is left as it is (counted as `kept` in the `phone.transcripts` log line).
+- If a line can't be written (the folder was moved, the disk was full), the error is logged as `phone.transcript_error` and the copy catches up from the session log with the next line, so it doesn't stop partway.
+- If ion-core restarts while you're still talking, what you say next goes into a new phone session whose first line names the old one (`"continues"`).
+- At start, ion-core checks it can write the folder. If it can't, it logs `phone.transcripts_error` with the reason. macOS may ask before an app run by launchd writes to Documents: if you see `EPERM` there, allow it in System Settings → Privacy & Security → Files and Folders, or set `ION_PHONE_TRANSCRIPTS` to another folder.
+- Only text is kept, never audio. `ION_PHONE_TRANSCRIPTS=0` turns it off.
 
 ## Settings
 
@@ -87,6 +121,7 @@ All go in `ion-core/.env`:
 | `ION_PHONE_PUSH_DETAIL` | `title` | `generic` leaves task names off notifications |
 | `ION_PHONE_PUSH_CONTACT` | `mailto:ion@example.com` | contact sent to the push service in the VAPID key's claim |
 | `ION_PHONE_TAILNET_USER` | none | only accept this Tailscale login |
+| `ION_PHONE_TRANSCRIPTS` | `~/Documents/Ion/PhoneTranscripts` | where phone conversations are kept; `0` turns it off |
 | `ION_PHONE_PUSH_HOSTS` | none | extra push hosts, for tests (an `http` host must be loopback) |
 
 ## Tested
@@ -94,7 +129,11 @@ All go in `ion-core/.env`:
 On 3 Dec 2026, a second ion-core from the branch ran with a temporary home and ports, so the live Ion wasn't touched:
 - A scripted phone started a task, read its status, changed it mid-run, and closed the page ("pocketed"). It got an encrypted, signed notification for a yes-or-no question, answered no with a tap, and got a second notification when the task finished. The file ended up saying "hello from the phone", and the push was declined as asked. A local stand-in push service decrypted both notifications.
 - The real page, in Chrome on the Mac: a typed question went to the real Realtime model over WebRTC. The model called `get_task` through the bridge and answered from the live task list. Updates queued while the phone was away showed up as soon as it connected.
-- Not yet tested on an iPhone: Tailscale isn't installed on the Mac yet, and that needs your sign-in. Still to check on the phone: the microphone, background behaviour, Add to Home Screen keeping the pairing code, and Apple's push accepting the VAPID contact.
+- On 4 Dec 2026, Tailscale was installed and signed in on the Mac and the iPhone (same login). Both showed online, and `tailscale ping` reached the iPhone directly over the home network in 69 ms. A second ion-core from the branch ran with a temporary home and ports, plus `ION_PHONE_TAILNET_USER`. On loopback, the phone page loaded, `/phone/*` refused a missing token, a missing Tailscale login header and the wrong login, and with both it returned the task list, the push key and a Realtime session token. The ear's API isn't served on the phone port.
+- Blocked there: `tailscale serve` stopped with "Serve is not enabled on your tailnet" and waited for someone to approve it in the Tailscale admin console. `./ion phone on` sends that output to `/dev/null`, so it would hang with no message.
+- Later that morning, the iPhone used Ion over the tailnet for about 25 minutes: voice in and out, tasks, a LinkedIn check, yes-or-no answers by voice, and a push subscription from Apple's push service. No notification has been sent to the iPhone yet, not even a test.
+- What that session showed, and what's fixed since: updates the voice model refused were lost on the phone (the f38 fix covered only the Mac ear); the chime played as the update arrived, not when Ion spoke it; a double start ended the new conversation; the transcript copy stopped partway; the transcription hint came back as the user's words three times.
+- Still to check on the iPhone: the fixes above, a real notification (Apple accepting the VAPID contact), Ion's voice playing in a typed conversation, and reconnecting after switching from Wi-Fi to mobile data.
 
 ## Known limits
 

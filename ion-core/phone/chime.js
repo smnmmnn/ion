@@ -10,13 +10,18 @@ let context;
 export function unlockChime(AudioContextClass = globalThis.AudioContext ?? globalThis.webkitAudioContext) {
   if (!AudioContextClass) return undefined;
   context ??= new AudioContextClass();
-  if (context.state === "suspended") context.resume().catch(() => {});
+  if (context.state !== "running" && context.state !== "closed") context.resume().catch(() => {});
   return context;
 }
 
-export function playChime(AudioContextClass) {
-  const ctx = unlockChime(AudioContextClass);
-  if (!ctx) return false;
+export function chimeBlockedBy() {
+  if (!context) return "no tap yet";
+  return context.state === "running" ? undefined : context.state;
+}
+
+export function playChime() {
+  const ctx = context;
+  if (!ctx || ctx.state !== "running") return false;
   const start = ctx.currentTime;
   for (const note of NOTES) {
     const osc = ctx.createOscillator();

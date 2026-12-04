@@ -91,3 +91,35 @@ test("subscriptions the push service says are gone are dropped, and bursts are c
   t = 61_000;
   assert.equal(await push.send({ title: "Ion", body: "x", tag: "later" }), 1);
 });
+
+test("a busy or unreachable push service is tried again; a refusal is reported with Apple's reason and not retried", async () => {
+  const file = join(process.env.ION_HOME!, "push-c.json");
+  const answers: (number | Error)[] = [503, new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }), 201];
+  const waits: number[] = [];
+  const push = new PhonePush(file, {
+    contact: "mailto:ion@example.com",
+    sleep: async (ms) => void waits.push(ms),
+    fetch: (async () => {
+      const next = answers.shift()!;
+      if (next instanceof Error) throw next;
+      return new Response(next === 403 ? JSON.stringify({ reason: "BadJwtToken" }) : null, { status: next });
+    }) as typeof fetch,
+  });
+  push.subscribe(phone().sub);
+  assert.equal(await push.send({ title: "Ion", body: "x", tag: "retry" }), 1);
+  assert.deepEqual(waits, [1000, 4000]);
+  assert.equal(push.lastFailure(), undefined);
+
+  answers.push(403);
+  assert.equal(await push.send({ title: "Ion", body: "x", tag: "refused" }), 0);
+  assert.equal(push.lastFailure(), "HTTP 403 BadJwtToken");
+  assert.equal(waits.length, 2, "a 403 isn't retried");
+  assert.equal(push.subscriberCount(), 1, "a refused device is kept");
+
+  answers.push(new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }), 500, 500);
+  assert.equal(await push.send({ title: "Ion", body: "x", tag: "down" }), 0);
+  assert.equal(push.lastFailure(), "HTTP 500");
+  const log = readFileSync(join(process.env.ION_HOME!, "core.log.jsonl"), "utf8");
+  assert.match(log, /"event":"phone.push.error".*"error":"TypeError ENOTFOUND"/);
+  assert.match(log, /"event":"phone.push.refused".*"reason":"HTTP 403 BadJwtToken"/);
+});

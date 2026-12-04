@@ -24,6 +24,8 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const MAX_SUBSCRIPTIONS = 5;
 const MAX_PER_MINUTE = 6;
 const RECORD_SIZE = 4096;
+const RETRY_DELAYS_MS = [1000, 4000];
+const RETRY_AFTER_CAP_MS = 30_000;
 
 const b64url = (b: Buffer) => b.toString("base64url");
 const fromB64url = (s: string) => Buffer.from(s, "base64url");
@@ -81,13 +83,44 @@ function newVapid(): PushFile["vapid"] {
   return { publicKey: b64url(raw), privateJwk: privateKey.export({ format: "jwk" }) };
 }
 
+function failureReason(status: number, body: string): string {
+  let reason = "";
+  try {
+    reason = String((JSON.parse(body) as { reason?: unknown }).reason ?? "");
+  } catch {
+    reason = body;
+  }
+  reason = reason.replace(/[^\w .,:-]/g, "").trim().slice(0, 60);
+  return reason ? `HTTP ${status} ${reason}` : `HTTP ${status}`;
+}
+
+function errorReason(err: unknown): string {
+  const e = err as { name?: string; cause?: { code?: unknown } };
+  const code = typeof e?.cause?.code === "string" ? e.cause.code.replace(/[^\w]/g, "").slice(0, 30) : "";
+  return [e?.name ?? "unknown", code].filter(Boolean).join(" ");
+}
+
+function retryAfterMs(res: Response): number | undefined {
+  const header = res.headers.get("retry-after");
+  if (!header) return undefined;
+  const value = Number(header);
+  return Number.isFinite(value) && value >= 0 ? Math.min(value * 1000, RETRY_AFTER_CAP_MS) : undefined;
+}
+
 export class PhonePush {
   private sentAt: number[] = [];
+  private failure?: string;
 
   constructor(
     private file: string,
-    private options: { contact: string; extraHosts?: string[]; fetch?: typeof fetch; now?: () => number } = { contact: "mailto:ion@example.com" },
+    private options: { contact: string; extraHosts?: string[]; fetch?: typeof fetch; now?: () => number; sleep?: (ms: number) => Promise<void> } = {
+      contact: "mailto:ion@example.com",
+    },
   ) {}
+
+  lastFailure(): string | undefined {
+    return this.failure;
+  }
 
   private load(): PushFile {
     if (existsSync(this.file)) return JSON.parse(readFileSync(this.file, "utf8")) as PushFile;
@@ -141,20 +174,39 @@ export class PhonePush {
       log("phone.push.rate_limited", { tag: message.tag });
       return 0;
     }
-    const doFetch = this.options.fetch ?? fetch;
     const payload = Buffer.from(JSON.stringify(message));
     let delivered = 0;
     const gone: string[] = [];
+    this.failure = undefined;
     for (const sub of data.subscriptions) {
       if (!allowedEndpoint(sub.endpoint, this.options.extraHosts)) {
         gone.push(sub.endpoint);
         continue;
       }
+      const outcome = await this.deliver(sub, data.vapid, message, payload);
+      if (outcome === "delivered") delivered++;
+      if (outcome === "gone") gone.push(sub.endpoint);
+    }
+    if (gone.length) {
+      const fresh = this.load();
+      fresh.subscriptions = fresh.subscriptions.filter((s) => !gone.includes(s.endpoint));
+      this.save(fresh);
+      log("phone.push.dropped_devices", { count: gone.length, left: fresh.subscriptions.length });
+    }
+    return delivered;
+  }
+
+  private async deliver(sub: PushSubscription, vapid: PushFile["vapid"], message: PushMessage, payload: Buffer): Promise<"delivered" | "gone" | "failed"> {
+    const doFetch = this.options.fetch ?? fetch;
+    const sleep = this.options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const service = new URL(sub.endpoint).hostname;
+    for (let attempt = 0; ; attempt++) {
+      let wait: number | undefined;
       try {
         const res = await doFetch(sub.endpoint, {
           method: "POST",
           headers: {
-            Authorization: vapidHeader(sub.endpoint, data.vapid, this.options.contact),
+            Authorization: vapidHeader(sub.endpoint, vapid, this.options.contact),
             "Content-Encoding": "aes128gcm",
             "Content-Type": "application/octet-stream",
             TTL: message.urgent ? "3600" : "21600",
@@ -165,18 +217,25 @@ export class PhonePush {
           signal: AbortSignal.timeout(10_000),
           redirect: "error",
         });
-        log("phone.push.sent", { tag: message.tag, service: new URL(sub.endpoint).hostname, status: res.status });
-        if (res.ok) delivered++;
-        if (res.status === 404 || res.status === 410) gone.push(sub.endpoint);
+        if (res.ok) {
+          this.failure = undefined;
+          log("phone.push.sent", { tag: message.tag, service, status: res.status, ...(attempt ? { attempt: attempt + 1 } : {}) });
+          return "delivered";
+        }
+        const reason = failureReason(res.status, await res.text().catch(() => ""));
+        this.failure = reason;
+        const transient = res.status === 429 || res.status >= 500;
+        log("phone.push.refused", { tag: message.tag, service, status: res.status, reason, attempt: attempt + 1, willRetry: transient && attempt < RETRY_DELAYS_MS.length });
+        if (res.status === 404 || res.status === 410) return "gone";
+        if (!transient) return "failed";
+        wait = retryAfterMs(res);
       } catch (err) {
-        log("phone.push.error", { tag: message.tag, error: err instanceof Error ? err.name : "unknown" });
+        const reason = errorReason(err);
+        this.failure = reason;
+        log("phone.push.error", { tag: message.tag, service, error: reason, attempt: attempt + 1, willRetry: attempt < RETRY_DELAYS_MS.length });
       }
+      if (attempt >= RETRY_DELAYS_MS.length) return "failed";
+      await sleep(wait ?? RETRY_DELAYS_MS[attempt]);
     }
-    if (gone.length) {
-      const fresh = this.load();
-      fresh.subscriptions = fresh.subscriptions.filter((s) => !gone.includes(s.endpoint));
-      this.save(fresh);
-    }
-    return delivered;
   }
 }

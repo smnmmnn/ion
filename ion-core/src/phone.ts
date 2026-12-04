@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { Attention } from "./attention.js";
 import { heardUser } from "./heard.js";
 import { currentSessionId, endSession, log, startSession } from "./log.js";
+import { echoesHint } from "./realtime.js";
 import type { CoreMessage, VoiceState } from "./protocol.js";
 import type { PhonePush } from "./push.js";
 import type { Task, TaskStore } from "./store.js";
@@ -22,6 +23,8 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
   "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
   "/chime.js": { file: "chime.js", type: "text/javascript; charset=utf-8" },
+  "/link.js": { file: "link.js", type: "text/javascript; charset=utf-8" },
+  "/turns.js": { file: "turns.js", type: "text/javascript; charset=utf-8" },
   "/sw.js": { file: "sw.js", type: "text/javascript; charset=utf-8" },
   "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
   "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json" },
@@ -30,6 +33,32 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
 const CSP = "default-src 'self'; connect-src 'self' https://api.openai.com; media-src 'self' blob: mediastream:; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const VOICE_STATES: VoiceState[] = ["idle", "listening", "user_speaking", "agent_speaking"];
 const BODY_LIMIT = 32 * 1024;
+const HEARTBEAT_MS = 15_000;
+export const PAGE_EVENTS = new Set([
+  "announce_failed",
+  "announce_spoken",
+  "announce_shown",
+  "chime_blocked",
+  "audio_blocked",
+  "audio_unblocked",
+  "mic_error",
+  "voice_error",
+  "voice_dropped",
+  "events_reconnected",
+  "push_error",
+]);
+
+function pageEventData(body: Record<string, unknown>) {
+  const data: Record<string, string | number | boolean> = {};
+  if (typeof body.id === "string" && /^n\d{1,9}$/.test(body.id)) data.id = body.id;
+  for (const key of ["ms", "attempts"]) {
+    const n = Number(body[key]);
+    if (Number.isFinite(n) && n >= 0) data[key] = Math.round(Math.min(n, 86_400_000));
+  }
+  if (typeof body.reason === "string") data.reason = body.reason.replace(/[^\w .,:'()-]/g, "").slice(0, 120);
+  if (body.again === true) data.again = true;
+  return data;
+}
 
 export interface MintedSession {
   backend: string;
@@ -47,6 +76,7 @@ export interface PhoneDeps {
   runTool: (name: string, args: string) => Promise<unknown>;
   mintSession: () => Promise<MintedSession>;
   tailnetUser?: string;
+  graceMs?: number;
 }
 
 export function phoneSessionUpdate(minted: MintedSession) {
@@ -135,15 +165,21 @@ export class PhoneLink {
   onActiveChange?: (active: boolean) => void;
   private server?: Server;
   private awake?: ChildProcess;
+  private droppedAt?: number;
+  private grace?: NodeJS.Timeout;
 
   constructor(private deps: PhoneDeps) {}
 
-  get active() {
+  get connected() {
     return this.clients.size > 0;
   }
 
+  get active() {
+    return this.connected || this.grace !== undefined;
+  }
+
   send(msg: CoreMessage): boolean {
-    if (!this.active) return false;
+    if (!this.connected) return false;
     const line = `data: ${JSON.stringify(msg)}\n\n`;
     for (const c of this.clients) c.write(line);
     return true;
@@ -168,21 +204,41 @@ export class PhoneLink {
     res.write(": connected\n\n");
     const wasActive = this.active;
     this.clients.add(res);
-    if (!this.heartbeat) this.heartbeat = setInterval(() => this.clients.forEach((c) => c.write(": ping\n\n")), 20_000);
-    if (!wasActive) {
+    if (!this.heartbeat) this.heartbeat = setInterval(() => this.clients.forEach((c) => c.write(": ping\n\n")), HEARTBEAT_MS);
+    if (this.grace) {
+      clearTimeout(this.grace);
+      this.grace = undefined;
+      log("phone.reconnected", { afterMs: Date.now() - (this.droppedAt ?? Date.now()) });
+    } else if (!wasActive) {
       log("phone.connected");
       this.onActiveChange?.(true);
     }
     req.on("close", () => {
       this.clients.delete(res);
-      if (this.active) return;
+      if (this.connected) return;
       clearInterval(this.heartbeat);
       this.heartbeat = undefined;
-      log("phone.disconnected");
-      this.deps.attention.setVoiceState("idle");
-      this.endPhoneSession("phone disconnected");
-      this.onActiveChange?.(false);
+      this.droppedAt = Date.now();
+      const graceMs = this.deps.graceMs ?? 20_000;
+      log("phone.dropped", { graceMs });
+      this.grace = setTimeout(() => this.gone(), graceMs);
+      this.grace.unref();
     });
+  }
+
+  private gone() {
+    this.grace = undefined;
+    if (this.connected) return;
+    log("phone.disconnected", { afterMs: Date.now() - (this.droppedAt ?? Date.now()) });
+    this.deps.attention.setVoiceState("idle");
+    this.endPhoneSession("phone disconnected");
+    this.onActiveChange?.(false);
+  }
+
+  private continueSession(previous: unknown) {
+    if (typeof previous !== "string" || !/^[\w-]{1,40}$/.test(previous) || currentSessionId()) return;
+    this.sessionId = startSession({ from: "phone", continues: previous });
+    log("phone.session.continued", { sessionId: this.sessionId, continues: previous });
   }
 
   async handle(req: IncomingMessage, res: ServerResponse) {
@@ -218,9 +274,14 @@ export class PhoneLink {
       const update = phoneSessionUpdate(minted);
       this.sessionId = startSession({ from: "phone", backend: minted.backend, model: minted.model, instructions: update.session.instructions, tools: update.session.tools.map((t) => t.name) });
       log("phone.session.minted", { model: minted.model, sessionId: this.sessionId });
-      return json(res, 200, { model: minted.model, token: minted.token, sessionUpdate: update });
+      return json(res, 200, { model: minted.model, token: minted.token, sessionId: this.sessionId, sessionUpdate: update });
     }
     if (req.method === "POST" && path === "/phone/session/end") {
+      const body = await readJson(req);
+      if (typeof body.sessionId === "string" && body.sessionId !== this.sessionId) {
+        log("phone.session.end_ignored", { sessionId: body.sessionId.slice(0, 40), current: this.sessionId });
+        return json(res, 200, { ok: true, ignored: true });
+      }
       this.endPhoneSession("phone ended the conversation");
       attention.setVoiceState("idle");
       return json(res, 200, { ok: true });
@@ -244,8 +305,22 @@ export class PhoneLink {
       const body = await readJson(req);
       const role = body.role === "assistant" ? "assistant" : "user";
       const text = String(body.text ?? "").slice(0, 4000);
+      this.continueSession(body.sessionId);
+      if (role === "user" && !body.typed && echoesHint(text)) {
+        log("said.noise", { text, from: "phone" });
+        return json(res, 200, { ok: true, noise: true });
+      }
       if (text.trim()) log(`said.${role}`, { text, from: "phone", ...(body.typed ? { typed: true } : {}) });
       if (role === "user") heardUser(text);
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === "POST" && path === "/phone/event") {
+      const body = await readJson(req);
+      const name = String(body.name ?? "");
+      if (!PAGE_EVENTS.has(name)) return json(res, 400, { error: "unknown event" });
+      const data = pageEventData(body);
+      log(`phone.${name}`, data);
+      if (name === "announce_failed" && typeof data.id === "string") attention.notSpoken(data.id);
       return json(res, 200, { ok: true });
     }
     if (req.method === "POST" && path === "/phone/state") {
@@ -278,7 +353,7 @@ export class PhoneLink {
     if (req.method === "POST" && path === "/phone/push/test") {
       if (!push) return json(res, 409, { error: "push is off" });
       const delivered = await push.send({ title: "Ion", body: "Notifications from Ion work.", tag: "test" });
-      return json(res, 200, { delivered });
+      return json(res, 200, { delivered, ...(delivered ? {} : { reason: push.lastFailure() ?? "no device subscribed" }) });
     }
     json(res, 404, { error: "not found" });
   }
@@ -300,5 +375,6 @@ export class PhoneLink {
     this.server?.close();
     this.awake?.kill();
     clearInterval(this.heartbeat);
+    clearTimeout(this.grace);
   }
 }
