@@ -44,9 +44,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var lastVoiceState = ""
     private var workingTimer: Timer?
 
-    private enum AfterReply { case none, endConversation, resetSession }
-    private var afterReply = AfterReply.none
-    private var afterReplyArmed = false
+    private var afterReply = AfterReply()
     private var failedReplies = FailedReplyRetry()
 
     private var decisionGestures = DecisionGestures()
@@ -208,7 +206,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if !calls.isEmpty { self.startWorkingSound() }
             if calls.isEmpty {
                 self.awaitingReply = false
-                if self.afterReply != .none { self.afterReplyArmed = true }
+                self.afterReply.replyFinished()
                 self.runAfterReplyIfDone()
                 self.scheduleClose()
             }
@@ -370,8 +368,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         userSpeaking = false
         awaitingReply = false
-        afterReply = .none
-        afterReplyArmed = false
+        afterReply.clear()
         realtime.clearInputBuffer()
         if !player.isPlaying { player.release() }
         if Config.listenMode == .press || headset == nil {
@@ -400,10 +397,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func runAfterReplyIfDone() {
-        guard afterReply != .none, afterReplyArmed, !player.isPlaying, pendingCalls.isEmpty else { return }
-        let action = afterReply
-        afterReply = .none
-        afterReplyArmed = false
+        guard let action = afterReply.due(playing: player.isPlaying, callsPending: !pendingCalls.isEmpty) else { return }
         switch action {
         case .endConversation:
             closeGate(reason: "end_conversation")
@@ -411,8 +405,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             Log.info("realtime: starting a fresh session")
             realtime.close()
             if gateOpen { ensureRealtime() }
-        case .none:
-            break
         }
     }
 
@@ -462,15 +454,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func refreshVoiceSessionAfterCoreRestart() {
-        guard realtime.state != .closed else { return }
-        if !player.isPlaying && pendingCalls.isEmpty && !userSpeaking {
-            Log.info("realtime: ion-core reconnected, starting a fresh session")
-            realtime.close()
-            if gateOpen { ensureRealtime() }
-        } else {
-            afterReply = .resetSession
-            afterReplyArmed = true
-        }
+        guard realtime.state != .closed,
+              afterReply.refreshNowAfterCoreRestart(playing: player.isPlaying, callsPending: !pendingCalls.isEmpty, userSpeaking: userSpeaking)
+        else { return }
+        Log.info("realtime: ion-core reconnected, starting a fresh session")
+        realtime.close()
+        if gateOpen { ensureRealtime() }
     }
 
     private func startRecording(sessionId: String) {
@@ -537,11 +526,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         case "decision_closed":
             gestures.disarm()
         case "end_conversation":
-            afterReply = .endConversation
-            afterReplyArmed = false
+            afterReply.requested(.endConversation)
         case "reset_session":
-            afterReply = .resetSession
-            afterReplyArmed = false
+            afterReply.requested(.resetSession)
         case "standby":
             setStandby(msg["on"] as? Bool ?? false)
         case "earcon":
