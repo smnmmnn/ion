@@ -522,6 +522,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             if let id = msg["id"] as? String { lastAnnounce = (id, Date()) }
             speechStoppedAt = nil
             awaitingReply = true
+            reportVoiceState()
             realtime.inject(text)
             if msg["decisionId"] is String { armGesturesAfterSpeech = true }
         case "decision_closed":
