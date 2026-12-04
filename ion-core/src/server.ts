@@ -21,6 +21,8 @@ import { ToolHandler } from "./tools.js";
 import { taskOverview } from "./overview.js";
 import { Workers } from "./workers.js";
 import { Controls } from "./controls.js";
+import { ensurePhoneToken, PhoneLink, pushForDecision, pushForTaskFinished } from "./phone.js";
+import { PhonePush } from "./push.js";
 
 // A per-machine secret so only ion-ear (not any local process or web page) can drive Ion.
 const tokenFile = join(config.home, "token");
@@ -45,7 +47,11 @@ const feedback = new FeedbackLoop(workers, {
   notify: (text, urgency) => attention.push(text, urgency),
   forget: (id) => attention.forget(id),
 });
-workers.onFinished = (task) => feedback.onTaskFinished(task);
+workers.onFinished = (task) => {
+  notifyPhone(() => pushForTaskFinished(task, config.phonePushDetail));
+  return feedback.onTaskFinished(task);
+};
+workers.onDecisionOpened = (decision, task) => notifyPhone(() => pushForDecision(decision, task, config.phonePushDetail));
 feedback.reconcile().catch((err) => log("feedback.reconcile_error", { error: String(err) }));
 const retro = new Retro(feedback, { notify: (text, urgency) => attention.push(text, urgency) });
 if (config.retro) {
@@ -58,10 +64,40 @@ if (config.retro) {
 }
 const controls = new Controls(store, workers, attention);
 controls.watch();
-const tools = new ToolHandler(store, workers, attention, (msg) => sendToEar(msg), feedback, controls);
-workers.onDecisionClosed = (decisionId) => sendToEar({ type: "decision_closed", decisionId });
+const tools = new ToolHandler(store, workers, attention, (msg) => deliver(msg), feedback, controls);
+workers.onDecisionClosed = (decisionId) => {
+  sendToEar({ type: "decision_closed", decisionId });
+  phone?.send({ type: "decision_closed", decisionId });
+};
 
 let ear: WebSocket | undefined;
+let macHeadset = false;
+
+const push = config.phone && config.phonePush ? new PhonePush(join(config.home, "phone-push.json"), { contact: config.phonePushContact, extraHosts: config.phonePushHosts }) : undefined;
+const phone = config.phone
+  ? new PhoneLink({
+      home: config.home,
+      store,
+      workers,
+      attention,
+      push,
+      runTool: (name, args) => tools.handle(name, args),
+      mintSession: () => mintRealtimeSession(store, workers),
+      tailnetUser: config.phoneTailnetUser,
+    })
+  : undefined;
+if (phone) {
+  ensurePhoneToken(config.home);
+  phone.onActiveChange = (active) => {
+    attention.headsetOn = active || macHeadset;
+  };
+}
+
+function notifyPhone(message: () => ReturnType<typeof pushForDecision> | undefined) {
+  if (!push || phone?.active || macHeadset) return;
+  const m = message();
+  if (m) void push.send(m).catch((err) => log("phone.push.error", { error: String(err) }));
+}
 
 function sendToEar(msg: CoreMessage): boolean {
   if (!ear || ear.readyState !== ear.OPEN) return false;
@@ -70,12 +106,26 @@ function sendToEar(msg: CoreMessage): boolean {
   return true;
 }
 
+function deliver(msg: CoreMessage): boolean {
+  if (!phone?.active) return sendToEar(msg);
+  const sent = phone.send(msg);
+  if (sent && msg.type === "announce" && msg.decisionId) workers.markAnnounced(msg.decisionId);
+  return sent;
+}
+
+attention.attach(deliver);
+
 async function onEarMessage(msg: EarMessage) {
   switch (msg.type) {
     case "hello":
       log("ear.hello", { version: msg.version, listenMode: msg.listenMode });
       break;
     case "headset": {
+      macHeadset = msg.connected;
+      if (phone?.active) {
+        log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, phoneActive: true });
+        break;
+      }
       const fresh = attention.headset(msg.connected);
       log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, ...(msg.connected && !fresh ? { repeat: true } : {}) });
       if (!msg.connected) endSession("headset disconnected");
@@ -92,7 +142,7 @@ async function onEarMessage(msg: EarMessage) {
       break;
     }
     case "voice_state":
-      attention.setVoiceState(msg.state);
+      if (!phone?.active) attention.setVoiceState(msg.state);
       break;
     case "transcript":
       if (msg.role === "user" && echoesHint(msg.text)) {
@@ -104,7 +154,7 @@ async function onEarMessage(msg: EarMessage) {
       break;
     case "event":
       log(`ear.${msg.name}`, msg.data ?? {});
-      if (msg.name === "realtime_closed") endSession("realtime closed");
+      if (msg.name === "realtime_closed" && !phone?.active) endSession("realtime closed");
       if (msg.name === "interrupted") attention.interrupted(lastHeard()?.at);
       break;
     case "tool_call": {
@@ -273,7 +323,6 @@ server.on("upgrade", (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     ear?.close(4000, "replaced by a newer ear connection");
     ear = ws;
-    attention.attach(sendToEar);
     log("ear.connected");
     ws.on("message", (data) => {
       try {
@@ -285,8 +334,9 @@ server.on("upgrade", (req, socket, head) => {
     ws.on("close", () => {
       if (ear !== ws) return;
       ear = undefined;
+      macHeadset = false;
+      if (phone?.active) return log("ear.disconnected", { phoneActive: true });
       endSession("ear disconnected");
-      attention.attach(undefined);
       attention.headsetOn = false;
       log("ear.disconnected");
     });
@@ -294,6 +344,11 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 startServiceRefresh();
+
+if (phone) {
+  phone.listen(config.phonePort);
+  if (config.phoneAwake) phone.keepAwake();
+}
 
 server.listen(config.port, "127.0.0.1", () => {
   log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice });

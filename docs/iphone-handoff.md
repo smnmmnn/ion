@@ -1,6 +1,6 @@
 # Proposal: Ion on the iPhone (handoff from the Mac)
 
-Status: parked on 2 Dec 2026 after discovery; nothing built. Written 2 Dec 2026 from the code as it is today. It sorts Ion's features into easy, hard and impossible to continue on an iPhone, so the next step can be picked. It refines Phase 2 in [Status](status.md).
+Status: parked on 2 Dec 2026 after discovery. On 3 Dec a web-page prototype was built (shape 1, "Mac at home, awake"): see [Ion on your phone](phone.md). Written 2 Dec 2026 from the code as it is today. It sorts Ion's features into easy, hard and impossible to continue on an iPhone, so the next step can be picked. It refines Phase 2 in [Status](status.md).
 
 ## TL;DR
 

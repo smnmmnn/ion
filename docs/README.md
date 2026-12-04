@@ -12,6 +12,7 @@ One page per topic. When something user-facing changes, update the page it belon
 - [Computer use](computer-use.md): seeing and driving Mac apps: on-screen only, look-only by default, an app allowlist, full control off and every click or keystroke asked.
 - [Skills and the registry](skills.md): what skills are, the registry manifest, and how Ion recommends one.
 - [The ear](ear.md): wake phrase, stem press, talk shortcut, notch, ear settings.
+- [Ion on your phone](phone.md): a prototype: talk to Ion from the iPhone over your private Tailscale network, with notifications (off by default).
 - [Configuration](configuration.md): every ion-core setting, and the files in `~/.ion`.
 
 **Improving Ion**

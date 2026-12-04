@@ -120,6 +120,7 @@ export class Workers {
   onDecisionClosed?: (decisionId: string) => void;
   /** Called when a task finishes. Return true to say the finish was reported, so no default notice is spoken. */
   onFinished?: (task: Task) => boolean;
+  onDecisionOpened?: (decision: DecisionInfo, task: Task) => void;
 
   constructor(
     private store: TaskStore,
@@ -321,6 +322,7 @@ export class Workers {
       this.store.update(task.id, { status: "waiting_decision" });
       const choices = options.length > 2 || options[0] !== "yes" ? ` Options: ${options.join(", ")}.` : " Yes or no?";
       this.attention.push(notice("decision", { title: task.title, question, choices }, id, task.id), "now", id);
+      this.onDecisionOpened?.({ id, taskId: task.id, question, options, createdAt: this.now(), reminders: 0 }, task);
       signal.addEventListener("abort", () => {
         if (this.decisions.delete(id)) {
           this.attention.drop((n) => n.decisionId === id);
