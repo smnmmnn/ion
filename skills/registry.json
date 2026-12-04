@@ -39,6 +39,19 @@
         { "access": "act", "what": "adds items to Ion's improvement list after the user picks them" }
       ],
       "install": { "type": "copy-dir", "path": "skills/ion-review" }
+    },
+    {
+      "name": "listen-in",
+      "version": "1.0.0",
+      "description": "Answer questions and pull facts from the live transcript of the meeting the user is in, through their meeting recorder.",
+      "capabilities": ["meeting.transcript.read"],
+      "triggers": ["listen in", "tune in", "this meeting", "the call i'm in", "meeting so far"],
+      "requires": { "services": ["wispr flow"], "chrome": false },
+      "permissions": [
+        { "access": "sensitive", "what": "reads the transcript of the meeting in progress from the user's meeting recorder" },
+        { "access": "act", "what": "adds notes to that meeting in the recorder when asked; drafts follow-ups but sends nothing without a yes" }
+      ],
+      "install": { "type": "copy-dir", "path": "skills/listen-in" }
     }
   ]
 }
