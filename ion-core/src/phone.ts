@@ -332,6 +332,7 @@ export class PhoneLink {
       }
       if (text.trim()) log(`said.${role}`, { text, from: "phone", ...(body.typed ? { typed: true } : {}) });
       if (role === "user") heardUser(text);
+      else if (text.trim()) this.deps.attention.spoke();
       return json(res, 200, { ok: true });
     }
     if (req.method === "POST" && path === "/phone/event") {

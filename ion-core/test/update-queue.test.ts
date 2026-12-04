@@ -82,3 +82,29 @@ test("a stale or unknown failure report doesn't add anything (f38)", async () =>
   attention.notSpoken(sent[0].id);
   assert.equal(attention.pendingCount(), 1);
 });
+
+test("an update handed over but never spoken comes back when the conversation ends (f53)", async () => {
+  const { attention, sent, tick } = setup();
+  attention.push("Task t1 is done.", "soon");
+  await sleep(60);
+  tick();
+  assert.equal(sent.length, 1);
+  assert.equal(attention.pendingCount(), 0);
+  attention.conversationEnded();
+  assert.equal(attention.pendingCount(), 1);
+  attention.setVoiceState("idle");
+  await sleep(3100);
+  tick();
+  assert.deepEqual(sent.map((s) => s.text), ["Task t1 is done.", "Task t1 is done."]);
+});
+
+test("an update Ion started saying is not repeated when the conversation ends (f53)", async () => {
+  const { attention, sent, tick } = setup();
+  attention.push("Task t1 is done.", "soon");
+  await sleep(60);
+  tick();
+  attention.spoke();
+  attention.conversationEnded();
+  assert.equal(sent.length, 1);
+  assert.equal(attention.pendingCount(), 0);
+});

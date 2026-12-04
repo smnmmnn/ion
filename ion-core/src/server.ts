@@ -56,6 +56,7 @@ workers.onFinished = (task) => {
 };
 workers.onDecisionOpened = (decision, task) => notifyPhone(() => pushForDecision(decision, task, config.phonePushDetail));
 feedback.reconcile().catch((err) => log("feedback.reconcile_error", { error: String(err) }));
+onSessionEnded(() => attention.conversationEnded());
 const retro = new Retro(feedback, { notify: (text, urgency) => attention.push(text, urgency) });
 if (config.retro) {
   onSessionEnded((sessionId, file) => {
@@ -193,6 +194,7 @@ async function onEarMessage(msg: EarMessage) {
       }
       if (msg.text.trim()) log(`said.${msg.role}`, { text: msg.text, ...(msg.status && msg.status !== "completed" ? { status: msg.status } : {}) });
       if (msg.role === "user") heardUser(msg.text);
+      else if (msg.text.trim()) attention.spoke();
       break;
     case "event":
       log(`ear.${msg.name}`, msg.data ?? {});
