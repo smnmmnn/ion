@@ -47,7 +47,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private enum AfterReply { case none, endConversation, resetSession }
     private var afterReply = AfterReply.none
     private var afterReplyArmed = false
-    private var retriedFailedResponse = false
+    private var failedReplies = FailedReplyRetry()
 
     private var armGesturesAfterSpeech = false
     private var heldGesture: (gesture: HeadGestures.Gesture, timer: Timer)?
@@ -198,13 +198,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                 if !reason.isEmpty { data["error"] = reason }
                 self.core.event("response_status", data)
             }
-            if status == "failed" && calls.isEmpty && !self.retriedFailedResponse && !self.userSpeaking {
-                self.retriedFailedResponse = true
+            if self.failedReplies.shouldRetry(status: status, hadToolCalls: !calls.isEmpty, userSpeaking: self.userSpeaking) {
                 self.core.event("response_retry")
                 self.realtime.retryResponse()
                 return
             }
-            if status != "failed" { self.retriedFailedResponse = false }
             for call in calls {
                 self.pendingCalls.insert(call.callId)
                 self.callStarted[call.callId] = (call.name, Date())
