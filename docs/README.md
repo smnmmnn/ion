@@ -31,3 +31,4 @@ One page per topic. When something user-facing changes, update the page it belon
 - [Proposal: calls](calls-integration.md): how Ion could help with Meet, Zoom, phone and FaceTime calls (not built).
 - [Parked: listening in on a meeting](listen-in.md): following a meeting as it happens, why it was taken out, and what would bring it back (not built).
 - [Proposal: Ion on the iPhone](iphone-handoff.md): which features carry over from the Mac to an iPhone ear, which are hard, and which are impossible (not built).
+- [Proposal: hardening the phone handoff](phone-hardening.md): what can still go wrong with the phone (security, privacy, reliability), the fixes in order, Tailscale admin steps and a test matrix (not built).

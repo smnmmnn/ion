@@ -170,3 +170,5 @@ On 3 Dec 2026, a second ion-core from the branch ran with a temporary home and p
 - **No talking with the phone locked, no "hey Ion" and no pocket listening.** iOS turns the page's microphone off when the screen locks or you switch apps, and the call ends ([details](#talking-with-the-phone-locked)). Notifications cover that gap: tap one to open Ion, or use the Talk Shortcut.
 - **The pairing code is kept per app.** Safari and the Home Screen app keep separate storage. If the Home Screen app asks for a code, paste the link or code into it.
 - If the Mac sleeps or Tailscale drops, the page says "Mac unreachable".
+
+What still needs hardening, and in which order: [Proposal: hardening the phone handoff](phone-hardening.md).
