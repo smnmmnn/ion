@@ -72,6 +72,9 @@ workers.onDecisionClosed = (decisionId) => {
 
 let ear: WebSocket | undefined;
 let macHeadset = false;
+let macMicTakenBy: string[] = [];
+let earSettlesAt = 0;
+const HEADSET_SETTLE_MS = 10_000;
 
 const push = config.phone && config.phonePush ? new PhonePush(join(config.home, "phone-push.json"), { contact: config.phonePushContact, extraHosts: config.phonePushHosts }) : undefined;
 const phone = config.phone
@@ -99,7 +102,10 @@ if (phone) {
   }
   phone.onActiveChange = (active) => {
     attention.headsetOn = active || macHeadset;
-    sendToEar({ type: "standby", on: active });
+  };
+  phone.onCallChange = (inCall) => {
+    log("phone.call", { inCall });
+    sendToEar({ type: "standby", on: inCall });
   };
 }
 
@@ -116,6 +122,10 @@ function notifyPhone(message: () => ReturnType<typeof pushForDecision> | undefin
     .catch((err) => log("phone.push.error", { tag: m.tag, error: String(err) }));
 }
 
+function earCanSpeak(now = Date.now()): boolean {
+  return macMicTakenBy.length === 0 && now >= earSettlesAt;
+}
+
 function sendToEar(msg: CoreMessage): boolean {
   if (!ear || ear.readyState !== ear.OPEN) return false;
   ear.send(JSON.stringify(msg));
@@ -124,7 +134,7 @@ function sendToEar(msg: CoreMessage): boolean {
 }
 
 function deliver(msg: CoreMessage): boolean {
-  if (!phone?.active) return sendToEar(msg);
+  if (!phone?.active) return msg.type === "announce" && !earCanSpeak() ? false : sendToEar(msg);
   const sent = phone.send(msg);
   if (sent && msg.type === "announce" && msg.decisionId) workers.markAnnounced(msg.decisionId);
   return sent;
@@ -146,18 +156,13 @@ async function onEarMessage(msg: EarMessage) {
       const fresh = attention.headset(msg.connected);
       log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, ...(msg.connected && !fresh ? { repeat: true } : {}) });
       if (!msg.connected) endSession("headset disconnected");
-      // Right after ion-core (re)starts, the ear reconnects and reports the AirPods it already had:
-      // not a reason to greet (2 Dec: "Hey, I'm here" three times in a minute during reloads).
-      if (fresh && process.uptime() > 15) {
-        const waiting = attention.pendingCount();
-        const greeting = attention.push(
-          `The user just put their AirPods in. Greet them in a few words.${waiting ? ` Mention ${waiting} update${waiting > 1 ? "s" : ""} waiting and offer to go through them.` : ""}`,
-          "now",
-        );
-        greeting.repeat = true; // a greeting talked over is not said again
-      }
+      if (fresh) earSettlesAt = Date.now() + HEADSET_SETTLE_MS;
       break;
     }
+    case "mic_taken":
+      macMicTakenBy = msg.taken ? (msg.by ?? ["another app"]).map(String).slice(0, 8) : [];
+      log("mac.mic_taken", { taken: msg.taken, by: macMicTakenBy });
+      break;
     case "voice_state":
       if (!phone?.active) attention.setVoiceState(msg.state);
       break;
@@ -342,7 +347,7 @@ server.on("upgrade", (req, socket, head) => {
     ear?.close(4000, "replaced by a newer ear connection");
     ear = ws;
     log("ear.connected");
-    if (phone) sendToEar({ type: "standby", on: phone.active });
+    if (phone) sendToEar({ type: "standby", on: phone.inCall });
     ws.on("message", (data) => {
       try {
         void onEarMessage(JSON.parse(String(data)) as EarMessage);
@@ -354,6 +359,7 @@ server.on("upgrade", (req, socket, head) => {
       if (ear !== ws) return;
       ear = undefined;
       macHeadset = false;
+      macMicTakenBy = [];
       if (phone?.active) return log("ear.disconnected", { phoneActive: true });
       endSession("ear disconnected");
       attention.headsetOn = false;

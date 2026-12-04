@@ -7,6 +7,7 @@ export type EarMessage =
   | { type: "tool_call"; callId: string; name: string; arguments: string }
   | { type: "transcript"; role: "user" | "assistant"; text: string; status?: string }
   | { type: "gesture"; gesture: "nod" | "shake" }
+  | { type: "mic_taken"; taken: boolean; by?: string[] }
   | { type: "event"; name: string; data?: Record<string, unknown> };
 
 export type CoreMessage =

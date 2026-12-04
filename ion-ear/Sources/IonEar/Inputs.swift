@@ -339,7 +339,7 @@ final class HeadGestures {
 
 /// Short sounds instead of speech for low-stakes signals.
 enum Earcon: String {
-    case open = "Tink", close = "Pop", done = "Glass", attention = "Ping", error = "Basso", headset = "Purr"
+    case open = "Tink", close = "Pop", done = "Glass", attention = "Ping", error = "Basso"
     /// Soft tick while a slow tool (like lookup) runs, so the silence doesn't feel like a dropout.
     case working = "Morse"
 

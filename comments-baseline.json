@@ -1,9 +1,9 @@
 {
   "about": "Comments allowed per file. This only goes down: see docs/development.md#comments. Lower it with `npm run comments -- --update`.",
-  "total": 175,
+  "total": 172,
   "files": {
     "ion-core/src/realtime.ts": 11,
-    "ion-core/src/server.ts": 15,
+    "ion-core/src/server.ts": 12,
     "ion-core/src/workers.ts": 33,
     "ion-core/test/transcription.test.ts": 2,
     "ion-ear/Package.swift": 2,

@@ -239,3 +239,21 @@ test("the page reports audio and voice problems; only known events with tidy fie
   assert.ok(!lines[0].includes("secret"));
   link.close();
 });
+
+test("the phone counts as in a call from Talk until it ends the call or goes away, not while the page is merely open", async () => {
+  const { base, link, call } = await start({ graceMs: 100 });
+  const calls: boolean[] = [];
+  link.onCallChange = (c) => calls.push(c);
+  const stream = await openStream(base);
+  assert.ok(link.active && !link.inCall);
+  const { sessionId } = await (await call("/phone/session", { method: "POST" })).json();
+  assert.ok(link.inCall);
+  await call("/phone/session/end", { method: "POST", body: JSON.stringify({ sessionId }) });
+  assert.ok(!link.inCall && link.active);
+  await call("/phone/session", { method: "POST" });
+  stream.abort();
+  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(!link.inCall, "the call ends when the phone is gone");
+  assert.deepEqual(calls, [true, false, true, false]);
+  link.close();
+});

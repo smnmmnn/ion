@@ -25,6 +25,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var headset: Headset?
     private var paused = false
     private var standingBy = false
+    private var micTakenBy: [String] = []
+    private var micUse = MicUseDebounce()
+    private var micWatch: Timer?
+    private var listening = false
+    private var mayListen: Bool { headset != nil && !paused && !standingBy && micTakenBy.isEmpty }
 
     // Conversation window
     private var gateOpen = false { didSet { updateMicRoute() } }
@@ -77,6 +82,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         core.connect()
         headsetMonitor.onChange = { [weak self] in self?.headsetChanged($0) }
         headsetMonitor.start()
+        micWatch = Timer.onMain(after: 1, repeats: true) { [weak self] _ in self?.checkMicUsers() }
         refreshMenu()
         Log.info("ion-ear started (mode: \(Config.listenMode.rawValue), core: \(Config.coreURL.absoluteString), recordAudio: \(Config.recordAudio))")
     }
@@ -287,25 +293,46 @@ final class AppController: NSObject, NSApplicationDelegate {
         self.headset = headset
         refreshMenu()
         guard !paused else { return }
-        if standingBy {
-            Log.info("headset: \(headset?.name ?? "none") (standing by for the phone)")
-            core.send(["type": "headset", "connected": headset != nil, "name": headset?.name ?? ""])
-            return
-        }
         if let headset {
-            Log.info("headset: \(headset.name) connected")
-            if Config.takeOverDefaults { headsetMonitor.makeDefault(headset) }
-            Earcon.headset.play()
-            startListening()
+            Log.info("headset: \(headset.name) connected\(standingBy ? " (standing by for the phone)" : micTakenBy.isEmpty ? "" : " (mic in use by \(micTakenBy.joined(separator: ", ")))")")
+            if Config.takeOverDefaults && mayListen { headsetMonitor.makeDefault(headset) }
             core.send(["type": "headset", "connected": true, "name": headset.name])
         } else {
             Log.info("headset: disconnected")
-            stopListening(reason: "headset")
             core.send(["type": "headset", "connected": false])
+        }
+        refreshListening(reason: "headset")
+    }
+
+    private func refreshListening(reason: String) {
+        if mayListen {
+            if !listening { startListening() }
+        } else if listening {
+            stopListening(reason: reason)
         }
     }
 
+    private func checkMicUsers() {
+        DispatchQueue.global(qos: .utility).async {
+            let others = MicUsers.others()
+            DispatchQueue.main.async { [weak self] in self?.micUsersSeen(others) }
+        }
+    }
+
+    private func micUsersSeen(_ others: [String]) {
+        guard let taken = micUse.observe(othersUsing: !others.isEmpty) else {
+            if micUse.taken && !others.isEmpty && others != micTakenBy { micTakenBy = others }
+            return
+        }
+        micTakenBy = taken ? others : []
+        Log.info(taken ? "mic: in use by \(others.joined(separator: ", ")), Ion steps aside" : "mic: free again")
+        core.send(["type": "mic_taken", "taken": taken, "by": micTakenBy])
+        refreshListening(reason: "mic in use")
+        refreshMenu()
+    }
+
     private func startListening() {
+        listening = true
         stem.activate()
         if Config.listenMode == .wake {
             mic.start()
@@ -314,6 +341,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func stopListening(reason: String) {
+        listening = false
         closeGate(reason: reason, silent: true)
         wake.stop()
         mic.stop()
@@ -326,7 +354,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: Conversation window
 
     private func openGate(reason: String) {
-        guard !paused, !standingBy, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
+        guard !paused, !standingBy, micTakenBy.isEmpty, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
         if !gateOpen {
             gateOpen = true
             wake.stop()
@@ -361,7 +389,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if Config.listenMode == .press || headset == nil {
             // No AirPods (a hotkey conversation on the Mac's own mic): never leave the mic open.
             mic.stop()
-        } else if !paused && !standingBy {
+        } else if mayListen {
             wake.start()
         }
         if !silent { Earcon.close.play() }
@@ -556,13 +584,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func setStandby(_ on: Bool) {
         guard on != standingBy else { return }
         standingBy = on
-        if on {
-            Log.info("standby: Ion is on the phone, mic released")
-            stopListening(reason: "phone")
-        } else {
-            Log.info("standby: over")
-            if headset != nil && !paused { startListening() }
-        }
+        Log.info(on ? "standby: Ion is on the phone, mic released" : "standby: over")
+        refreshListening(reason: "phone")
         refreshMenu()
     }
 
@@ -590,10 +613,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     // MARK: Menu bar
 
     private func refreshMenu() {
-        let symbol = paused ? "pause.circle" : standingBy ? "iphone" : gateOpen ? "waveform.circle.fill" : headset != nil ? "waveform" : "waveform.slash"
+        let symbol = paused ? "pause.circle" : standingBy ? "iphone" : !micTakenBy.isEmpty ? "mic.slash" : gateOpen ? "waveform.circle.fill" : headset != nil ? "waveform" : "waveform.slash"
         statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Ion")
         notch?.model.detail = [
-            paused ? "Paused" : standingBy ? "On the phone" : nil,
+            paused ? "Paused" : standingBy ? "On the phone" : micTakenBy.isEmpty ? nil : "Mic in use",
             headset?.name ?? "Mac microphone",
             core.connected ? nil : "ion-core not running",
         ].compactMap { $0 }.joined(separator: " · ")
@@ -602,6 +625,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Headset: \(headset?.name ?? "not connected")", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "Core: \(core.connected ? "connected" : "not running")", action: nil, keyEquivalent: "")
         if standingBy { menu.addItem(withTitle: "Standing by: Ion is on the phone", action: nil, keyEquivalent: "") }
+        if !micTakenBy.isEmpty { menu.addItem(withTitle: "Standing aside: mic in use by \(micTakenBy.joined(separator: ", "))", action: nil, keyEquivalent: "") }
         menu.addItem(withTitle: "Listening: \(Config.listenMode == .wake ? "wake phrase" : "stem press")", action: nil, keyEquivalent: "")
         if let hotkey { menu.addItem(withTitle: "Talk shortcut: \(hotkey.display)", action: nil, keyEquivalent: "") }
         if Config.recordAudio { menu.addItem(withTitle: "Recording audio", action: nil, keyEquivalent: "") }
@@ -628,12 +652,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func togglePause() {
         paused.toggle()
         if paused {
-            stopListening(reason: "paused")
             core.send(["type": "headset", "connected": false])
         } else if let headset {
-            if !standingBy { startListening() }
             core.send(["type": "headset", "connected": true, "name": headset.name])
         }
+        refreshListening(reason: "paused")
         refreshMenu()
     }
 

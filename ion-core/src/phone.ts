@@ -163,6 +163,7 @@ export class PhoneLink {
   private sessionId?: string;
   private heartbeat?: NodeJS.Timeout;
   onActiveChange?: (active: boolean) => void;
+  onCallChange?: (inCall: boolean) => void;
   private server?: Server;
   private awake?: ChildProcess;
   private droppedAt?: number;
@@ -176,6 +177,16 @@ export class PhoneLink {
 
   get active() {
     return this.connected || this.grace !== undefined;
+  }
+
+  get inCall() {
+    return this.sessionId !== undefined;
+  }
+
+  private setSession(id: string | undefined) {
+    const was = this.inCall;
+    this.sessionId = id;
+    if (this.inCall !== was) this.onCallChange?.(this.inCall);
   }
 
   send(msg: CoreMessage): boolean {
@@ -196,7 +207,7 @@ export class PhoneLink {
 
   private endPhoneSession(reason: string) {
     if (this.sessionId && currentSessionId() === this.sessionId) endSession(reason);
-    this.sessionId = undefined;
+    this.setSession(undefined);
   }
 
   private openEvents(req: IncomingMessage, res: ServerResponse) {
@@ -237,7 +248,7 @@ export class PhoneLink {
 
   private continueSession(previous: unknown) {
     if (typeof previous !== "string" || !/^[\w-]{1,40}$/.test(previous) || currentSessionId()) return;
-    this.sessionId = startSession({ from: "phone", continues: previous });
+    this.setSession(startSession({ from: "phone", continues: previous }));
     log("phone.session.continued", { sessionId: this.sessionId, continues: previous });
   }
 
@@ -272,7 +283,7 @@ export class PhoneLink {
     if (req.method === "POST" && path === "/phone/session") {
       const minted = await this.deps.mintSession();
       const update = phoneSessionUpdate(minted);
-      this.sessionId = startSession({ from: "phone", backend: minted.backend, model: minted.model, instructions: update.session.instructions, tools: update.session.tools.map((t) => t.name) });
+      this.setSession(startSession({ from: "phone", backend: minted.backend, model: minted.model, instructions: update.session.instructions, tools: update.session.tools.map((t) => t.name) }));
       log("phone.session.minted", { model: minted.model, sessionId: this.sessionId });
       return json(res, 200, { model: minted.model, token: minted.token, sessionId: this.sessionId, sessionUpdate: update });
     }

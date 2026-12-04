@@ -46,7 +46,7 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0020](0020-coerce-voice-tool-args.md): Voice tool arguments are coerced, not trusted
 - [0021](0021-drop-news-already-told.md): Drop queued updates the user already has
 - [0022](0022-ear-core-protocol.md): ion-ear and ion-core talk over a local, token-protected WebSocket
-- [0023](0023-headset-reported-twice.md): Greet only when the headset has just gone on
+- [0023](0023-headset-reported-twice.md): Greet only when the headset has just gone on (superseded by 0071)
 - [0024](0024-lookup-read-only-fast-path.md): Quick questions go to one read-only Claude call
 - [0025](0025-merge-with-uncommitted-changes.md): Merge an improvement even with uncommitted changes, by stashing them by name
 - [0026](0026-no-shell-user-words-as-arguments.md): Run programs without a shell; the user's words are only arguments
@@ -100,4 +100,5 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0067](0067-updates-never-lost-to-a-busy-reply.md): An update the voice model refused goes back in the queue
 - [0068](0068-phone-confirms-updates-by-the-reply.md): The phone confirms an update by its reply, and waits out short drops
 - [0069](0069-phone-page-plays-no-chime.md): The phone page plays no chime, because an audio context silences the call on iOS
-- [0070](0070-mac-ear-stands-by-for-the-phone.md): The Mac ear stands by while the phone page is open, so it never takes the AirPods back
+- [0070](0070-mac-ear-stands-by-for-the-phone.md): The Mac ear stands by during a phone call, so it never takes the AirPods back
+- [0071](0071-ion-steps-aside-for-calls.md): Ion steps aside while another app uses the mic, and doesn't greet when the AirPods connect

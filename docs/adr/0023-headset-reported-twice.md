@@ -1,6 +1,6 @@
 # Greet only when the headset has just gone on
 
-Status: Accepted. Recorded from code comments on 2026-12-02.
+Status: Superseded by [ADR 0071](0071-ion-steps-aside-for-calls.md) (Ion no longer greets when the AirPods connect). `Attention.headset` still counts only a fresh connection, which now starts the short hold before updates. Recorded from code comments on 2026-12-02.
 
 ## Context
 macOS often reports one headset connection twice. Each report would start a greeting. Two greetings at once start two replies, and the realtime backend fails them.
