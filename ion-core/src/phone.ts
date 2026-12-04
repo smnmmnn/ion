@@ -25,6 +25,7 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   "/link.js": { file: "link.js", type: "text/javascript; charset=utf-8" },
   "/turns.js": { file: "turns.js", type: "text/javascript; charset=utf-8" },
   "/where.js": { file: "where.js", type: "text/javascript; charset=utf-8" },
+  "/away.js": { file: "away.js", type: "text/javascript; charset=utf-8" },
   "/sw.js": { file: "sw.js", type: "text/javascript; charset=utf-8" },
   "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
   "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json" },
@@ -47,6 +48,7 @@ export const PAGE_EVENTS = new Set([
   "speech_heard",
   "voice_error",
   "voice_dropped",
+  "call_backgrounded",
   "events_reconnected",
   "push_error",
 ]);

@@ -1,6 +1,7 @@
 import { Outbox, reconnectDelay, StreamWatch } from "/link.js";
 import { Turns } from "/turns.js";
 import { whereText } from "/where.js";
+import { AwayGuard, MIC_TAKEN, TALK_HINT, wantsTalk, withoutTalk } from "/away.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = "ionPhoneToken";
@@ -15,11 +16,12 @@ let token = readPairing();
 let live;
 let events;
 
-async function api(path, { method = "GET", body } = {}) {
+async function api(path, { method = "GET", body, keepalive = false } = {}) {
   let res;
   try {
     res = await fetch(path, {
       method,
+      keepalive,
       headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
@@ -38,7 +40,7 @@ async function api(path, { method = "GET", body } = {}) {
 }
 
 const outbox = new Outbox({
-  post: (path, body) => api(path, { method: "POST", body }),
+  post: (path, body) => api(path, { method: "POST", body, keepalive: true }),
   onDropped: (count, reason) => console.warn(`ion: ${count} message(s) to the Mac dropped: ${reason}`),
 });
 
@@ -259,7 +261,18 @@ class Live {
         report("mic_error", { reason: err.name || "unknown" });
         throw new Error(err.name === "NotAllowedError" ? "Microphone blocked. Allow it in Settings, then tap Talk again." : `Microphone: ${err.message || err.name}`);
       }
-      pc.addTrack(this.mic.getAudioTracks()[0], this.mic);
+      if (this.stopping) {
+        this.mic.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const track = this.mic.getAudioTracks()[0];
+      track.addEventListener("ended", () => {
+        if (this.stopping) return;
+        report("mic_error", { reason: "microphone ended during the call" });
+        say("notice", MIC_TAKEN);
+        this.stop(0);
+      });
+      pc.addTrack(track, this.mic);
     } else {
       pc.addTransceiver("audio", { direction: "recvonly" });
     }
@@ -388,7 +401,7 @@ class Live {
     clearTimeout(this.overdueTimer);
     clearTimeout(this.dropTimer);
     clearTimeout(this.connectTimer);
-    setTimeout(() => {
+    const finish = () => {
       this.turns?.closed();
       this.open = false;
       this.mic?.getTracks().forEach((t) => t.stop());
@@ -396,8 +409,11 @@ class Live {
       if (live === this) live = undefined;
       $("talk").textContent = "Talk";
       $("talk").classList.remove("live");
+      $("talk-hint").hidden = true;
       if (this.sessionId) outbox.add("/phone/session/end", { sessionId: this.sessionId }).catch(() => {});
-    }, afterMs);
+    };
+    if (afterMs > 0) setTimeout(finish, afterMs);
+    else finish();
   }
 }
 
@@ -429,12 +445,14 @@ async function openLive(withMic) {
   live = next;
   try {
     await next.start(withMic);
-    if (withMic) {
+    if (withMic && !next.stopping) {
       $("talk").textContent = "Stop";
       $("talk").classList.add("live");
+      $("talk-hint").textContent = TALK_HINT;
+      $("talk-hint").hidden = false;
     }
   } catch (err) {
-    say("error", String(err.message || err));
+    if (!next.stopping) say("error", String(err.message || err));
     next.stop(0);
   }
   return next;
@@ -512,6 +530,28 @@ async function setupNotifications() {
   };
 }
 
+function talkIfAsked() {
+  if (!wantsTalk(location.hash)) return;
+  history.replaceState(null, "", location.pathname + location.search + withoutTalk(location.hash));
+  if (token && !live?.withMic) startLive(true);
+}
+
+const away = new AwayGuard();
+
+function leftIon() {
+  const call = live;
+  if (away.left(call)) {
+    call.stop(0);
+    report("call_backgrounded", { reason: call.withMic ? "talking" : "typing", ms: Date.now() - call.startedAt });
+  }
+  events?.abort();
+}
+
+function backInIon() {
+  const ended = away.back();
+  if (ended) say("notice", ended);
+}
+
 let poll;
 function boot() {
   if (!token) return showPairing();
@@ -521,10 +561,23 @@ function boot() {
   setupNotifications().catch(() => {});
   clearInterval(poll);
   poll = setInterval(() => document.visibilityState === "visible" && refreshTasks(), 5000);
+  talkIfAsked();
 }
 
-document.addEventListener("visibilitychange", reconnectNow);
-window.addEventListener("pageshow", reconnectNow);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") return leftIon();
+  backInIon();
+  reconnectNow();
+});
+window.addEventListener("pagehide", leftIon);
+window.addEventListener("hashchange", () => {
+  token = readPairing();
+  if (token) boot();
+});
+window.addEventListener("pageshow", () => {
+  backInIon();
+  reconnectNow();
+});
 window.addEventListener("online", reconnectNow);
 window.addEventListener("focus", reconnectNow);
 

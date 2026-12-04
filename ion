@@ -223,7 +223,13 @@ phone() {
       "$TS" serve --https=443 off 2>/dev/null || true
       say "The phone page is off the tailnet. ion-core still listens on 127.0.0.1:$PHONE_PORT only; remove ION_PHONE=1 from ion-core/.env to stop that too."
       ;;
-    pair) phone_checks; phone_pair_url ;;
+    pair)
+      phone_checks
+      phone_pair_url
+      echo "Talk link, for an iPhone Shortcut on the Action button or Lock Screen (opens Ion and starts Talk, after you unlock):"
+      echo "  $(phone_pair_url)&talk"
+      echo "Both links hold the pairing code: don't share them."
+      ;;
     rotate)
       rm -f "$ION_HOME/phone-token"
       node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],require("crypto").randomBytes(24).toString("hex")+"\n",{mode:0o600})' "$ION_HOME/phone-token"

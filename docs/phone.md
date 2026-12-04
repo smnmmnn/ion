@@ -30,7 +30,7 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
 
 ## Using it
 
-- **Talk:** tap Talk, allow the microphone, and speak as you would to the Mac ear. Tap Stop when you're done, or say goodbye.
+- **Talk:** tap Talk, allow the microphone, and speak as you would to the Mac ear. Tap Stop when you're done, or say goodbye. Keep Ion open while you talk: locking the phone or switching apps ends the call (see [Talking with the phone locked](#talking-with-the-phone-locked)).
   - Your AirPods have to be with the iPhone. iOS doesn't move them from the Mac for a web page's call, so while they're on the Mac, Talk doesn't start a call: the page says to say "Hey Ion" on the Mac, or to switch the AirPods to the iPhone in Control Center first. Typing still works.
 - **Type:** the text box sends to the same conversation. That helps on a train, or when Ion asks for a yes and you'd rather type it.
 - **Tasks:** the list shows what's running and what needs you. A task that's waiting for an answer has **Yes** and **No** buttons. A tap counts as your answer (logged as "tapped on the phone").
@@ -42,6 +42,28 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
 - **The Mac stands by during a phone call:** from Talk (or a typed message) until the call ends, the Mac ear lets go of the microphone and makes no sound, so it never pulls the AirPods away from the iPhone. Its menu bar icon shows a phone. With the page open but no call, "Hey Ion" still works on the Mac ([ADR 0070](adr/0070-mac-ear-stands-by-for-the-phone.md), [audio handoff](design/audio-handoff.md)).
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone.
+
+## Talking with the phone locked
+
+**It doesn't work, and can't with a web page.** iOS pauses a Home Screen web app as soon as the screen locks or you switch to another app, and turns its microphone off. A web page can't ask for more: background audio, CallKit (calls on the lock screen), PushKit and Siri are only for native apps from the App Store or Xcode.
+
+So the page is honest about it:
+- **While you talk**, a line above the Talk button says to keep Ion open.
+- **When the phone locks or you leave Ion**, the call ends straight away instead of hanging there deaf. The Mac ear stops standing by, so "Hey Ion" works there again, and updates wait in the queue (or come as notifications, if you turned them on) instead of going to a page you can't see.
+- **When you come back**, the conversation says the call ended because the phone locked, and Tap Talk carries on. Starting a new call after being away catches you up in one briefing, as usual.
+- **If something else takes the microphone** (a phone call, Siri), the call ends the same way and says so.
+
+### Talk from the Action button or Lock Screen
+
+The quickest way back in is a Shortcut that opens Ion and starts Talk. iOS still asks you to unlock (Face ID) before it opens the page.
+
+1. On the Mac, run `./ion phone pair`. Under the pairing link it prints a **Talk link**: the same link with `&talk` at the end. AirDrop or copy it to the iPhone.
+2. On the iPhone, open **Shortcuts → +**, add **Open URLs**, paste the Talk link, and name the shortcut "Talk to Ion".
+3. Put it where you can reach it: **Settings → Action Button → Shortcut**, or a Lock Screen or Control Center control (**Customize → Add a Control → Shortcut**). "Hey Siri, Talk to Ion" runs it too.
+
+The Shortcut opens Ion in Safari, not the Home Screen app (iOS gives Shortcuts no way to open a Home Screen web app), which is why the Talk link carries the pairing code. Treat the Shortcut like the pairing link: `./ion phone rotate` makes it stop working, and then you make it again with the new link. Once the page opens, it takes `talk` out of the address, so a reload doesn't start a second call. If iOS doesn't let Ion's voice play until a tap, the page says "Tap anywhere to hear Ion."
+
+A native iPhone app could do more: keep a call going with the phone locked (CallKit and background audio, with the orange dot and a call on the lock screen), and start Talk from Siri without unlocking. That's step 4, "pocket mode", in [the iPhone proposal](iphone-handoff.md). It isn't built.
 
 ## Notifications
 
@@ -82,6 +104,7 @@ The phone can only reach Ion while the Mac is awake, online and running Tailscal
 
 Tailscale drops for a moment when the phone switches between Wi-Fi and mobile data, or walks out of range.
 
+- **Locking the phone:** the page closes its link to the Mac when it's hidden, so updates wait instead of going to a page iOS has paused, and it reconnects when you're back.
 - **Dropped events:** the Mac sends a heartbeat every 15 seconds. If the page hears nothing for 45 seconds, it treats the link as dead and reconnects, waiting 1, 2, 4, up to 15 seconds between tries. It also reconnects straight away when the page comes back to the front, the phone goes back online, or the app is reopened. After reconnecting it re-sends its push subscription and refreshes the task list.
 - **A short drop isn't the end:** ion-core waits 20 seconds before it treats the phone as gone. In that time the conversation stays open, and updates wait in the queue instead of going to the Mac. After 20 seconds the conversation ends and updates go back to the Mac or to notifications.
 - **Nothing you said is lost:** what you say and hear is sent to the Mac in order, and kept on the phone while the Mac can't be reached (up to 10 minutes or 200 lines).
@@ -96,6 +119,7 @@ What the page reports, so problems on the phone show up in the Mac's log (`phone
 - `announce_spoken` (with how long it took), `announce_shown`, `announce_failed` (with why)
 - `audio_blocked` and `audio_unblocked` (iOS didn't let Ion's voice play until a tap), `mic_error`, `voice_error` (including a call that hasn't connected after 10 s, with its connection states), `voice_dropped`
 - `voice_connected` (how long the call took to connect) and `speech_heard` (the first time the voice model heard you speak in a call)
+- `call_backgrounded`: the phone locked or you left Ion during a call, so the page ended it (`reason` is `talking` or `typing`, `ms` is how long the call had run). A microphone that iOS took away mid-call is logged as `mic_error`.
 - `events_reconnected` (how long the link was down), `push_error`
 
 From ion-core itself: `phone.dropped`, `phone.reconnected`, `phone.disconnected`, `phone.session.continued`, `phone.session.end_ignored`, and for notifications `phone.push.sent`, `phone.push.refused` (with the push service's reason, such as `BadJwtToken`), `phone.push.error` (network errors), `phone.push.skipped` (page open or AirPods on) and `phone.push.undelivered`. A push service that's busy (429, 5xx) or unreachable is tried twice more, after 1 and 4 seconds. **Send a test** says why a notification wasn't delivered.
@@ -143,6 +167,6 @@ On 3 Dec 2026, a second ion-core from the branch ran with a temporary home and p
 ## Known limits
 
 - **One conversation at a time.** During a phone call the Mac ear stands by; otherwise the Mac has Ion when its AirPods are on it.
-- **No "hey Ion" and no pocket listening.** iOS stops the page soon after the screen locks. Notifications cover that gap. Tap one to open Ion.
+- **No talking with the phone locked, no "hey Ion" and no pocket listening.** iOS turns the page's microphone off when the screen locks or you switch apps, and the call ends ([details](#talking-with-the-phone-locked)). Notifications cover that gap: tap one to open Ion, or use the Talk Shortcut.
 - **The pairing code is kept per app.** Safari and the Home Screen app keep separate storage. If the Home Screen app asks for a code, paste the link or code into it.
 - If the Mac sleeps or Tailscale drops, the page says "Mac unreachable".
