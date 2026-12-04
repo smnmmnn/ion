@@ -257,3 +257,12 @@ test("the phone counts as in a call from Talk until it ends the call or goes awa
   assert.deepEqual(calls, [true, false, true, false]);
   link.close();
 });
+
+test("the phone's task list says where Ion is and how many updates wait", async () => {
+  const { call, link } = await start({ whereIon: () => ({ where: "mac", waiting: 2 }) });
+  const body = await (await call("/phone/tasks")).json();
+  assert.equal(body.where, "mac");
+  assert.equal(body.waiting, 2);
+  assert.equal((await call("/where.js", {}, "")).status, 200);
+  link.close();
+});

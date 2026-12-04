@@ -14,7 +14,7 @@ On 4 Dec, Talk on the phone connected but stayed silent. The AirPods were moving
 
 ## Consequences
 - During a phone call, "Hey Ion" and the talk shortcut don't work on the Mac.
-- While the page is open but not in a call, updates still go to the page, not the Mac. Routing updates to where the AirPods are is phase 2 of the design note.
+- An open page without a call gets no updates ([ADR 0073](0073-one-record-of-where-ion-is.md)).
 
 ## Where
 - `ion-core/src/phone.ts`: `PhoneLink.inCall`, `onCallChange`

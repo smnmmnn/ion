@@ -24,6 +24,7 @@ const STATIC_FILES: Record<string, { file: string; type: string }> = {
   "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
   "/link.js": { file: "link.js", type: "text/javascript; charset=utf-8" },
   "/turns.js": { file: "turns.js", type: "text/javascript; charset=utf-8" },
+  "/where.js": { file: "where.js", type: "text/javascript; charset=utf-8" },
   "/sw.js": { file: "sw.js", type: "text/javascript; charset=utf-8" },
   "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
   "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json" },
@@ -76,6 +77,7 @@ export interface PhoneDeps {
   runTool: (name: string, args: string) => Promise<unknown>;
   mintSession: () => Promise<MintedSession>;
   tailnetUser?: string;
+  whereIon?: () => { where: string; waiting: number };
   graceMs?: number;
 }
 
@@ -278,7 +280,7 @@ export class PhoneLink {
     if (req.method === "GET" && path === "/phone/events") return this.openEvents(req, res);
     if (req.method === "GET" && path === "/phone/tasks") {
       const overview = taskOverview(store.list(), workers.pendingDecisions(), Date.now(), { recentLimit: 8 });
-      return json(res, 200, { ...overview, tasks: overview.tasks.map(({ instructions: _i, ...t }) => t) });
+      return json(res, 200, { ...overview, tasks: overview.tasks.map(({ instructions: _i, ...t }) => t), ...this.deps.whereIon?.() });
     }
     if (req.method === "POST" && path === "/phone/session") {
       const minted = await this.deps.mintSession();

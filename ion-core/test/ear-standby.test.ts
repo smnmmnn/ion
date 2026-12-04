@@ -18,8 +18,8 @@ test("ion-core tells the ear to stand by during a phone call, again whenever the
 test("the Mac ear isn't sent an update while another app has its mic, or in the first seconds after the AirPods connect", () => {
   const server = read("../src/server.ts");
   assert.match(server, /return macMicTakenBy\.length === 0 && now >= earSettlesAt;/);
-  assert.match(server, /if \(!phone\?\.active\) return msg\.type === "announce" && !earCanSpeak\(\) \? false : sendToEar\(msg\);/);
-  assert.match(server, /if \(fresh\) \{\s+earSettlesAt = Date\.now\(\) \+ HEADSET_SETTLE_MS;/);
+  assert.match(server, /if \(route === "mac"\) return msg\.type === "announce" && !earCanSpeak\(\) \? false : sendToEar\(msg\);/);
+  assert.match(server, /if \(fresh\) earSettlesAt = Date\.now\(\) \+ HEADSET_SETTLE_MS;/);
   assert.match(server, /case "mic_taken":\s+macMicTakenBy = msg\.taken/);
 });
 

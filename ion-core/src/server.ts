@@ -21,6 +21,7 @@ import { ToolHandler } from "./tools.js";
 import { taskOverview } from "./overview.js";
 import { Workers } from "./workers.js";
 import { Controls } from "./controls.js";
+import { isArrival, routeFor, whereIonIs, type Where } from "./where.js";
 import { ensurePhoneToken, PhoneLink, pushForDecision, pushForTaskFinished } from "./phone.js";
 import { PhonePush } from "./push.js";
 
@@ -73,6 +74,7 @@ workers.onDecisionClosed = (decisionId) => {
 let ear: WebSocket | undefined;
 let macHeadset = false;
 let macMicTakenBy: string[] = [];
+let where: Where = "nowhere";
 let earSettlesAt = 0;
 const HEADSET_SETTLE_MS = 10_000;
 
@@ -87,6 +89,7 @@ const phone = config.phone
       runTool: (name, args) => tools.handle(name, args),
       mintSession: () => mintRealtimeSession(store, workers),
       tailnetUser: config.phoneTailnetUser,
+      whereIon: () => ({ where, waiting: attention.pendingCount() }),
     })
   : undefined;
 if (phone) {
@@ -100,12 +103,10 @@ if (phone) {
   } catch (err) {
     log("phone.transcripts_error", { error: String(err) });
   }
-  phone.onActiveChange = (active) => {
-    attention.headsetOn = active || macHeadset;
-  };
   phone.onCallChange = (inCall) => {
     log("phone.call", { inCall });
     sendToEar({ type: "standby", on: inCall });
+    relocate();
   };
 }
 
@@ -133,9 +134,25 @@ function sendToEar(msg: CoreMessage): boolean {
   return true;
 }
 
+function earConnected() {
+  return ear !== undefined && ear.readyState === ear.OPEN;
+}
+
+function relocate() {
+  const next = whereIonIs({ phoneInCall: phone?.inCall ?? false, macHeadset, earConnected: earConnected() });
+  if (next === where) return;
+  const from = where;
+  where = next;
+  attention.headsetOn = next !== "nowhere";
+  log("ion.where", { from, to: next });
+  if (isArrival(from, next) && process.uptime() > 15) attention.welcomeBack(lastHeard());
+}
+
 function deliver(msg: CoreMessage): boolean {
-  if (!phone?.active) return msg.type === "announce" && !earCanSpeak() ? false : sendToEar(msg);
-  const sent = phone.send(msg);
+  const route = routeFor(msg.type, where);
+  if (route === "queue") return false;
+  if (route === "mac") return msg.type === "announce" && !earCanSpeak() ? false : sendToEar(msg);
+  const sent = phone?.send(msg) ?? false;
   if (sent && msg.type === "announce" && msg.decisionId) workers.markAnnounced(msg.decisionId);
   return sent;
 }
@@ -148,18 +165,16 @@ async function onEarMessage(msg: EarMessage) {
       log("ear.hello", { version: msg.version, listenMode: msg.listenMode });
       break;
     case "headset": {
+      const fresh = msg.connected && !macHeadset;
       macHeadset = msg.connected;
-      if (phone?.active) {
-        log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, phoneActive: true });
-        break;
-      }
-      const fresh = attention.headset(msg.connected);
-      log(msg.connected ? "headset.connected" : "headset.disconnected", { name: msg.name, ...(msg.connected && !fresh ? { repeat: true } : {}) });
-      if (!msg.connected) endSession("headset disconnected");
-      if (fresh) {
-        earSettlesAt = Date.now() + HEADSET_SETTLE_MS;
-        if (process.uptime() > 15) attention.welcomeBack(lastHeard());
-      }
+      log(msg.connected ? "headset.connected" : "headset.disconnected", {
+        name: msg.name,
+        ...(msg.connected && !fresh ? { repeat: true } : {}),
+        ...(phone?.inCall ? { phoneInCall: true } : {}),
+      });
+      if (!msg.connected && where === "mac") endSession("headset disconnected");
+      if (fresh) earSettlesAt = Date.now() + HEADSET_SETTLE_MS;
+      relocate();
       break;
     }
     case "mic_taken":
@@ -167,7 +182,7 @@ async function onEarMessage(msg: EarMessage) {
       log("mac.mic_taken", { taken: msg.taken, by: macMicTakenBy });
       break;
     case "voice_state":
-      if (!phone?.active) attention.setVoiceState(msg.state);
+      if (where !== "phone") attention.setVoiceState(msg.state);
       break;
     case "transcript":
       if (msg.role === "user" && echoesHint(msg.text)) {
@@ -179,7 +194,7 @@ async function onEarMessage(msg: EarMessage) {
       break;
     case "event":
       log(`ear.${msg.name}`, msg.data ?? {});
-      if (msg.name === "realtime_closed" && !phone?.active) endSession("realtime closed");
+      if (msg.name === "realtime_closed" && where !== "phone") endSession("realtime closed");
       if (msg.name === "interrupted") attention.interrupted(lastHeard()?.at);
       if (msg.name === "announce_failed" && typeof msg.data?.id === "string") attention.notSpoken(msg.data.id);
       break;
@@ -363,10 +378,10 @@ server.on("upgrade", (req, socket, head) => {
       ear = undefined;
       macHeadset = false;
       macMicTakenBy = [];
-      if (phone?.active) return log("ear.disconnected", { phoneActive: true });
-      endSession("ear disconnected");
-      attention.headsetOn = false;
-      log("ear.disconnected");
+      const wasMac = where === "mac";
+      relocate();
+      if (wasMac) endSession("ear disconnected");
+      log("ear.disconnected", phone?.inCall ? { phoneInCall: true } : {});
     });
   });
 });

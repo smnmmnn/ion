@@ -1,5 +1,6 @@
 import { Outbox, reconnectDelay, StreamWatch } from "/link.js";
 import { Turns } from "/turns.js";
+import { whereText } from "/where.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = "ionPhoneToken";
@@ -75,7 +76,14 @@ function showApp() {
   $("controls").hidden = false;
 }
 
+function renderWhere(overview) {
+  const text = whereText(overview);
+  $("where").textContent = text;
+  $("where").hidden = !text;
+}
+
 function renderTasks(overview) {
+  renderWhere(overview);
   const list = $("tasks");
   list.replaceChildren();
   const rows = overview.tasks.filter((t) => t.group !== "recent").concat(overview.tasks.filter((t) => t.group === "recent").slice(0, 5));

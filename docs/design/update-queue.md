@@ -45,7 +45,7 @@ AirPods in means work, AirPods out means work stops ([ADR 0072](../adr/0072-airp
 - **Questions stay separate.** They're asked right after the briefing, one by one, as before. Decisions are never bundled. Built for coming back after the AirPods were out ([Coming back](#coming-back)); not yet for updates that pile up while the user is in a conversation.
 - **A briefing talked over is said again,** since it carries the news. A briefing isn't dropped when the user asks about one of its tasks.
 
-Not covered yet: the phone. An open phone page gets updates one at a time, as text when no call is running, and no briefing.
+On the phone, starting a call with Ion after being away is the same arrival: the briefing comes to the phone. An open page without a call gets no updates; it shows how many are waiting ([audio handoff](audio-handoff.md)).
 
 ## Next steps (not built)
 
