@@ -5,7 +5,7 @@ A skill is a written how-to that tasks follow for one kind of job, like checking
 ## Where skills live
 
 - **The skills repo** (planned: a separate `ion-skills` repository). It holds the skill folders and one manifest, `registry.json`, that lists them. Keeping skills apart from Ion's code lets people add or fix a skill without touching ion-core, and lets Ion read the list without cloning its own repo.
-- **This repo** keeps a seed copy in `skills/registry.json` and the skills Ion ships with (LinkedIn, Mac apps, Ion review, listen-in, and catching up on Claude.ai chats). Until the skills repo exists, that seed copy is the registry.
+- **This repo** keeps a seed copy in `skills/registry.json` and the skills Ion ships with (LinkedIn, Mac apps, Ion review, and catching up on Claude.ai chats). Until the skills repo exists, that seed copy is the registry.
 
 ## The manifest
 
