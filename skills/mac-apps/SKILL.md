@@ -26,6 +26,18 @@ For one action inside an app (a new chat, a new document, a search), look for th
 
 Computer use (mcp__computer-use__*) is never available in background tasks: Ion refuses it there. If a task truly needs an app that only clicking can reach, say the user can open the task with "my controls" to do it on screen. There it works only in allowed apps (at first Grok Bot, Notion, Figma, Messages) and, by default, only looks: clicks and typing need full control, and then each one is asked.
 
+## Installing apps and getting through installers
+
+Most installs need no clicking at all. Do them from the shell, in this order:
+
+1. **Homebrew**, if it has the app: `brew search --cask <name>`, then `brew install --cask <name>`.
+2. **A disk image (`.dmg`) with an app to drag into Applications:** `hdiutil attach -nobrowse -readonly <file>.dmg` prints the mount point; copy the app with `ditto "/Volumes/<Vol>/<App>.app" "/Applications/<App>.app"`, then `hdiutil detach "/Volumes/<Vol>"`. Remove the quarantine flag only for an app the user asked for from its official site: `xattr -dr com.apple.quarantine "/Applications/<App>.app"`.
+3. **A zip:** `ditto -x -k <file>.zip <folder>`, then copy the app as above.
+4. **A package (`.pkg`):** check it first with `pkgutil --check-signature <file>.pkg`. Installing it needs an administrator password (`sudo installer -pkg <file>.pkg -target /`), which a task must never type. Stop, open it for the user with `open <file>.pkg`, and say the installer is waiting for them.
+5. **An installer app that only works by clicking** (a setup wizard in its own window): background tasks can't click. Say the user can open the task with "my controls"; there it needs full control on and the installer app on the computer-use allowlist, and every click is asked.
+
+After installing, check it's there (`ls /Applications | grep -i <name>` or `mdfind`) and say the version. Name the install plainly in the step so the user can say yes or no. Only install what the user asked for, from the maker's own site or Homebrew; never run a downloaded install script you haven't read.
+
 ## Before reading what's on screen
 
 Reading an app's window needs Screen Recording, and clicking through it needs Accessibility. `./ion permissions` asks for both at setup. Check before you rely on them, so the task doesn't hang on a macOS question nobody is there to answer:

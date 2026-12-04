@@ -31,6 +31,15 @@ test("the Mac apps skill reads Notes through AppleScript, not the locked databas
   assert.match(text, /Never open the Notes database/);
 });
 
+test("installers go to a task that installs without clicking, never typing the Mac password (f37)", () => {
+  assert.match(INSTRUCTIONS, /Installing a Mac app doesn't need clicking/);
+  const skill = readFileSync(fileURLToPath(new URL("../../skills/mac-apps/SKILL.md", import.meta.url)), "utf8");
+  assert.match(skill, /brew install --cask/);
+  assert.match(skill, /hdiutil attach/);
+  assert.match(skill, /administrator password .*must never type/);
+  assert.match(skill, /my controls/);
+});
+
 test("eval flags saying apps can't be used", () => {
   const rules = (text: string) => checkTurns([{ input: { kind: "user", text: "Use the Claude app for that" }, output: [{ type: "say", text }] }]).map((i) => i.rule);
   assert.deepEqual(rules("Sorry, I can't use desktop apps."), ["apps_refused"]);
