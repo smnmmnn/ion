@@ -10,6 +10,8 @@ import { COST_PERIODS, spending, type CostPeriod } from "./costs.js";
 import { checkSpoken } from "./heard.js";
 import { lookup } from "./lookup.js";
 import { RECALL_TASK_PROMPT } from "./record.js";
+import { recallIndex } from "./recall.js";
+import { log } from "./log.js";
 import { template } from "./phrasing.js";
 import { Controls } from "./controls.js";
 import { findOutsideSessions } from "./sessions.js";
@@ -82,17 +84,34 @@ const TOOLS: Tool[] = [
   {
     name: "recall",
     description:
-      "Start a background task that goes through all of the user's history for one question: every conversation with Ion, every Ion task, their Claude memory and every Claude Code session. Read-only, takes a few minutes, and the answer is reported when it finishes. Use it when lookup didn't find something about the past or only read part of it, or when the user asks you to dig through their history.",
-    properties: { question: { type: "string", description: "The question, complete and self-contained, with any names, projects or dates the user mentioned and what lookup already found." } },
+      "Answer a question about the past or about the user from their history: every conversation with Ion, every Ion task, their Claude memory and every prompt they typed into Claude Code. Returns at once with the best matching passages and when they were said. With deep true it instead starts a read-only task that goes through everything, including the full Claude Code sessions, and reports in a few minutes.",
+    properties: {
+      question: { type: "string", description: "The question, complete and self-contained, with any names, projects or dates the user mentioned." },
+      since: { type: "string", description: "Only from this date on (YYYY-MM-DD), when the user named a time." },
+      until: { type: "string", description: "Only up to this date (YYYY-MM-DD)." },
+      deep: { type: "boolean", description: "True when the passages from a quick recall didn't answer it, or the user wants you to dig through their history. Put what the quick recall found into question." },
+    },
     required: ["question"],
     run(a, { workers }) {
       const question = str(a.question);
       if (!question) return { error: "What should I look for?" };
+      const started = Date.now();
+      const found = yes(a.deep) ? undefined : recallIndex.search(question, { since: a.since ? str(a.since) : undefined, until: a.until ? str(a.until) : undefined });
+      log("recall.search", { question, deep: !found, hits: found?.hits ?? 0, ms: Date.now() - started });
+      if (found?.hits) {
+        return {
+          passages: found.text,
+          note: "Answer from these if they answer the question, saying when it was said. If they don't, call recall again with deep true; never guess.",
+        };
+      }
       const task = workers.dispatch(`recall: ${question.slice(0, 40)}`, `${RECALL_TASK_PROMPT} ${question}`, homedir(), undefined, {
         readOnly: true,
         budgetUsd: RECALL_BUDGET_USD,
       });
-      return { task_id: task.id, note: "It has started. Say in a few words that you're going through their history; the answer comes when it finishes." };
+      return {
+        task_id: task.id,
+        note: `${found ? "Nothing matched at once, so a" : "A"} search through all of their history has started. Say in a few words that you're going through their history; the answer comes when it finishes.`,
+      };
     },
   },
   {

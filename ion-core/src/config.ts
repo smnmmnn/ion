@@ -10,6 +10,7 @@ const expand = (p: string) => (p.startsWith("~") ? join(homedir(), p.slice(1)) :
 export const config = {
   port: Number(process.env.ION_PORT ?? 7811),
   home: expand(process.env.ION_HOME ?? "~/.ion"),
+  claudeDir: expand(process.env.CLAUDE_CONFIG_DIR ?? "~/.claude"),
   openaiKey: process.env.OPENAI_API_KEY ?? "",
   openaiAdminKey: process.env.OPENAI_ADMIN_KEY ?? "",
   realtimeModel: process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1",

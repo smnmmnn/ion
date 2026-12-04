@@ -1,8 +1,6 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { config } from "./config.js";
 
-const CLAUDE = join(homedir(), ".claude");
+const CLAUDE = config.claudeDir;
 
 export function recordMap(): string {
   return `Where the user's past lives (all plain files on this Mac, read-only for you):
@@ -18,7 +16,7 @@ export const RECALL_TASK_PROMPT = `Go through the user's history to answer one q
 
 ${recordMap()}
 
-Start with Ion's conversations and the Claude memory, then what they typed into Claude Code, then the full sessions. Follow the trail: one hit often names the project, person or date that finds the next. Stop when you have the answer and can say where it came from; if it isn't anywhere, say what you searched.
+Start with the search_record tool, which searches Ion's conversations and tasks, the Claude memory and what they typed into Claude Code in one go; then Grep the full sessions. Follow the trail: one hit often names the project, person or date that finds the next. Stop when you have the answer and can say where it came from; if it isn't anywhere, say what you searched.
 
 Your SPOKEN SUMMARY is the answer itself, with when and where it was said, not a description of the search.
 

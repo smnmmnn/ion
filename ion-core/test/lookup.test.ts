@@ -41,6 +41,6 @@ test("questions about the past are answered from the record of conversations and
   assert.ok(LOOKUP_PROMPT.includes(`${config.home}/tasks.json`));
   assert.match(LOOKUP_PROMPT, /"said\.user"/);
   const { INSTRUCTIONS } = await import("../src/realtime.js");
-  assert.match(INSTRUCTIONS, /Questions about the past[^\n]*call lookup/);
+  assert.match(INSTRUCTIONS, /Questions about the past[^\n]*call recall\. It answers at once/);
   assert.doesNotMatch(INSTRUCTIONS, /Saved: /);
 });

@@ -8,6 +8,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { parseMode } from "./computer-use.js";
 import { heardUser, lastHeard } from "./heard.js";
+import { recallIndex } from "./recall.js";
 import { currentSessionId, endSession, log, onSessionEnded, phoneTranscriptsWritable, sessionsDir, startSession, syncPhoneTranscripts } from "./log.js";
 import { Retro } from "./retro.js";
 import type { CoreMessage, EarMessage } from "./protocol.js";
@@ -43,6 +44,7 @@ function authorized(req: IncomingMessage) {
 
 const store = new TaskStore();
 const attention = new Attention(join(config.home, "updates.json"));
+recallIndex.refresh(true);
 const workers = new Workers(store, attention);
 const feedback = new FeedbackLoop(workers, {
   notify: (text, urgency) => attention.push(text, urgency),

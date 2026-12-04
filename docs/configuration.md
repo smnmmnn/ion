@@ -30,6 +30,7 @@ ion-core reads `ion-core/.env`. `ion-core/.env.example` lists the settings.
 | `ION_EVAL_CASES` | `~/.ion/eval-cases` | Where eval cases (conversation transcripts) are kept, outside the repo |
 | `ION_PORT` | `7811` | Port ion-core listens on (this Mac only) |
 | `ION_HOME` | `~/.ion` | Where tasks, settings and logs live |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's folder, the same setting Claude Code uses. Ion reads your Claude memory and Claude Code history from it to answer questions about the past ([recall](design/recall.md)) |
 | `ION_PHONE` and the other `ION_PHONE_*` settings | off | The phone prototype. See [Ion on your phone](phone.md#settings) |
 | `ION_RELOAD_DEBOUNCE_MS`, `ION_RELOAD_BUSY_POLL_MS`, `ION_RELOAD_TYPECHECK` | see [Development](development.md) | `npm run dev` only |
 

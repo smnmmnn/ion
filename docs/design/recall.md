@@ -50,9 +50,9 @@ The record is what already exists: conversations, tasks, task sessions. Nothing 
 
 | | What it is | Who reads | Time | For |
 |---|---|---|---|---|
-| **recall, fast** | What the `recall` voice tool (built, see 1b below) does first once the index exists: ion-core searches the record itself, with no model in between, and returns the best few passages with their date | the voice model | well under a second | "What did I say about Magnus?", "What was the name of that café?", "What did we decide on the pitch?" |
+| **recall** | The `recall` voice tool: ion-core searches the record itself, with no model in between, and returns the best few passages with their date | the voice model | well under a second | "What did I say about Magnus?", "What was the name of that café?", "What did we decide on the pitch?" |
 | **lookup** | As now, plus the record, through the same search exposed to the agent as a tool | Haiku | seconds | questions that also need mail, calendar or meetings: "What did Mia say, and did I answer?" |
-| **recall, deep** | A read-only Claude Code task that reads as much of the record as it needs; what `recall` does today | Claude Code | minutes | "Pull together everything I said about the pitch this month", "Do the LinkedIn report the way we did it last week" |
+| **recall, deep** | A read-only Claude Code task that reads as much of the record as it needs; what `recall` does with deep true, or when nothing matches | Claude Code | minutes | "Pull together everything I said about the pitch this month", "Do the LinkedIn report the way we did it last week" |
 
 **How recall works:**
 
@@ -102,7 +102,7 @@ This settles whether Haiku is strong enough to drive the search and how often re
 
 1. **Point at the record.** Built: lookup searches past conversations and tasks for questions about the past, the voice model sends those questions to lookup, and "remember X" is said back instead of saved. This answers "what did I say about…", at today's lookup speed.
 1b. **Claude memory and history, and the `recall` tool.** Built: one map of the record (`recordMap` in `ion-core/src/record.ts`) that both lookup and tasks use, covering the Claude memory files, `history.jsonl` and every Claude Code session. When lookup comes up short, the voice model starts `recall` straight away: a read-only task (no shell, edits or browser, $2 cap) that goes through all of it and reports the answer.
-2. **The recall index.** `recall` answers from the index first, in well under a second, and starts the deep task only when the index has nothing that answers. The same search becomes a tool for lookup and tasks.
+2. **The recall index.** Built (`ion-core/src/recall.ts`): BM25 over Ion's conversations, updates, lookups and tasks, the Claude memory files and `history.jsonl`, in memory. On real data it builds in about 150 ms (4,300 entries) and answers in 1 to 3 ms. `recall` answers from it and goes deep only when asked or when nothing matches. A date range also lists that period's tasks. The same search is `search_record` for lookup and for the deep task: lookup questions about the past went from 8 to 19 s and several searches to about 6 s and one. Secrets pasted into Claude Code (tokens, keys, passwords in URLs) are replaced with `[secret]` on the way out.
 3. **The recall eval**, before deciding the lookup model and whether to add embeddings.
 4. **Converge:** tasks get their conversation, repeat requests look up the last time, and the voice model is told about recall next to the recent-tasks list.
 5. **Forgetting and redaction**, once those decisions are made.

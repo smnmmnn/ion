@@ -6,6 +6,7 @@ import { notice } from "./phrasing.js";
 import { classify, isReadOnlyTool, WORKER_PERMISSIONS } from "./policy.js";
 import { settings, type Autonomy } from "./settings.js";
 import path from "node:path";
+import { recordServer } from "./recall.js";
 import { isActive, TaskStore, type Task, type TaskExtras } from "./store.js";
 
 const WORKER_PROMPT = `You are a background worker for Ion, a voice-first assistant. The user is away from the screen and hears about your work only through short spoken updates.
@@ -401,6 +402,7 @@ export class Workers {
           model: config.workerModel,
           maxBudgetUsd: task.budgetUsd,
           disallowedTools: task.readOnly ? READ_ONLY_BLOCKED : undefined,
+          mcpServers: task.readOnly ? { record: recordServer } : undefined,
           // The user's own Chrome via Claude in Chrome, for sites without an API.
           extraArgs: config.workerChrome && !task.readOnly ? { chrome: null } : undefined,
           title: task.sessionId ? undefined : `[ion ${task.id}] ${task.title}`,
