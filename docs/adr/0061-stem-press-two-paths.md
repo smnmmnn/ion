@@ -11,7 +11,7 @@ macOS also sends events that aren't presses: a "play" or a mute change a few sec
 - `StemControls` listens on both paths: the play, pause and play/pause remote commands, and the input-mute handler. It claims "now playing" so presses come to Ion rather than to a music app.
 - It registers the mute handler again each time the mic starts (`MicCapture.onStarted` → `StemControls.inputStarted`).
 - Ion never mutes. A mute gesture is a press: Ion unmutes the mic right away so it keeps sending sound. Unmuting calls the handler again on the same thread, so a lock (`unmuting`) marks Ion's own unmute and the handler ignores it.
-- `StemPressFilter` decides which raw events count: nothing for 6 s after the headset connects (`connectGrace`), and one press per 0.5 s across all paths (`duplicateWindow`). It has no MediaPlayer or AVFAudio in it, so it is tested without AirPods.
+- `StemPressFilter` decides which raw events count: nothing for 10 s after the headset connects (`connectGrace`; 6 s until [ADR 0074](0074-stem-presses-that-come-on-their-own.md)), and one press per 0.5 s across all paths (`duplicateWindow`). It has no MediaPlayer or AVFAudio in it, so it is tested without AirPods.
 - Every raw event is logged with its path (`stem: play/pause`, `stem: mute`, `stem: unmute`), so a press that goes missing shows which path it should have come through.
 
 ## Consequences

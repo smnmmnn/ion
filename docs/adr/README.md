@@ -104,3 +104,4 @@ To add one: copy the shape of an existing record, take the next number, and add 
 - [0071](0071-ion-steps-aside-for-calls.md): Ion steps aside while another app uses the mic, and doesn't greet when the AirPods connect
 - [0072](0072-airpods-out-means-work-stops.md): AirPods out means work stops: updates wait, and coming back is one briefing
 - [0073](0073-one-record-of-where-ion-is.md): One record of where Ion is (phone call, Mac, nowhere), and updates go there
+- [0074](0074-stem-presses-that-come-on-their-own.md): Stem presses that come on their own: a longer connect grace, and media presses off after two silent press-opened conversations

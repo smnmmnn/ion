@@ -29,6 +29,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var micUse = MicUseDebounce()
     private var micWatch: Timer?
     private var listening = false
+    private var silentPresses = SilentPressWindows()
+    private var gateOpenedBy = ""
+    private var spokeInGate = false
     private var mayListen: Bool { headset != nil && !paused && !standingBy && micTakenBy.isEmpty }
 
     // Conversation window
@@ -182,6 +185,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         realtime.onSpeechStarted = { [weak self] in
             guard let self else { return }
             self.userSpeaking = true
+            self.spokeInGate = true
             self.awaitingReply = false
             // Speaking is the clearer answer: drop a gesture that hasn't been sent yet, and stop watching.
             if let held = self.heldGesture {
@@ -294,6 +298,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         refreshMenu()
         guard !paused else { return }
         if let headset {
+            silentPresses.reset()
+            stem.ignoreMediaKeys = false
             Log.info("headset: \(headset.name) connected\(standingBy ? " (standing by for the phone)" : micTakenBy.isEmpty ? "" : " (mic in use by \(micTakenBy.joined(separator: ", ")))")")
             if Config.takeOverDefaults && mayListen { headsetMonitor.makeDefault(headset) }
             core.send(["type": "headset", "connected": true, "name": headset.name])
@@ -367,6 +373,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard !paused, !standingBy, micTakenBy.isEmpty, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
         if !gateOpen {
             gateOpen = true
+            gateOpenedBy = reason
+            spokeInGate = false
             wake.stop()
             if !mic.running { mic.start() }
             ensureRealtime()
@@ -391,6 +399,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         closeTimer?.invalidate()
         guard gateOpen else { return }
         gateOpen = false
+        if silentPresses.closed(openedByPress: gateOpenedBy == "press", userSpoke: spokeInGate) {
+            stem.ignoreMediaKeys = true
+            Log.info("stem: two press-opened conversations in a row had nothing said; media presses are off until the AirPods reconnect (the mute gesture, \"Hey Ion\" and \(Config.hotkey) still work)")
+            core.event("stem_media_off")
+        }
         userSpeaking = false
         awaitingReply = false
         afterReply = .none

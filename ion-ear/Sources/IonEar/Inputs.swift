@@ -170,7 +170,7 @@ nonisolated struct StemPressFilter {
     enum Source: String, Sendable { case play, pause, playPause = "play/pause", mute, unmute }
     enum Verdict: Equatable { case press, connecting, duplicate }
 
-    var connectGrace: TimeInterval = 6
+    var connectGrace: TimeInterval = 10
     var duplicateWindow: TimeInterval = 0.5
     private var activatedAt = Date.distantPast
     private var lastPress = Date.distantPast
@@ -188,8 +188,32 @@ nonisolated struct StemPressFilter {
     }
 }
 
+nonisolated struct SilentPressWindows {
+    var limit = 2
+    var within: TimeInterval = 60
+    private(set) var mediaKeysOff = false
+    private var silent: [Date] = []
+
+    mutating func closed(openedByPress: Bool, userSpoke: Bool, at now: Date = Date()) -> Bool {
+        guard openedByPress, !userSpoke else {
+            silent.removeAll()
+            return false
+        }
+        silent = silent.filter { now.timeIntervalSince($0) < within } + [now]
+        guard silent.count >= limit, !mediaKeysOff else { return false }
+        mediaKeysOff = true
+        return true
+    }
+
+    mutating func reset() {
+        silent.removeAll()
+        mediaKeysOff = false
+    }
+}
+
 final class StemControls {
     var onPress: (() -> Void)?
+    var ignoreMediaKeys = false
     private var targets: [(MPRemoteCommand, Any)] = []
     private var filter = StemPressFilter()
     private var muteHandlerOn = false
@@ -262,6 +286,10 @@ final class StemControls {
     }
 
     private func event(_ source: StemPressFilter.Source) {
+        if ignoreMediaKeys && [.play, .pause, .playPause].contains(source) {
+            Log.info("stem: ignored \(source.rawValue) (media presses are off until the AirPods reconnect)")
+            return
+        }
         switch filter.judge(source) {
         case .connecting:
             Log.info("stem: ignored \(source.rawValue) right after connecting")
