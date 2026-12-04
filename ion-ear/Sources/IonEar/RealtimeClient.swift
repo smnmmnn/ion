@@ -17,6 +17,7 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     var onResponseDone: (([FunctionCall], String, [String: String]) -> Void)?
     var onTranscript: ((String, String, String) -> Void)?
     var onClosed: (() -> Void)?
+    var onActiveResponseConflict: (() -> Void)?
 
     private var session: URLSession!
     private var task: URLSessionWebSocketTask?
@@ -165,6 +166,9 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         case "error":
             let err = event["error"] as? [String: Any]
             Log.info("realtime error: \(err?["message"] as? String ?? text)")
+            let conflict = err?["code"] as? String == "conversation_already_has_active_response"
+                || (err?["message"] as? String)?.contains("already has an active response") == true
+            if conflict { onActiveResponseConflict?() }
         default:
             break
         }

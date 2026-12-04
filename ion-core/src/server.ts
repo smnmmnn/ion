@@ -106,6 +106,7 @@ async function onEarMessage(msg: EarMessage) {
       log(`ear.${msg.name}`, msg.data ?? {});
       if (msg.name === "realtime_closed") endSession("realtime closed");
       if (msg.name === "interrupted") attention.interrupted(lastHeard()?.at);
+      if (msg.name === "announce_failed" && typeof msg.data?.id === "string") attention.notSpoken(msg.data.id);
       break;
     case "tool_call": {
       const started = Date.now();

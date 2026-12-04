@@ -56,6 +56,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     // Timing for the session log
     private var speechStoppedAt: Date?
     private var announcedAt: Date?
+    private var lastAnnounce: (id: String, at: Date)?
 
     // Optional audio recording
     private var userTrack: WavWriter?
@@ -235,6 +236,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         realtime.onTranscript = { [weak self] role, text, status in
             self?.notch?.setTranscript(role: role, text: text)
             self?.core.send(["type": "transcript", "role": role, "text": text, "status": status])
+        }
+        realtime.onActiveResponseConflict = { [weak self] in
+            guard let self, let announce = self.lastAnnounce, Date().timeIntervalSince(announce.at) < 10 else { return }
+            self.lastAnnounce = nil
+            Log.info("announce: not spoken, Ion was already replying; handed back to ion-core")
+            self.core.event("announce_failed", ["id": announce.id])
         }
         realtime.onClosed = { [weak self] in
             guard let self else { return }
@@ -512,8 +519,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             Earcon.attention.play()
             openGate(reason: "announce")
             announcedAt = Date()
+            if let id = msg["id"] as? String { lastAnnounce = (id, Date()) }
             speechStoppedAt = nil
             awaitingReply = true
+            reportVoiceState()
             realtime.inject(text)
             if msg["decisionId"] is String { armGesturesAfterSpeech = true }
         case "decision_closed":
@@ -540,7 +549,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         updateNotch()
         let state: String
         if userSpeaking { state = "user_speaking" }
-        else if player.isPlaying || !pendingCalls.isEmpty { state = "agent_speaking" }
+        else if player.isPlaying || !pendingCalls.isEmpty || awaitingReply { state = "agent_speaking" }
         else if gateOpen { state = "listening" }
         else { state = "idle" }
         guard state != lastVoiceState else { return }

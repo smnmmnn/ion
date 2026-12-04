@@ -31,6 +31,7 @@ export class Attention {
   private lastBusyAt = Date.now();
   private lastDelivery = 0;
   private lastSpoken?: Notice & { at: number };
+  private userOpenedWindow = false;
   headsetOn = false;
 
   constructor() {
@@ -50,6 +51,8 @@ export class Attention {
   setVoiceState(state: VoiceState) {
     const busy = (s: VoiceState) => s === "user_speaking" || s === "agent_speaking";
     if (busy(state) || busy(this.voiceState)) this.lastBusyAt = Date.now();
+    if (this.voiceState === "idle" && state === "listening") this.userOpenedWindow = true;
+    if (busy(state) || state === "idle") this.userOpenedWindow = false;
     this.voiceState = state;
   }
 
@@ -69,6 +72,15 @@ export class Attention {
     const again = this.push(`You were cut off while saying this; say it again briefly: ${n.text}`, n.priority === "now" ? "now" : "soon");
     again.repeat = true;
     log("notice.repeated", { id: n.id, as: again.id });
+  }
+
+  notSpoken(id: string) {
+    const n = this.lastSpoken;
+    if (!n || n.id !== id) return;
+    this.lastSpoken = undefined;
+    const { at: _at, ...notice } = n;
+    this.queue.unshift(notice);
+    log("notice.requeued", { id, text: n.text });
   }
 
   drop(predicate: (n: Notice) => boolean) {
@@ -104,7 +116,7 @@ export class Attention {
   }
 
   private tick() {
-    const calm = this.voiceState === "idle" || this.voiceState === "listening";
+    const calm = this.voiceState === "idle" || (this.voiceState === "listening" && !this.userOpenedWindow);
     if (!this.send || !this.headsetOn || !calm) return;
     const now = Date.now();
     if (now - this.lastDelivery < MIN_GAP_MS) return;

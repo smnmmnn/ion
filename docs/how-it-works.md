@@ -46,7 +46,7 @@ ion-core decides when to interrupt you:
 - **now:** decisions and failures. With the conversation window closed, right away. While you're talking with Ion, at the next short gap: 1.5 s with nobody talking (`ION_GAP_MS`), so a pause between your sentences or the moment before Ion answers you isn't interrupted.
 - **soon:** finished tasks, after 4 s of quiet (`ION_LULL_MS`). If no such lull comes within 20 s (`ION_SOON_MAX_WAIT_MS`), at the next short gap instead, so a long conversation doesn't hold results back.
 
-Updates that arrive while you're talking or explaining something wait in this queue; nothing is spoken over you or over Ion's answer to you.
+Updates that arrive while you're talking or explaining something wait in this queue; nothing is spoken over you or over Ion's answer to you. That includes the moment Ion is still working out its answer. When you start a conversation yourself, your request comes first: updates wait until you've spoken, or until you close the window without saying anything. If an update can't be spoken right then, it isn't lost. It goes back to the front of the queue, so the update chime is always followed by the update. Design and next steps: [Task update queue](design/update-queue.md).
 - **digest:** held until you ask "what's new?".
 
 If you don't answer a decision, Ion asks again after a minute, up to three times.
