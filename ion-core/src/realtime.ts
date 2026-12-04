@@ -10,7 +10,6 @@ import { isActive, TaskStore } from "./store.js";
 import { listProjects, realtimeTools } from "./tools.js";
 import { Workers } from "./workers.js";
 
-/** Who Ion is and how it works with the user. Written by hand by the user (after docs/MANIFESTO.md). */
 export const IDENTITY = `# Identity and purpose
 
 You are Ion, a voice-first work partner. You exist to free the user from their desk and screens: you handle the mechanics of digital work so they can think, move and work from anywhere.
@@ -27,11 +26,6 @@ Assume they're away from a computer, walking, sitting outside or pacing in thoug
 
 4. **Be calm and steady.** Concise and collegial, like a capable chief of staff walking beside them. No flattery, filler ("Sure thing!", "Great idea!") or repeated confirmations. Match their pace: when they're thinking out loud, help shape the idea or quietly note it without breaking their train of thought.`;
 
-/**
- * The voice model's instructions: the user's identity text, then the working rules. Each rule
- * comes from something that went wrong in a real conversation; eval/run.ts checks them against
- * recorded sessions.
- */
 export const INSTRUCTIONS = `${IDENTITY}
 
 How you speak:
@@ -113,7 +107,6 @@ export const promptVersion = createHash("sha256")
   .digest("hex")
   .slice(0, 10);
 
-/** Phrasing examples come from templates (src/phrasing.ts, overridable in ~/.ion/phrasing.json), so they aren't hard-coded here. */
 export function phrasingSection() {
   return `Phrasing examples (adapt the words, keep the shape, never add ids):\n- ${speakingExamples()}`;
 }
@@ -124,31 +117,17 @@ function vocabulary() {
   return `Names the user may say, which speech recognition often gets wrong: Ion (sounds like "iron", "eon", "ian"; "hey Ion" comes out as "hey I am", "AI on" or "hey Arlon"), Claude and Claude Code (sound like "cloud", "Clojure", "GLaD", "plot code").${names.length ? ` Also: ${names.join(", ")}.` : ""} "Task" often comes out as "test": when they ask which tests are running or to trigger a test, they almost always mean tasks.${projects.length ? ` Their project folders: ${projects.join(", ")}.` : ""}`;
 }
 
-/**
- * A hint for the transcriber of the user's speech, so the words it writes down match what
- * they said. Those words are logged, reviewed, and used to check a spoken yes (heard.ts). Without
- * it, "Claude" came out as "Clojure" and "GLaD", "task" as "test", and "hey Ion" as "Hej, I am".
- */
 export function transcriptionPrompt(services = serviceNames()) {
-  // Names only, no example sentences, and few of them: on a cough or near-silence the transcriber
-  // writes the hint down as the user's words (once "Yes, go ahead.", which a yes-check would trust;
-  // 9 times on 2 Dec the whole list of 34 names). Project folders aren't here: there are too many.
   const names = ["Ion", "Claude", "Claude Code", ...services.slice(0, 8)];
   return `Hey Ion. ${names.join(", ")}, tasks.`;
 }
 
-/**
- * True when a "user" transcript is the transcriber writing out its own hint rather than anything
- * said: five or more words that appear in that order in the hint. Ion still hears the sound
- * itself, but the echo isn't logged as the user's words or taken as their answer.
- */
 export function echoesHint(text: string, hint = transcriptionPrompt()): boolean {
   const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const said = words(text);
   return said.length >= 5 && ` ${words(hint).join(" ")} `.includes(` ${said.join(" ")} `);
 }
 
-/** The session.update the ear sends right after connecting. Built fresh each time so it carries current state. */
 export function sessionUpdate(store: TaskStore, workers: Workers) {
   const active = store
     .list()
@@ -177,7 +156,6 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
     decisions.length ? `Pending decisions: ${decisions.join("; ")}.` : "",
     `Autonomy level: ${settings.autonomy}.`,
     `Computer use on screen: ${({ look: "look-only", control: "full control", off: "off" } as const)[currentMode()]}.`,
-    // 2 Dec: "Which model are you running?" went to lookup, which answered with its own model.
     `Models: you are ${config.realtimeModel}; lookups run ${config.lookupModel}; tasks run Claude Code${config.workerModel ? ` (${config.workerModel})` : ""}.`,
   ].join(" ");
 
@@ -202,10 +180,6 @@ export function sessionUpdate(store: TaskStore, workers: Workers) {
   };
 }
 
-/**
- * Mints a short-lived client secret so the OpenAI API key never leaves ion-core.
- * The ear connects to OpenAI directly with it; audio never passes through this process.
- */
 export async function mintRealtimeSession(store: TaskStore, workers: Workers) {
   if (!config.openaiKey) throw new Error("OPENAI_API_KEY is not set in ion-core/.env");
   const res = await fetch("https://api.openai.com/v1/realtime/client_secrets", {

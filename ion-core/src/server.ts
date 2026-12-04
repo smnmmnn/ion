@@ -26,13 +26,11 @@ import { isArrival, routeFor, whereIonIs, type Where } from "./where.js";
 import { ensurePhoneToken, PhoneLink, pushForDecision, pushForTaskFinished } from "./phone.js";
 import { PhonePush } from "./push.js";
 
-// A per-machine secret so only ion-ear (not any local process or web page) can drive Ion.
 const tokenFile = join(config.home, "token");
 if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(24).toString("hex") + "\n", { mode: 0o600 });
 chmodSync(tokenFile, 0o600);
 const token = readFileSync(tokenFile, "utf8").trim();
 
-// Where this clone of Ion lives, so installed skills (copied to ~/.claude/skills) can find it.
 const repoDir = process.env.ION_REPO ?? fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 writeFileSync(join(config.home, "repo"), repoDir + "\n");
 
@@ -219,13 +217,10 @@ async function onEarMessage(msg: EarMessage) {
       log("gesture", { gesture: msg.gesture });
       try {
         const r = workers.answer(undefined, msg.gesture === "nod" ? "yes" : "no", `answered with a head ${msg.gesture}`);
-        // A repeated gesture for an already-answered decision is ignored, and so is its confirmation.
         if (!r.alreadyAnswered) {
           attention.push(notice("gestureAnswered", { gesture: msg.gesture === "nod" ? "nodded: approved" : "shook their head: declined" }, r.decision.id), "now");
         }
-      } catch {
-        // a gesture with no pending decision means nothing
-      }
+      } catch {}
       break;
     }
   }
@@ -281,13 +276,11 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === "GET" && req.url === "/tasks/overview") {
-    // The task overview window in ion-ear polls this while it's open.
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(taskOverview(store.list(), workers.pendingDecisions())));
     return;
   }
   const show = req.method === "POST" ? req.url?.match(/^\/tasks\/(t\d+)\/show$/) : null;
   if (show) {
-    // "Open Session" in the overview window: the same handover as the user saying "my controls".
     try {
       const r = await controls.give(show[1]);
       const note = r.alreadyOnScreen ? "It's already open on your screen." : r.keepsGoing ? "The work carries on in your terminal; say \"your controls\" to hand it back." : "Open in your terminal.";
@@ -301,11 +294,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === "GET" && req.url === "/status") {
-    // Used by `npm run dev` to hold a restart until nothing is in flight. "conversation" is the
-    // window being open, not the voice session, which stays connected while the AirPods are in.
     const active = store.list().filter(isActive).length;
-    // An improvement whose tests are still running counts too: on 2 Dec a reload in the
-    // seconds between a build finishing and its check ending left f31 marked failed.
     const checking = feedback.list().filter((f) => f.status === "verifying").length;
     const status = {
       runningTasks: active + checking,
@@ -321,7 +310,6 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === "POST" && req.url === "/feedback") {
-    // The ion-review skill files the findings the user picked, here, so feedback.json has one writer.
     try {
       const body = JSON.parse((await readBody(req, 64 * 1024)).toString("utf8") || "{}") as { items?: FeedbackInput[] };
       const added = [];
@@ -337,7 +325,6 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === "POST" && req.url === "/retro") {
-    // `npm run retro -- --apply`: review past conversations here, so feedback.json has one writer.
     try {
       const body = JSON.parse((await readBody(req, 64 * 1024)).toString("utf8") || "{}") as { sessions?: string[]; all?: boolean };
       const results = body.all
