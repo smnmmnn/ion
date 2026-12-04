@@ -31,7 +31,7 @@ Rules 1, 2, 3 and 5 for refused updates are built in f38. Rules 4, 6 and 7 were 
 - **The ear** plays the chime and hands the update to the voice model. It reports "agent speaking" from the moment the user stops talking until Ion's answer is done. If the model refuses the update because a reply is already running, the ear tells ion-core (`announce_failed`), and the update goes back to the front of the queue.
 - **Opening the window** holds updates until the user has been heard.
 
-See [ADR 0064](../adr/0064-updates-never-lost-to-a-busy-reply.md) for the trade-offs.
+See [ADR 0067](../adr/0067-updates-never-lost-to-a-busy-reply.md) for the trade-offs.
 
 ## Next steps (not built)
 
