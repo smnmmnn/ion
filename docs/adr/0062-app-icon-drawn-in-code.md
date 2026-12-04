@@ -7,7 +7,7 @@ Ion is a menu-bar app, so it normally has no Dock icon and no place in Cmd-Tab. 
 
 ## Decision
 - `scripts/make-icon.swift` draws the icon with AppKit and writes `Resources/AppIcon.icns` (with `iconutil`) and a 1024 px PNG. It needs nothing beyond a Mac. `bundle.sh` copies the `.icns` into the app, and `Info.plist` names it.
-- The design follows Apple's macOS icon grid: an 824 pt rounded square centred in 1024, corner radius about 185, with a soft drop shadow. On it, a waveform of seven rounded bars, tallest in the middle, in the blue of the notch's "Ion speaking" state (deep 0.13/0.24/0.96 at the edges to icy 0.80/0.90/1.0 in the middle), so it matches the menu-bar icon.
+- The design follows Apple's macOS icon grid: an 824 pt rounded square centred in 1024, corner radius about 185, with a soft drop shadow. On it, a white "I" in the system font (semibold) on black, the same look iOS gives Ion's phone page on the home screen, so the Mac and the phone share one icon.
 - While the Tasks window is open, Ion switches to a regular app (`setActivationPolicy(.regular)`), so it shows in the Dock and Cmd-Tab. Closing the window switches it back to an accessory app.
 
 ## Consequences

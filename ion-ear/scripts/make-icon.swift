@@ -20,44 +20,22 @@ func render(_ px: Int) -> Data {
 
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 28, color: rgb(0, 0, 0, 0.35))
-    ctx.addPath(shape); ctx.setFillColor(rgb(0.03, 0.04, 0.09)); ctx.fillPath()
+    ctx.addPath(shape); ctx.setFillColor(rgb(0, 0, 0)); ctx.fillPath()
     ctx.restoreGState()
 
-    ctx.saveGState()
-    ctx.addPath(shape); ctx.clip()
-    let bg = CGGradient(colorsSpace: nil, colors: [rgb(0.02, 0.03, 0.08), rgb(0.07, 0.10, 0.26)] as CFArray,
-                        locations: [0, 1])!
-    ctx.drawLinearGradient(bg, start: CGPoint(x: 512, y: 100), end: CGPoint(x: 512, y: 924), options: [])
-    let glow = CGGradient(colorsSpace: nil, colors: [rgb(0.20, 0.35, 1.0, 0.38), rgb(0.20, 0.35, 1.0, 0)] as CFArray,
-                          locations: [0, 1])!
-    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 512), startRadius: 0,
-                           endCenter: CGPoint(x: 512, y: 512), endRadius: 400, options: [])
-    ctx.restoreGState()
-
-    let heights: [CGFloat] = [150, 270, 400, 520, 400, 270, 150]
-    let bar: CGFloat = 58, gap: CGFloat = 34
-    let total = CGFloat(heights.count) * bar + CGFloat(heights.count - 1) * gap
-    var x = 512 - total / 2
-    let deep = (0.13, 0.24, 0.96), light = (0.80, 0.90, 1.0)
-    for (i, h) in heights.enumerated() {
-        let t = 1 - abs(Double(i) - 3) / 3
-        let lo = rgb(deep.0 + (light.0 - deep.0) * t * 0.6, deep.1 + (light.1 - deep.1) * t * 0.6,
-                     deep.2 + (light.2 - deep.2) * t * 0.6)
-        let hi = rgb(deep.0 + (light.0 - deep.0) * (0.4 + t * 0.6), deep.1 + (light.1 - deep.1) * (0.4 + t * 0.6),
-                     deep.2 + (light.2 - deep.2) * (0.4 + t * 0.6))
-        let r = CGRect(x: x, y: 512 - h / 2, width: bar, height: h)
-        ctx.saveGState()
-        ctx.addPath(CGPath(roundedRect: r, cornerWidth: bar / 2, cornerHeight: bar / 2, transform: nil))
-        ctx.clip()
-        let g = CGGradient(colorsSpace: nil, colors: [lo, hi, lo] as CFArray, locations: [0, 0.5, 1])!
-        ctx.drawLinearGradient(g, start: CGPoint(x: x, y: r.minY), end: CGPoint(x: x, y: r.maxY), options: [])
-        ctx.restoreGState()
-        x += bar + gap
-    }
+    let font = NSFont.systemFont(ofSize: 560, weight: .semibold) as CTFont
+    let letter = CFAttributedStringCreate(nil, "I" as CFString, [
+        kCTFontAttributeName: font,
+        kCTForegroundColorAttributeName: rgb(1, 1, 1),
+    ] as CFDictionary)!
+    let line = CTLineCreateWithAttributedString(letter)
+    let ink = CTLineGetImageBounds(line, ctx)
+    ctx.textPosition = CGPoint(x: 512 - ink.midX, y: 512 - ink.midY)
+    CTLineDraw(line, ctx)
 
     ctx.saveGState()
     ctx.addPath(CGPath(roundedRect: tile.insetBy(dx: 2, dy: 2), cornerWidth: 183, cornerHeight: 183, transform: nil))
-    ctx.setStrokeColor(rgb(1, 1, 1, 0.10)); ctx.setLineWidth(3); ctx.strokePath()
+    ctx.setStrokeColor(rgb(1, 1, 1, 0.12)); ctx.setLineWidth(3); ctx.strokePath()
     ctx.restoreGState()
 
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
