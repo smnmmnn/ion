@@ -1,6 +1,6 @@
 ---
 name: delete-comment
-description: Remove code comments from Ion, the whole repo or a given file or folder. Sort each comment as tautology, stale, excuse or decision record. Delete tautologies and stale ones. Open a GitHub issue for each excuse, then delete it. Move decision records into docs/adr/. Lower the comment ratchet at the end. Use when asked to /delete-comment, clean up comments, or bring a file under the no-comments rule.
+description: Remove code comments from Ion, the whole repo or a given file or folder. Sort each comment as tautology, stale, excuse or decision record. Delete tautologies and stale ones. Open a GitHub issue for each excuse, then delete it. Put decision records in the commit message, or a test where breaking them would go unnoticed. Lower the comment ratchet at the end. Use when asked to /delete-comment, clean up comments, or bring a file under the no-comments rule.
 argument-hint: "[path ...]  (default: the whole repo)"
 ---
 
@@ -26,9 +26,9 @@ Read the code around each comment, not just the comment. Check what it says agai
 | **Tautology** | Says what the code, names or types already say: JSDoc on a well-named function, section banners, `// MARK:`, "start the server" | Delete |
 | **Stale** | No longer true, names things that are gone, or is history ("added after…", "(f29)", "(2 Dec)") that tells you nothing now | Delete |
 | **Excuse** | Admits a hack, workaround, known limit, TODO/FIXME, "for now", "good enough", "ideally we'd…" | Delete, and open a GitHub issue |
-| **Decision record** | A non-obvious why: a trade-off, an outside constraint (API or OS quirk, protocol, safety rule) that someone would otherwise "fix" and break | Delete, and write it up in `docs/adr/` |
+| **Decision record** | A non-obvious why: a trade-off, an outside constraint (API or OS quirk, protocol, safety rule) that someone would otherwise "fix" and break | Delete, and say it in the commit message |
 
-Be strict about decision records. A comment that explains *what* the code does is not one. If the code is hard to follow without it, that's a reason for an issue about naming or structure, not for an ADR.
+Be strict about decision records. A comment that explains *what* the code does is not one. If the code is hard to follow without it, that's a reason for an issue about naming or structure, not for a decision record.
 
 ## 3. Edit
 
@@ -48,11 +48,12 @@ gh issue create --label comment-excuse --title "<what to fix>" --body-file <file
 
 In the body, say in plain words what's hacky, why it matters, how a proper fix would look, and where it is (file and function, not a line number). Quote the original comment at the end.
 
-## 5. Decision records → ADRs
+## 5. Decision records → commit message and tests
 
-- One record per decision. Fold related comments into one record. If a record on the same decision already exists in `docs/adr/`, add to it instead.
-- Name it `docs/adr/NNNN-short-slug.md`, with the next free number. Add it to the list in `docs/adr/README.md`.
-- Shape: `# <the decision as a statement>`, `Status: Accepted. Recorded from code comments on <date>.`, then `## Context`, `## Decision`, `## Consequences`, `## Where` (file plus function, type or constant).
+- Say each decision in the commit message that deletes its comment: what it is, why, and where (file and function). One short paragraph per decision; fold related comments together. `git blame` on the code leads there.
+- If someone could "fix" it and nothing would fail, add a test that fails when they do. A test is better than prose.
+- If it's about how Ion behaves for the user and changes how it should behave elsewhere, add a sentence to `docs/design-principles.md`. Most won't.
+- `docs/adr/` is an archive. Don't add records there.
 - Write plainly: short sentences, everyday words.
 
 ## 6. Lock it in and check
@@ -68,4 +69,4 @@ For Swift files, also run `cd ion-ear && swift build`. For shell scripts, run `b
 
 ## 7. Report
 
-Give the counts per category, the lines removed (`git diff --shortstat`), the ADRs written, links to the issues filed, and the files skipped and why.
+Give the counts per category, the lines removed (`git diff --shortstat`), the decisions recorded and tests added, links to the issues filed, and the files skipped and why.

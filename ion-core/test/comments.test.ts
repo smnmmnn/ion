@@ -9,7 +9,7 @@ test("no file has more comments than comments-baseline.json allows", () => {
   assert.deepEqual(
     grew,
     [],
-    "New comments. Ion's code has no comments: delete them, put a decision in docs/adr/, or file an issue for a shortcut. See docs/development.md#comments and the /delete-comment skill.",
+    "New comments. Ion's code has no comments: delete them, put a decision in the commit message, or file an issue for a shortcut. See docs/development.md#comments and the /delete-comment skill.",
   );
 });
 

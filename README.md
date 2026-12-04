@@ -2,7 +2,7 @@
 
 **Work without a computer.** Ion is a voice-first work partner for your Mac. You talk to it through your AirPods, and it does the computer work for you: in your Mac apps, your connected services and your code. So you can leave the desk and keep working.
 
-Why we built it: [The Shape of Work](docs/MANIFESTO.md).
+Why we built it: [The Shape of Work](docs/MANIFESTO.md). How it has to behave: [Design principles](docs/design-principles.md).
 
 ## Features
 

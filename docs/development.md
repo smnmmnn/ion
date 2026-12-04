@@ -63,7 +63,9 @@ Ion's code has no comments. A comment is allowed only as a rare exception, and e
 - **Tautology** (says what the code already says): delete it. If the code isn't clear without it, rename things until it is.
 - **Stale** (describes code that has changed): delete it.
 - **Excuse** (a hack, workaround, TODO or "for now"): delete it and open a GitHub issue to fix the code. The issue is where the debt is tracked, not the source.
-- **Decision record** (why it's done this way, a trade-off, an outside constraint someone might "fix" and break): write it up in [`docs/adr/`](adr/README.md) and name the file and function it applies to.
+- **Decision record** (why it's done this way, a trade-off, an outside constraint someone might "fix" and break): say it in the commit message, where `git log` and `git blame` find it next to the code. If breaking it would go unnoticed, add a test that fails. If it's about how Ion behaves for the user, it may belong in [Design principles](design-principles.md).
+
+Older decisions are in [`docs/adr/`](adr/README.md), kept as an archive. Don't add new records there.
 
 The rule is enforced with a ratchet, because not every old comment is gone yet:
 
