@@ -33,3 +33,14 @@ test("lookup may read Apple Notes and is pointed at Ion's own docs for questions
   assert.match(LOOKUP_PROMPT, /\/docs\/README\.md/);
   assert.match(LOOKUP_PROMPT, /never from general knowledge/);
 });
+
+test("questions about the past are answered from the record of conversations and tasks, not a memory file", async () => {
+  const { LOOKUP_PROMPT } = await import("../src/lookup.js");
+  const { config } = await import("../src/config.js");
+  assert.ok(LOOKUP_PROMPT.includes(`${config.home}/sessions`));
+  assert.ok(LOOKUP_PROMPT.includes(`${config.home}/tasks.json`));
+  assert.match(LOOKUP_PROMPT, /"said\.user"/);
+  const { INSTRUCTIONS } = await import("../src/realtime.js");
+  assert.match(INSTRUCTIONS, /Questions about the past[^\n]*call lookup/);
+  assert.doesNotMatch(INSTRUCTIONS, /Saved: /);
+});

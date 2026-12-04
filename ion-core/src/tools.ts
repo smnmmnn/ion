@@ -1,5 +1,5 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Attention } from "./attention.js";
 import { config } from "./config.js";
@@ -9,6 +9,7 @@ import { localNow } from "./clock.js";
 import { COST_PERIODS, spending, type CostPeriod } from "./costs.js";
 import { checkSpoken } from "./heard.js";
 import { lookup } from "./lookup.js";
+import { RECALL_TASK_PROMPT } from "./record.js";
 import { template } from "./phrasing.js";
 import { Controls } from "./controls.js";
 import { findOutsideSessions } from "./sessions.js";
@@ -42,6 +43,7 @@ const optInt = (v: unknown) => (v === undefined ? undefined : Number(v));
 
 const TASK_REF = { type: "string", description: "The task's id from a tool result or [ref: …] tag, or words from its title like 'login fix'." } as const;
 const RATING = { type: "integer", enum: [1, 2, 3] } as const;
+const RECALL_BUDGET_USD = 2;
 
 function loop(ctx: ToolContext): FeedbackLoop {
   if (!ctx.feedback) throw new Error("The improvement loop isn't running.");
@@ -68,13 +70,29 @@ const TOOLS: Tool[] = [
   {
     name: "lookup",
     description:
-      "Answer a question right now from the user's email, calendar, meeting notes, documents, files or the web. Read-only, takes about 5-15 seconds, and you get the answer back to say in this turn. Use it for any question that needs real data: 'what's my most important email', 'when is my next meeting', 'what did Mia send me'.",
+      "Answer a question right now from the user's email, calendar, meeting notes, documents, files, the web, or every past conversation and task with Ion. Read-only, takes about 5-15 seconds, and you get the answer back to say in this turn. Use it for any question that needs real data: 'what's my most important email', 'when is my next meeting', 'what did Mia send me', 'what did I say about Magnus last week'.",
     properties: { question: { type: "string", description: "The question, complete and self-contained, with any names or dates the user mentioned." } },
     required: ["question"],
     async run(a) {
       const r = await lookup(str(a.question));
       if (r.answer) return { answer: r.answer };
       return { error: `Couldn't get a quick answer (${r.error}). Offer to start a task for it instead.` };
+    },
+  },
+  {
+    name: "recall",
+    description:
+      "Start a background task that goes through all of the user's history for one question: every conversation with Ion, every Ion task, their Claude memory and every Claude Code session. Read-only, takes a few minutes, and the answer is reported when it finishes. Use it when lookup didn't find something about the past or only read part of it, or when the user asks you to dig through their history.",
+    properties: { question: { type: "string", description: "The question, complete and self-contained, with any names, projects or dates the user mentioned and what lookup already found." } },
+    required: ["question"],
+    run(a, { workers }) {
+      const question = str(a.question);
+      if (!question) return { error: "What should I look for?" };
+      const task = workers.dispatch(`recall: ${question.slice(0, 40)}`, `${RECALL_TASK_PROMPT} ${question}`, homedir(), undefined, {
+        readOnly: true,
+        budgetUsd: RECALL_BUDGET_USD,
+      });
+      return { task_id: task.id, note: "It has started. Say in a few words that you're going through their history; the answer comes when it finishes." };
     },
   },
   {

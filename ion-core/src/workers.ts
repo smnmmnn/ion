@@ -3,7 +3,7 @@ import { Attention } from "./attention.js";
 import { config } from "./config.js";
 import { log } from "./log.js";
 import { notice } from "./phrasing.js";
-import { classify, WORKER_PERMISSIONS } from "./policy.js";
+import { classify, isReadOnlyTool, WORKER_PERMISSIONS } from "./policy.js";
 import { settings, type Autonomy } from "./settings.js";
 import path from "node:path";
 import { isActive, TaskStore, type Task, type TaskExtras } from "./store.js";
@@ -50,6 +50,7 @@ const DUPLICATE_WINDOW_MS = 5000;
 const REMINDER_AFTER_MS = 60_000;
 const MAX_REMINDERS = 3;
 const ANSWERED_HISTORY = 50;
+const READ_ONLY_BLOCKED = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit"];
 
 function spokenSummary(result: string): string {
   const marker = result.lastIndexOf("SPOKEN SUMMARY:");
@@ -343,6 +344,10 @@ export class Workers {
         const answer = await this.ask(task, `ask you: ${q?.question ?? "a question"}`, q?.options?.map((o) => o.label) ?? ["yes", "no"], signal);
         return { behavior: "deny", message: `The user answered by voice: "${answer.choice}"${answer.note ? ` (${answer.note})` : ""}. Continue with that.` };
       }
+      if (task.readOnly && !isReadOnlyTool(toolName)) {
+        log("permission.read_only", { task: task.id, tool: toolName });
+        return { behavior: "deny", message: "This task only reads. Answer with what you found." };
+      }
       const guarded = touchesProtected(task, toolName, input);
       if (guarded) {
         log("permission.protected", { task: task.id, tool: toolName, file: guarded });
@@ -395,8 +400,9 @@ export class Workers {
           systemPrompt: { type: "preset", preset: "claude_code", append: WORKER_PROMPT },
           model: config.workerModel,
           maxBudgetUsd: task.budgetUsd,
+          disallowedTools: task.readOnly ? READ_ONLY_BLOCKED : undefined,
           // The user's own Chrome via Claude in Chrome, for sites without an API.
-          extraArgs: config.workerChrome ? { chrome: null } : undefined,
+          extraArgs: config.workerChrome && !task.readOnly ? { chrome: null } : undefined,
           title: task.sessionId ? undefined : `[ion ${task.id}] ${task.title}`,
         },
       });

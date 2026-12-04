@@ -28,11 +28,12 @@ export interface Task {
   withYouSince?: string;
   unfinished?: boolean;
   statusBefore?: TaskStatus;
+  readOnly?: boolean;
 }
 
 export const isActive = (t: Pick<Task, "status">) => t.status === "running" || t.status === "waiting_decision";
 
-export type TaskExtras = Pick<Task, "feedbackId" | "protectedPaths" | "budgetUsd" | "autonomy">;
+export type TaskExtras = Pick<Task, "feedbackId" | "protectedPaths" | "budgetUsd" | "autonomy" | "readOnly">;
 
 export class TaskStore {
   private file = join(config.home, "tasks.json");

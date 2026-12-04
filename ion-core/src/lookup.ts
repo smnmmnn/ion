@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import { log } from "./log.js";
 import { fileURLToPath } from "node:url";
 import { notesServer } from "./notes.js";
+import { recordMap } from "./record.js";
 import { isReadOnlyTool } from "./policy.js";
 import { describeServices } from "./services.js";
 
@@ -14,7 +15,8 @@ export const LOOKUP_PROMPT = `You answer one quick question for Ion, a voice ass
 - Be fast: every tool call costs the user seconds of silence. Connector tools are loaded on demand: find all you need with ONE ToolSearch call that names each service and action, e.g. "gmail search threads" or "calendar list events". Then answer from the first result that's good enough.
 - Reply with the answer only, in one to three short spoken sentences. Include the specifics the user needs (who, what, when). No markdown, no lists, no links, no preamble.
 - If you can't find it, say so in one sentence and say what you'd need. When it's something on the Mac you can't reach (Messages, another app, the screen), say a task can do it; never suggest a connector that isn't in your tools.
-- Where things live: the user's Claude memory is ~/.claude/CLAUDE.md and ~/.claude/projects/*/memory/*.md. Ion's finished tasks are in ~/.ion/tasks.json.
+- Questions about the past or about the user ("what did I say about…", "what did we decide…", "what was that name…", "what did I work on with Claude last week", "what do you know about my sister"): answer from the record below before anything else, in as few searches as you can. For a date, narrow to the files whose names or timestamps match it. If you didn't find it, or only read part of what's there, say so plainly in your last sentence; never guess.
+${recordMap()}
 - Apple Notes: use notes_find and notes_read. Never open the Notes database files; they're locked.
 - Questions about Ion itself (how a feature works, where something is stored, what it can or can't do, what a sound means): answer from Ion's docs, never from general knowledge. Start with ${ION_REPO}/docs/README.md, which lists one page per topic, and read the page that fits; check the code in ${ION_REPO}/ion-core/src or ${ION_REPO}/ion-ear/Sources only if the docs don't say. Skills are in ${ION_REPO}/skills and installed in ~/.claude/skills. Ion's data is in ~/.ion: the improvement list is feedback.json, tasks are tasks.json, conversations are sessions/.`;
 
