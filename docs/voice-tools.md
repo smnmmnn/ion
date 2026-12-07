@@ -34,7 +34,8 @@ OpenAI costs (the voice) are only included if you set `OPENAI_ADMIN_KEY`, becaus
 ## Tasks
 
 - `dispatch_task` starts a task. Tasks run in parallel: a new one starts right away, even while others run, so Ion never calls it queued.
-- `list_tasks`, `get_task` and `whats_new` say how things are going.
+- `list_tasks`, `get_task` and `whats_new` say how things are going. `list_tasks` always includes every running task, plus the latest finished ones. Ask about an older task by what it was about ("what happened to the CRM research?") and Ion searches every task it ever started, by title and by what it was asked to do, before saying it can't find it.
+- If Ion restarts while a task is running, the task stops. You hear about it once Ion is back ("the CRM research stopped when Ion restarted, want me to carry on?"), and saying yes picks it up where it left off.
 - `message_task` sends a running task more instructions; if the task is mid-step, it reads them when that step ends. It works on finished tasks too, which is how finished work on a branch gets landed: say "merge the login fix" and Ion asks that same task to merge its branch and clean up, instead of starting a separate task to do it. The merge still asks you first. `cancel_task` stops one.
 - `answer_decision` answers a worker's question.
 - `give_controls` and `take_controls` hand a task between Ion and you, like the controls of a plane. See [Taking the controls](#taking-the-controls) below.

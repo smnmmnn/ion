@@ -35,10 +35,14 @@ export const isActive = (t: Pick<Task, "status">) => t.status === "running" || t
 
 export type TaskExtras = Pick<Task, "feedbackId" | "protectedPaths" | "budgetUsd" | "autonomy" | "readOnly">;
 
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+const STOP = new Set(["the", "a", "an", "task", "tasks", "one", "about", "that", "this", "for", "on", "of", "to", "and", "with"]);
+
 export class TaskStore {
   private file = join(config.home, "tasks.json");
   private tasks = new Map<string, Task>();
   private counter = 0;
+  readonly interrupted: Task[] = [];
 
   constructor() {
     const list = readJson<Task[]>(this.file, []);
@@ -47,6 +51,7 @@ export class TaskStore {
         if (isActive(t)) {
           t.status = "failed";
           t.error = "ion-core restarted while this task was running; ask to continue it.";
+          this.interrupted.push(t);
         }
         this.tasks.set(t.id, t);
         this.counter = Math.max(this.counter, Number(t.id.slice(1)) || 0);
@@ -78,18 +83,31 @@ export class TaskStore {
   find(ref: string): Task | undefined {
     const byId = this.get(ref);
     if (byId) return byId;
-    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-    const STOP = new Set(["the", "a", "an", "task", "one", "about", "that", "this", "for", "on", "of", "to"]);
     const words = norm(ref).split(" ").filter((w) => w && !STOP.has(w));
     if (!words.length) return undefined;
     const scored = this.list()
       .map((t) => {
         const hay = norm(`${t.title} ${t.project ?? ""}`);
+        const body = norm(t.instructions);
+        return { t, hits: words.filter((w) => hay.includes(w)).length, deep: words.filter((w) => body.includes(w)).length };
+      })
+      .filter((x) => x.hits > 0 || x.deep >= Math.ceil(words.length / 2))
+      .sort((a, b) => b.hits - a.hits || b.deep - a.deep || Number(isActive(b.t)) - Number(isActive(a.t)));
+    return scored[0]?.t;
+  }
+
+  search(ref: string, limit = 10): Task[] {
+    const words = norm(ref).split(" ").filter((w) => w.length > 2 && !STOP.has(w));
+    if (!words.length) return [];
+    return this.list()
+      .map((t) => {
+        const hay = norm(`${t.title} ${t.project ?? ""} ${t.instructions} ${t.summary ?? ""}`);
         return { t, hits: words.filter((w) => hay.includes(w)).length };
       })
       .filter((x) => x.hits > 0)
-      .sort((a, b) => b.hits - a.hits || Number(isActive(b.t)) - Number(isActive(a.t)));
-    return scored[0]?.t;
+      .sort((a, b) => b.hits - a.hits)
+      .slice(0, limit)
+      .map((x) => x.t);
   }
 
   list(): Task[] {
