@@ -9,6 +9,7 @@ async function setup() {
   const fake = fakeRunner();
   const threads = new Threads(board, fake.runner, "/tmp");
   const hearing: string[][] = [];
+  const talkedOver = new Set<string>();
   const shown: string[] = [];
   let closed = false;
   const voice = new Voice({
@@ -16,11 +17,12 @@ async function setup() {
     threads,
     projectsRoot: "/nonexistent",
     hearing: (ids) => hearing.push(ids),
+    talkedOver: (id) => talkedOver.has(id),
     show: async (thread, session) => void shown.push(`${thread.name}${session ? " in Terminal" : ""}`),
     bye: () => (closed = true),
   });
   const call = (name: string, args: Record<string, string> = {}) => voice.call(name, JSON.stringify(args));
-  return { board, threads, runs: fake.runs, voice, call, hearing, shown, closed: () => closed };
+  return { board, threads, runs: fake.runs, voice, call, hearing, talkedOver, shown, closed: () => closed };
 }
 
 test("the voice has six tools and none of them is a way to answer for the user", async () => {
@@ -63,6 +65,29 @@ test("board gives the overview and counts as saying what wasn't heard", async ()
   assert.match(out, /"email" is working on: check mail/);
   assert.match(out, /Not heard yet, say these in full:\n- "research" finished: Found three options\./);
   assert.deepEqual(hearing.at(-1), board.unheard().map((i) => i.id));
+});
+
+test("news the user cut in on is listed apart, and heard marks it once the voice judges they got it", async () => {
+  const { board, call, runs, talkedOver } = await setup();
+  await call("start", { name: "Connect AirPods", request: "connect my AirPods" });
+  runs[0].finish("Your AirPods are connected.");
+  await settle();
+  const item = board.unheard()[0];
+  talkedOver.add(item.id);
+  const out = await call("board");
+  assert.doesNotMatch(out, /Not heard yet/);
+  assert.match(out, /cut in on these[\s\S]*"Connect AirPods" finished: Your AirPods are connected\./);
+  assert.match(await call("board", { heard: "Connect AirPods" }), /marked heard/);
+  assert.ok(board.item(item.id).heardAt);
+});
+
+test("heard never counts a question as heard", async () => {
+  const { board, call, runs } = await setup();
+  await call("start", { name: "Joachim reply", request: "reply" });
+  void runs[0].ask("Send it to Joachim now?");
+  await settle();
+  assert.match(await call("board", { heard: "Joachim reply" }), /question still has to be asked in full/);
+  assert.equal(board.openQuestion(board.find("Joachim reply")!.id)!.heardAt, undefined);
 });
 
 test("board with a thread name gives that thread's latest news in full", async () => {

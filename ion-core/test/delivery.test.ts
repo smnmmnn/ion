@@ -52,33 +52,44 @@ test("heard means the reply played to the end", async () => {
 const AIRPODS = "Your AirPods Pro are connected, and your Mac's sound now plays through them. They were already paired, but sound was still coming from the MacBook speakers, so I switched the output over and checked that it took. Both earbuds are at about 90 percent.";
 const SAID = "Connect AirPods: finished. Your AirPods Pro are connected, and your Mac’s sound now plays through them. They were already paired, but the output was still set to the MacBook speakers, so it switched over and confirmed it. Both earbuds are at about 90 percent.";
 
-async function talkedOver(kind: "result" | "question", playedMs: number) {
+async function cutInOn(kind: "result" | "question") {
   const { board, delivery, announces, quietFor } = await setup();
   const thread = await board.startThread("Connect AirPods", "connect my AirPods", "/tmp");
   const item = await board.add(thread.id, kind, AIRPODS);
   quietFor(QUIET_MS);
-  assert.equal(announces().length, 1);
   delivery.on({ type: "voice_state", state: "agent_speaking" });
   delivery.on({ type: "transcript", role: "assistant", text: SAID, status: "completed" });
-  delivery.on({ type: "event", name: "interrupted", data: { playedMs } });
+  delivery.on({ type: "event", name: "interrupted", data: { playedMs: 7400 } });
   delivery.on({ type: "voice_state", state: "user_speaking" });
   delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "user", text: "Why didn't you do that?", status: "completed" });
   delivery.on({ type: "voice_state", state: "listening" });
   await settle();
-  quietFor(RETRY_MS);
-  return { heard: Boolean(board.item(item.id).heardAt), announces: announces().length };
+  quietFor(RETRY_MS * 3);
+  return { board, delivery, item, announces, quietFor };
 }
 
-test("talked over once its news was out, a result is heard and not said again", async () => {
-  assert.deepEqual(await talkedOver("result", 7400), { heard: true, announces: 1 });
+test("a result the user cut in on is not said again in that conversation: the voice judges whether they got it", async () => {
+  const { board, delivery, item, announces } = await cutInOn("result");
+  assert.equal(board.item(item.id).heardAt, undefined);
+  assert.equal(delivery.talkedOver(item.id), true);
+  assert.equal(announces().length, 1);
 });
 
-test("talked over before its news was out, a result comes back", async () => {
-  assert.deepEqual(await talkedOver("result", 4000), { heard: false, announces: 2 });
+test("a result cut in on and never marked heard comes back once the conversation is over", async () => {
+  const { board, delivery, item, announces, quietFor } = await cutInOn("result");
+  delivery.on({ type: "voice_state", state: "idle" });
+  quietFor(QUIET_MS);
+  assert.equal(announces().length, 2);
+  assert.equal(delivery.talkedOver(item.id), false);
+  assert.equal(board.item(item.id).heardAt, undefined);
 });
 
-test("a question talked over before its end comes back, however much was said", async () => {
-  assert.deepEqual(await talkedOver("question", 10760), { heard: false, announces: 2 });
+test("a question cut in on comes back in the same conversation, however much of it was said", async () => {
+  const { board, delivery, item, announces } = await cutInOn("question");
+  assert.equal(board.item(item.id).heardAt, undefined);
+  assert.equal(delivery.talkedOver(item.id), false);
+  assert.equal(announces().length, 2);
 });
 
 for (const [name, cut] of [
@@ -90,9 +101,9 @@ for (const [name, cut] of [
   ["the headphones come out", { type: "headset", connected: false }],
   ["the reply is cut short", { type: "transcript", role: "assistant", text: "The res", status: "cancelled" }],
 ] as const) {
-  test(`not heard when ${name}, and it comes back`, async () => {
+  test(`a question is not heard when ${name}, and it comes back`, async () => {
     const { board, delivery, thread, announces, quietFor } = await setup();
-    const item = await board.add(thread.id, "result", "Found three options.");
+    const item = await board.add(thread.id, "question", "Send it to Joachim now?");
     quietFor(QUIET_MS);
     delivery.on({ type: "voice_state", state: "agent_speaking" });
     delivery.on(cut);
@@ -102,6 +113,26 @@ for (const [name, cut] of [
     quietFor(RETRY_MS - 1);
     assert.equal(announces().length, 1);
     quietFor(1);
+    assert.equal(announces().length, 2);
+  });
+}
+
+for (const [name, cut] of [
+  ["the voice model refuses it", { type: "event", name: "announce_failed" }],
+  ["the reply fails", { type: "event", name: "response_status" }],
+  ["the voice session closes", { type: "event", name: "realtime_closed" }],
+  ["the headphones come out", { type: "headset", connected: false }],
+] as const) {
+  test(`a result is not heard when ${name}, and it comes back`, async () => {
+    const { board, delivery, thread, announces, quietFor } = await setup();
+    const item = await board.add(thread.id, "result", "Found three options.");
+    quietFor(QUIET_MS);
+    delivery.on({ type: "voice_state", state: "agent_speaking" });
+    delivery.on(cut);
+    delivery.on({ type: "headset", connected: true });
+    delivery.on({ type: "voice_state", state: "listening" });
+    assert.equal(board.item(item.id).heardAt, undefined);
+    quietFor(RETRY_MS);
     assert.equal(announces().length, 2);
   });
 }

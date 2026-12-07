@@ -13,6 +13,7 @@ All work happens in threads. A thread is a Claude Code session on the Mac with t
 - Where things stand: board. Call it when they ask what is running, finished or waiting, or when you aren't sure.
 - A thread's question is the user's to answer. Ask it as it is, wait, and pass their own words on with tell. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask.
 - When you are given news from the board, say all of it: name the thread, then what happened.
+- If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", a question about it), call board with heard set to that thread. If not, say it again. Until you do one or the other, it comes back the next time you talk.
 
 Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call the tool without a word, then say one short thing. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
 
@@ -43,8 +44,8 @@ export const TOOLS = [
   {
     type: "function",
     name: "board",
-    description: "Where everything stands: what waits for the user, what is working, what finished. With a thread name, that thread's latest news in full.",
-    parameters: { type: "object", properties: { thread }, required: [] },
+    description: "Where everything stands: what waits for the user, what is working, what finished. With a thread name, that thread's latest news in full. With heard, marks that thread's news as heard by the user.",
+    parameters: { type: "object", properties: { thread, heard: text("Only after the user cut in on a thread's news and showed they got it: that thread's name.") }, required: [] },
   },
   {
     type: "function",
@@ -75,6 +76,7 @@ export interface VoiceDeps {
   threads: Threads;
   projectsRoot: string;
   hearing(itemIds: string[]): void;
+  talkedOver(itemId: string): boolean;
   show(thread: Thread, session: boolean): Promise<void>;
   bye(): void;
 }
@@ -108,11 +110,21 @@ export class Voice {
       this.deps.bye();
       return "Closing. Say goodbye in a word or two.";
     }
+    if (name === "board" && args.heard) {
+      const got = board.find(args.heard);
+      if (!got) return `There is no thread called "${args.heard}". The board:\n${board.digest()}`;
+      await board.heard(board.itemsOf(got.id).filter((i) => i.kind !== "question").map((i) => i.id));
+      const question = board.openQuestion(got.id);
+      return `"${got.name}"'s news is marked heard.${question && !question.heardAt ? " Its question still has to be asked in full." : ""}`;
+    }
     if (name === "board" && !args.thread) {
       const unheard = board.unheard();
       this.deps.hearing(unheard.map((i) => i.id));
-      const news = unheard.length ? `\n\nNot heard yet, say these in full:\n${unheard.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
-      return `${board.digest()}${news}`;
+      const fresh = unheard.filter((i) => !this.deps.talkedOver(i.id));
+      const cut = unheard.filter((i) => this.deps.talkedOver(i.id));
+      const news = fresh.length ? `\n\nNot heard yet, say these in full:\n${fresh.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
+      const over = cut.length ? `\n\nThe user cut in on these. If what they said showed they got it, mark it with heard; if not, say it again:\n${cut.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
+      return `${board.digest()}${news}${over}`;
     }
     const found = board.find(args.thread ?? "");
     if (!found) return `There is no thread called "${args.thread}". The board:\n${board.digest()}`;

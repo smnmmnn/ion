@@ -81,6 +81,7 @@ const voice = new Voice({
   threads,
   projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
   hearing: (ids) => delivery.begin(ids),
+  talkedOver: (id) => delivery.talkedOver(id),
   show,
   bye: () => toEar({ type: "end_conversation" }),
 });

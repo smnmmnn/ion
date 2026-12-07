@@ -14,7 +14,7 @@ This is the second Ion, rebuilt small. The first one is in this repository's his
 ## What the code guarantees
 
 1. A result or question is stored before Ion says a word of it.
-2. Heard means the news got out. A result is heard once its first sentence played; a question only when it played to the end. Cut off before that, talked over or headphones out: it comes back.
+2. Heard means the reply played to the end, or that the voice judged the user got it after they cut in on a result. Nothing is dropped: news cut off, talked over or lost to the headphones comes back, a result the user cut in on at the latest in the next conversation. A question is only heard when it played to the end.
 3. An answer is taken only for a question you heard in full, and it carries your own words to the thread that asked.
 4. Ids never repeat, so a late answer can't reach the wrong question.
 5. Questions come before results.
