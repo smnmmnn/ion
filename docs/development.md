@@ -12,7 +12,7 @@ Tests never touch your real `~/.ion`: a test file that loads ion-core's config s
 
 GitHub runs both on every push and pull request (`.github/workflows/ci.yml`).
 
-The ear has a few Swift tests for logic that needs no AirPods or mic (so far, which stem events count as a press). Run them on a Mac with `ion-ear/scripts/test.sh`; CI doesn't run them yet.
+The ear has Swift tests for its tuned rules that need no AirPods or mic: which stem events count as a press, when Ion steps aside for another app on the mic, what counts as "Hey Ion", what counts as a nod or a shake, when a failed reply is retried, and when ending the conversation or refreshing the voice session waits for the reply to finish. Such rules live in small value types (like `WakePhrases` or `AfterReply`) so a test can reach them. Run them on a Mac with `ion-ear/scripts/test.sh`; CI doesn't run them yet.
 
 ## Auto-restart
 
