@@ -49,8 +49,12 @@ export const TOOLS = [
   {
     type: "function",
     name: "show",
-    description: "Put a thread on the Mac's screen, for when the user wants to look.",
-    parameters: { type: "object", properties: { thread }, required: ["thread"] },
+    description: "Put a thread on the Mac's screen, for when the user wants to look or take over by hand.",
+    parameters: {
+      type: "object",
+      properties: { thread, where: { type: "string", enum: ["board", "session"], description: "board: the thread with its results and questions, to read or type into. session: the live Claude Code session in Terminal, to take over by hand." } },
+      required: ["thread"],
+    },
   },
   {
     type: "function",
@@ -71,7 +75,7 @@ export interface VoiceDeps {
   threads: Threads;
   projectsRoot: string;
   hearing(itemIds: string[]): void;
-  show(thread: Thread): Promise<void>;
+  show(thread: Thread, session: boolean): Promise<void>;
   bye(): void;
 }
 
@@ -97,7 +101,7 @@ export class Voice {
     if (name === "start") {
       if (!args.request?.trim()) return "There was no request to start. Ask the user what they want.";
       const folder = args.project ? join(this.deps.projectsRoot, args.project) : undefined;
-      const started = threads.start(args.name ?? "untitled", args.request, folder && existsSync(folder) ? folder : undefined);
+      const started = await threads.start(args.name ?? "untitled", args.request, folder && existsSync(folder) ? folder : undefined);
       return `Started "${started.name}". Its outcome will come from the board.`;
     }
     if (name === "bye") {
@@ -125,17 +129,19 @@ export class Voice {
         this.deps.hearing([question.id]);
         return `"${found.name}" has a question the user hasn't heard, so nothing was passed on. Ask it now, as it is, then pass on what they answer: ${question.text}`;
       }
-      const outcome = threads.tell(found.id, args.words);
+      const outcome = await threads.tell(found.id, args.words);
       if (outcome === "answered") return `"${found.name}" has the answer and is working again.`;
       if (outcome === "queued") return `"${found.name}" is mid-step. It gets this as soon as the step ends.`;
       return `"${found.name}" picked it up and is working.`;
     }
     if (name === "show") {
-      await this.deps.show(found);
-      return `"${found.name}" is on the screen.`;
+      const session = args.where === "session";
+      if (session && threads.isRunning(found.id)) await threads.stop(found.id);
+      await this.deps.show(found, session);
+      return session ? `"${found.name}" is open as a live session in Terminal. It is the user's to drive now; tell picks it up again.` : `"${found.name}" is on the screen.`;
     }
     if (name === "stop") {
-      threads.stop(found.id);
+      await threads.stop(found.id);
       return `"${found.name}" is stopped.`;
     }
     return `There is no tool called ${name}.`;

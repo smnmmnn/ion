@@ -1,0 +1,143 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname } from "node:path";
+import type { Board as VercelBoard, MessageView } from "@vercel/board";
+import type { BoardEvent, Draft, Item, ItemKind, Ledger, ThreadState } from "./board.js";
+
+export function fileLedger(file: string): Ledger {
+  const seen = new Set<string>();
+  const newId = (prefix: string) => {
+    for (;;) {
+      const id = `${prefix}_${Date.now().toString(36)}${randomBytes(4).toString("hex")}`;
+      if (!seen.has(id)) return id;
+    }
+  };
+  const note = (event: BoardEvent) => {
+    if (event.type === "thread.started") seen.add(event.id);
+    if (event.type === "item.added") seen.add(event.item.id);
+    return event;
+  };
+  return {
+    async load() {
+      mkdirSync(dirname(file), { recursive: true });
+      if (!existsSync(file)) return [];
+      const events: BoardEvent[] = [];
+      for (const line of readFileSync(file, "utf8").split("\n")) {
+        try {
+          if (line.trim()) events.push(note(JSON.parse(line) as BoardEvent));
+        } catch {}
+      }
+      return events;
+    },
+    async write(draft) {
+      const { from: _from, ...rest } = draft as Draft & { from?: string };
+      let event: BoardEvent;
+      if (rest.type === "thread.started") event = { ...rest, id: newId("t") };
+      else if (rest.type === "item.added") event = { type: "item.added", at: rest.at, item: { id: newId("i"), threadId: rest.threadId, kind: rest.kind, text: rest.text, at: rest.at } };
+      else if (rest.type === "item.answered") event = { type: "item.answered", id: rest.id, answer: rest.answer, at: rest.at };
+      else event = rest;
+      appendFileSync(file, JSON.stringify(event) + "\n", { mode: 0o600 });
+      return note(event);
+    },
+  };
+}
+
+export type Team = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread" | "events">;
+
+export const CHANNEL = "ion";
+export const PROFILE = "ion";
+const MAX_TEXT = 9800;
+const STATE_AFTER: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
+const fit = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(cut here: the rest is in the Claude Code session)` : text);
+const time = (message: MessageView) => Date.parse(message.createdAt);
+const isKind = (kind: string | undefined): kind is ItemKind => kind === "question" || kind === "result" || kind === "failure";
+
+export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
+  const state = (threadId: string, value: ThreadState) => team.label(threadId, { set: { state: value } });
+  return {
+    async load() {
+      const events: BoardEvent[] = [];
+      const roots: MessageView[] = [];
+      for (let page = await team.threads({ channel, limit: 500 }); ; page = await team.threads({ channel, limit: 500, before: page.older! })) {
+        roots.push(...page.threads.map((t) => t.message));
+        if (!page.older) break;
+      }
+      roots.sort((a, b) => time(a) - time(b));
+      for (const root of roots) {
+        const labels = root.labels ?? {};
+        if (!labels.name) continue;
+        events.push({ type: "thread.started", id: root.id, name: labels.name, request: root.text, cwd: labels.cwd ?? "", at: time(root) });
+        if (labels.session) events.push({ type: "thread.session", id: root.id, sessionId: labels.session, at: time(root) });
+        const { replies } = await team.thread(root.id, { limit: 500 });
+        for (const reply of replies) {
+          const tags = reply.labels ?? {};
+          if (isKind(tags.kind)) {
+            const item: Item = { id: reply.id, threadId: root.id, kind: tags.kind, text: reply.text, at: time(reply) };
+            events.push({ type: "item.added", item, at: item.at });
+            if (tags.heard) events.push({ type: "item.heard", id: reply.id, at: item.at });
+          } else if (tags.kind === "told") {
+            events.push({ type: "thread.told", id: root.id, words: reply.text, at: time(reply) });
+          } else if (tags.kind === "answer" && tags.to) {
+            events.push({ type: "item.answered", id: tags.to, answer: reply.text, at: time(reply) });
+          }
+        }
+        if (labels.state === "stopped") events.push({ type: "thread.stopped", id: root.id, at: time(root) });
+      }
+      return events;
+    },
+    async write(draft) {
+      switch (draft.type) {
+        case "thread.started": {
+          const labels = { name: draft.name, state: "working", cwd: draft.cwd };
+          const { from, ...rest } = draft;
+          if (from) await team.label(from, { set: labels });
+          const id = from ?? (await team.post(channel, { text: fit(draft.request), labels })).id;
+          return { ...rest, id };
+        }
+        case "thread.session":
+          await team.label(draft.id, { set: { session: draft.sessionId } });
+          return draft;
+        case "thread.told": {
+          const { from, ...rest } = draft;
+          if (from) await team.label(from, { set: { kind: "told" } });
+          else await team.reply(draft.id, { text: fit(draft.words), labels: { kind: "told" } });
+          await state(draft.id, "working");
+          return rest;
+        }
+        case "thread.stopped":
+          await state(draft.id, "stopped");
+          return draft;
+        case "item.added": {
+          const reply = await team.reply(draft.threadId, { text: fit(draft.text), labels: { kind: draft.kind } });
+          await state(draft.threadId, STATE_AFTER[draft.kind]);
+          return { type: "item.added", at: draft.at, item: { id: reply.id, threadId: draft.threadId, kind: draft.kind, text: draft.text, at: draft.at } };
+        }
+        case "item.heard":
+          await team.label(draft.id, { set: { heard: "yes" } });
+          return draft;
+        case "item.answered": {
+          const labels = { kind: "answer", to: draft.id };
+          if (draft.from) await team.label(draft.from, { set: labels });
+          else await team.reply(draft.threadId, { text: fit(draft.answer), labels });
+          await team.label(draft.id, { set: { answered: "yes" } });
+          await state(draft.threadId, "working");
+          return { type: "item.answered", id: draft.id, answer: draft.answer, at: draft.at };
+        }
+      }
+    },
+  };
+}
+
+export interface Inbound {
+  messageId: string;
+  threadId?: string;
+  words: string;
+}
+
+export async function follow(team: Team, after: string | undefined, onWords: (inbound: Inbound, cursor: string) => Promise<void>, signal?: AbortSignal, channel = CHANNEL) {
+  for await (const event of team.events({ channel, after }, { signal })) {
+    const message = event.message;
+    const typed = event.type === "message.posted" && message && message.by.profile !== PROFILE && !message.labels?.kind && !message.labels?.name && message.text.trim();
+    if (typed) await onWords({ messageId: message.id, threadId: message.re ?? undefined, words: message.text }, event.cursor);
+  }
+}

@@ -116,7 +116,7 @@ export class Delivery {
   private landed() {
     const flight = this.flight;
     this.flight = undefined;
-    if (flight) this.board.heard(flight.ids);
+    if (flight) void this.board.heard(flight.ids);
   }
 
   private notHeard() {

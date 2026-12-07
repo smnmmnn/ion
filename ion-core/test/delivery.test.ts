@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Delivery, QUIET_MS, RETRY_MS, GIVE_UP_MS, type CoreMessage } from "../src/ear.js";
-import { clock, newBoard, tempFile } from "./helpers.js";
+import { clock, newBoard, settle } from "./helpers.js";
 
-function setup() {
+async function setup() {
   const time = clock();
-  const board = newBoard(tempFile(), time.now);
+  const board = await newBoard(time.now);
   const sent: CoreMessage[] = [];
   const delivery = new Delivery(board, (m) => sent.push(m), time.now);
   delivery.connected = true;
   delivery.on({ type: "headset", connected: true });
   delivery.on({ type: "voice_state", state: "listening" });
-  const thread = board.startThread("research", "look into it", "/tmp");
+  const thread = await board.startThread("research", "look into it", "/tmp");
   const announces = () => sent.filter((m) => m.type === "announce");
   const quietFor = (ms: number) => {
     time.pass(ms);
@@ -20,10 +20,10 @@ function setup() {
   return { time, board, delivery, thread, announces, quietFor };
 }
 
-test("news waits for a quiet moment, then goes out once", () => {
-  const { board, delivery, thread, announces, quietFor } = setup();
+test("news waits for a quiet moment, then goes out once", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
   delivery.on({ type: "voice_state", state: "user_speaking" });
-  board.add(thread.id, "result", "Found three options.");
+  await board.add(thread.id, "result", "Found three options.");
   delivery.tick();
   assert.equal(announces().length, 0);
   delivery.on({ type: "voice_state", state: "agent_speaking" });
@@ -36,15 +36,16 @@ test("news waits for a quiet moment, then goes out once", () => {
   assert.equal(announces().length, 1);
 });
 
-test("heard means the reply played to the end", () => {
-  const { board, delivery, thread, quietFor } = setup();
-  const item = board.add(thread.id, "result", "Found three options.");
+test("heard means the reply played to the end", async () => {
+  const { board, delivery, thread, quietFor } = await setup();
+  const item = await board.add(thread.id, "result", "Found three options.");
   quietFor(QUIET_MS);
   delivery.on({ type: "voice_state", state: "agent_speaking" });
   assert.equal(board.item(item.id).heardAt, undefined);
   delivery.on({ type: "transcript", role: "assistant", text: "The research found three options.", status: "completed" });
   assert.equal(board.item(item.id).heardAt, undefined);
   delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
   assert.ok(board.item(item.id).heardAt);
 });
 
@@ -57,9 +58,9 @@ for (const [name, cut] of [
   ["the headphones come out", { type: "headset", connected: false }],
   ["the reply is cut short", { type: "transcript", role: "assistant", text: "The res", status: "cancelled" }],
 ] as const) {
-  test(`not heard when ${name}, and it comes back`, () => {
-    const { board, delivery, thread, announces, quietFor } = setup();
-    const item = board.add(thread.id, "result", "Found three options.");
+  test(`not heard when ${name}, and it comes back`, async () => {
+    const { board, delivery, thread, announces, quietFor } = await setup();
+    const item = await board.add(thread.id, "result", "Found three options.");
     quietFor(QUIET_MS);
     delivery.on({ type: "voice_state", state: "agent_speaking" });
     delivery.on(cut);
@@ -73,9 +74,9 @@ for (const [name, cut] of [
   });
 }
 
-test("not heard when the ear's connection drops or nothing comes back at all", () => {
-  const { board, delivery, thread, announces, quietFor } = setup();
-  const item = board.add(thread.id, "result", "Found three options.");
+test("not heard when the ear's connection drops or nothing comes back at all", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  const item = await board.add(thread.id, "result", "Found three options.");
   quietFor(QUIET_MS);
   delivery.disconnected();
   assert.equal(board.item(item.id).heardAt, undefined);
@@ -89,16 +90,17 @@ test("not heard when the ear's connection drops or nothing comes back at all", (
   assert.equal(announces().length, 3);
 });
 
-test("a second result that lands while the first is being said waits its turn and is heard too", () => {
-  const { board, delivery, thread, announces, quietFor } = setup();
-  const first = board.add(thread.id, "result", "First.");
+test("a second result that lands while the first is being said waits its turn and is heard too", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  const first = await board.add(thread.id, "result", "First.");
   quietFor(QUIET_MS);
   delivery.on({ type: "voice_state", state: "agent_speaking" });
-  const other = board.startThread("email", "check mail", "/tmp");
-  const second = board.add(other.id, "result", "Second.");
+  const other = await board.startThread("email", "check mail", "/tmp");
+  const second = await board.add(other.id, "result", "Second.");
   assert.equal(announces().length, 1);
   delivery.on({ type: "transcript", role: "assistant", text: "First.", status: "completed" });
   delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
   assert.ok(board.item(first.id).heardAt);
   assert.equal(board.item(second.id).heardAt, undefined);
   quietFor(QUIET_MS);
@@ -106,9 +108,9 @@ test("a second result that lands while the first is being said waits its turn an
   assert.match((announces()[1] as { text: string }).text, /"email" finished: Second\./);
 });
 
-test("nothing is said into a call, with the headphones out, or to an ear that isn't there", () => {
-  const { board, delivery, thread, announces, quietFor } = setup();
-  board.add(thread.id, "question", "Send it?");
+test("nothing is said into a call, with the headphones out, or to an ear that isn't there", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  await board.add(thread.id, "question", "Send it?");
   delivery.on({ type: "mic_taken", taken: true });
   quietFor(QUIET_MS * 4);
   assert.equal(announces().length, 0);
@@ -122,11 +124,11 @@ test("nothing is said into a call, with the headphones out, or to an ear that is
   assert.equal(announces().length, 1);
 });
 
-test("a briefing puts questions first and names each thread", () => {
-  const { board, thread, announces, quietFor } = setup();
-  board.add(thread.id, "result", "Found three options.");
-  const send = board.startThread("Joachim reply", "reply", "/tmp");
-  board.add(send.id, "question", "Send it now?");
+test("a briefing puts questions first and names each thread", async () => {
+  const { board, thread, announces, quietFor } = await setup();
+  await board.add(thread.id, "result", "Found three options.");
+  const send = await board.startThread("Joachim reply", "reply", "/tmp");
+  await board.add(send.id, "question", "Send it now?");
   quietFor(QUIET_MS);
   const text = (announces()[0] as { text: string }).text;
   assert.ok(text.indexOf('Question from "Joachim reply"') < text.indexOf('"research" finished'));

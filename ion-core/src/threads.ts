@@ -30,6 +30,15 @@ export function leavesTheRoom(toolName: string, input: Record<string, unknown>):
   return OUTWARD_TOOL.test(toolName);
 }
 
+export function nameFor(words: string): string {
+  return words.trim().split(/\s+/).slice(0, 4).join(" ").slice(0, 40) || "untitled";
+}
+
+export function terminalCommand(thread: Thread): string | undefined {
+  if (!thread.sessionId || !/^[\w-]+$/.test(thread.sessionId)) return undefined;
+  return `cd '${thread.cwd.replace(/'/g, `'\\''`)}' && claude --resume ${thread.sessionId}`;
+}
+
 export function resumePrompt(question: Item, answer: string): string {
   return `Ion restarted while you were waiting for an answer. You had asked: "${question.text}"\nThe user answered: "${answer}"\nCarry on from there.`;
 }
@@ -41,22 +50,22 @@ export class Threads {
 
   constructor(private readonly board: Board, private readonly runner: Runner, private readonly defaultCwd: string) {}
 
-  recover() {
-    for (const thread of this.board.threads.values()) {
-      if (thread.state === "working") this.board.add(thread.id, "failure", INTERRUPTED);
+  async recover() {
+    for (const thread of [...this.board.threads.values()]) {
+      if (thread.state === "working") await this.board.add(thread.id, "failure", INTERRUPTED);
     }
   }
 
-  start(name: string, request: string, cwd = this.defaultCwd): Thread {
-    const thread = this.board.startThread(name, request, cwd);
+  async start(name: string, request: string, cwd = this.defaultCwd, from?: string): Promise<Thread> {
+    const thread = await this.board.startThread(name, request, cwd, from);
     void this.run(thread.id, request);
     return thread;
   }
 
-  tell(threadId: string, words: string): "answered" | "queued" | "resumed" {
+  async tell(threadId: string, words: string, from?: string): Promise<"answered" | "queued" | "resumed"> {
     const question = this.board.openQuestion(threadId);
     if (question) {
-      this.board.answer(question.id, words);
+      await this.board.answer(question.id, words, from);
       const resolve = this.waiting.get(question.id);
       this.waiting.delete(question.id);
       if (resolve) resolve(words);
@@ -67,16 +76,17 @@ export class Threads {
       this.queued.set(threadId, [...(this.queued.get(threadId) ?? []), words]);
       return "queued";
     }
-    this.board.told(threadId, words);
+    this.running.set(threadId, new AbortController());
+    await this.board.told(threadId, words, from);
     void this.run(threadId, words);
     return "resumed";
   }
 
-  stop(threadId: string) {
+  async stop(threadId: string) {
     this.queued.delete(threadId);
     this.running.get(threadId)?.abort();
     this.running.delete(threadId);
-    this.board.stop(threadId);
+    await this.board.stop(threadId);
   }
 
   isRunning(threadId: string): boolean {
@@ -95,27 +105,29 @@ export class Threads {
         abort,
         ask: (question) => this.ask(threadId, question, abort),
         mayAct: () => cleared || this.board.itemsOf(threadId).some((i) => (i.answeredAt ?? 0) >= startedAt),
-        onSession: (sessionId) => this.board.setSession(threadId, sessionId),
+        onSession: (sessionId) => void this.board.setSession(threadId, sessionId),
       });
       outcome = { kind: "result", text: text.trim() || "Finished, with nothing to report." };
     } catch (err) {
       outcome = { kind: "failure", text: `It stopped with an error: ${err instanceof Error ? err.message : String(err)}` };
     }
     if (abort.signal.aborted) return;
-    this.running.delete(threadId);
-    this.board.add(threadId, outcome.kind, outcome.text);
+    await this.board.add(threadId, outcome.kind, outcome.text);
+    if (abort.signal.aborted) return;
     const next = this.queued.get(threadId);
-    if (next?.length) {
-      this.queued.delete(threadId);
-      const words = next.join("\n\n");
-      this.board.told(threadId, words);
-      void this.run(threadId, words);
+    this.queued.delete(threadId);
+    if (!next?.length) {
+      this.running.delete(threadId);
+      return;
     }
+    const words = next.join("\n\n");
+    await this.board.told(threadId, words);
+    void this.run(threadId, words);
   }
 
-  private ask(threadId: string, question: string, abort: AbortController): Promise<string> {
-    if (abort.signal.aborted) return Promise.reject(new Error("stopped"));
-    const item = this.board.add(threadId, "question", question);
+  private async ask(threadId: string, question: string, abort: AbortController): Promise<string> {
+    if (abort.signal.aborted) throw new Error("stopped");
+    const item = await this.board.add(threadId, "question", question);
     return new Promise((resolve) => this.waiting.set(item.id, resolve));
   }
 }

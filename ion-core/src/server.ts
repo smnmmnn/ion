@@ -1,14 +1,16 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { board as vercelBoard } from "@vercel/board";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Board, BoardError, type Thread } from "./board.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
-import { PAGE, boardView, terminalCommand } from "./page.js";
-import { Threads, claudeRunner } from "./threads.js";
+import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
+import { Threads, claudeRunner, nameFor, terminalCommand } from "./threads.js";
 import { Voice, mintSession, sessionUpdate } from "./voice.js";
 
 try {
@@ -29,9 +31,35 @@ const token = readFileSync(tokenFile, "utf8").trim();
 const record = (event: string, data: Record<string, unknown> = {}) =>
   appendFileSync(join(home, "record.jsonl"), JSON.stringify({ t: new Date().toISOString(), event, ...data }) + "\n", { mode: 0o600 });
 
-const board = new Board(join(home, "board.jsonl"));
+const boardPort = Number(process.env.ION_BOARD_PORT ?? 4100);
+const boardUrl = `http://127.0.0.1:${boardPort}`;
+const serveArgs = ["serve", "--dir", join(home, "board"), "--port", String(boardPort), "--no-open"];
+if (process.env.ION_TAILSCALE_HOST) serveArgs.push("--tailscale", process.env.ION_TAILSCALE_HOST);
+const served = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.resolve("@vercel/board"))), "cli.mjs"), ...serveArgs], { stdio: "inherit" });
+served.on("exit", (code) => {
+  console.error(`the board stopped (${code}); ion-core stops with it`);
+  process.exit(1);
+});
+process.on("exit", () => served.kill());
+
+process.env.BOARD_URL = `${boardUrl}/api/board`;
+const connect = async () => {
+  for (let tries = 0; ; tries++) {
+    const team = vercelBoard().as(PROFILE);
+    try {
+      await team.me();
+      return team;
+    } catch (err) {
+      if (tries > 40) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+};
+const team = await connect();
+
+const board = await Board.open(vercelLedger(team));
 const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined), expand(process.env.ION_DEFAULT_CWD ?? "~"));
-threads.recover();
+await threads.recover();
 
 let ear: WebSocket | undefined;
 const toEar = (message: CoreMessage) => {
@@ -40,22 +68,20 @@ const toEar = (message: CoreMessage) => {
 };
 const delivery = new Delivery(board, toEar);
 
-const open = (target: string) => new Promise<void>((resolve, reject) => execFile("open", [target], (err) => (err ? reject(err) : resolve())));
-const showThread = (thread: Thread) => open(`http://127.0.0.1:${port}/board?k=${token}#${thread.id}`);
-const openTerminal = (thread: Thread) =>
-  new Promise<void>((resolve, reject) => {
-    const command = terminalCommand(thread);
-    if (!command) return reject(new BoardError("That thread has no session yet."));
-    const script = `tell application "Terminal" to do script ${JSON.stringify(command)}`;
-    execFile("osascript", ["-e", script, "-e", 'tell application "Terminal" to activate'], (err) => (err ? reject(err) : resolve()));
-  });
+const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
+const show = (thread: Thread, session: boolean) => {
+  if (!session) return run("open", [`${boardUrl}/?thread=${thread.id}`]);
+  const command = terminalCommand(thread);
+  if (!command) throw new BoardError("That thread has no session yet.");
+  return run("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(command)}`, "-e", 'tell application "Terminal" to activate']);
+};
 
 const voice = new Voice({
   board,
   threads,
   projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
   hearing: (ids) => delivery.begin(ids),
-  show: showThread,
+  show,
   bye: () => toEar({ type: "end_conversation" }),
 });
 
@@ -65,19 +91,30 @@ board.onChange((event) => {
 });
 setInterval(() => delivery.tick(), 1000);
 
+const cursorFile = join(home, "board.cursor");
+const typed = async (inbound: Inbound, cursor: string) => {
+  record("board.typed", { ...inbound });
+  try {
+    if (!inbound.threadId) await threads.start(nameFor(inbound.words), inbound.words, undefined, inbound.messageId);
+    else if (board.threads.has(inbound.threadId)) {
+      const question = board.openQuestion(inbound.threadId);
+      if (question) await board.heard([question.id]);
+      await threads.tell(inbound.threadId, inbound.words, inbound.messageId);
+    }
+  } catch (err) {
+    record("board.typed_failed", { error: String(err) });
+  }
+  writeFileSync(cursorFile, cursor);
+};
+void follow(team, existsSync(cursorFile) ? readFileSync(cursorFile, "utf8").trim() : undefined, typed);
+
 const authorized = (req: IncomingMessage) => {
-  const given = Buffer.from(req.headers.authorization?.replace(/^Bearer /, "") ?? new URL(req.url ?? "/", "http://x").searchParams.get("k") ?? "");
+  const given = Buffer.from(req.headers.authorization?.replace(/^Bearer /, "") ?? "");
   const wanted = Buffer.from(token);
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 };
 
 const json = (res: ServerResponse, status: number, body: unknown) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
-
-const readBody = async (req: IncomingMessage) => {
-  let raw = "";
-  for await (const chunk of req) raw += chunk;
-  return JSON.parse(raw || "{}") as Record<string, unknown>;
-};
 
 async function route(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://x");
@@ -92,25 +129,6 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     const sessionId = new Date().toISOString().replace(/[:.]/g, "-");
     record("session.started", { sessionId, model });
     return json(res, 200, { ...session, sessionId });
-  }
-  if (url.pathname === "/board") return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" }).end(PAGE);
-  if (url.pathname === "/board.json") return json(res, 200, boardView(board, (id) => threads.isRunning(id)));
-  const action = req.method === "POST" ? url.pathname.match(/^\/threads\/([\w-]+)\/(tell|stop|terminal)$/) : null;
-  if (action) {
-    const thread = board.thread(action[1]);
-    if (action[2] === "tell") {
-      const words = String((await readBody(req)).words ?? "").trim();
-      if (!words) return json(res, 400, { error: "no words" });
-      const question = board.openQuestion(thread.id);
-      if (question) board.heard([question.id]);
-      return json(res, 200, { outcome: threads.tell(thread.id, words) });
-    }
-    if (action[2] === "stop") threads.stop(thread.id);
-    if (action[2] === "terminal") {
-      if (threads.isRunning(thread.id)) threads.stop(thread.id);
-      await openTerminal(thread);
-    }
-    return json(res, 200, { ok: true });
   }
   return json(res, 404, { error: "not found" });
 }
@@ -149,4 +167,4 @@ server.on("upgrade", (req, socket, head) => {
   });
 });
 
-server.listen(port, "127.0.0.1", () => console.log(`ion-core on 127.0.0.1:${port}`));
+server.listen(port, "127.0.0.1", () => console.log(`ion-core on 127.0.0.1:${port}, board at ${boardUrl}`));

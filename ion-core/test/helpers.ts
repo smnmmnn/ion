@@ -1,7 +1,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Board } from "../src/board.js";
+import { board as vercelBoard } from "@vercel/board";
+import { local } from "@vercel/board/backend-local";
+import { Board, type Ledger } from "../src/board.js";
+import { PROFILE, fileLedger, vercelLedger } from "../src/ledger.js";
 import type { Run, Runner } from "../src/threads.js";
 
 export function tempFile(): string {
@@ -13,8 +16,19 @@ export function clock(start = 1_000_000) {
   return c;
 }
 
-export function newBoard(file = tempFile(), now: () => number = Date.now) {
-  return new Board(file, now);
+export const stores: Record<string, () => () => Ledger> = {
+  "a file": () => {
+    const file = tempFile();
+    return () => fileLedger(file);
+  },
+  "Vercel Board": () => {
+    const team = vercelBoard({ backend: local({ memory: true }) }).as(PROFILE);
+    return () => vercelLedger(team);
+  },
+};
+
+export function newBoard(now: () => number = Date.now, ledger: Ledger = fileLedger(tempFile())) {
+  return Board.open(ledger, now);
 }
 
 export function fakeRunner() {

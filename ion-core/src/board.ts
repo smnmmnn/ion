@@ -1,6 +1,3 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
-import { dirname } from "node:path";
 
 export type ThreadState = "working" | "needs_you" | "done" | "failed" | "stopped";
 export type ItemKind = "question" | "result" | "failure";
@@ -36,6 +33,20 @@ export type BoardEvent =
   | { type: "item.heard"; id: string; at: number }
   | { type: "item.answered"; id: string; answer: string; at: number };
 
+type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
+
+export type Draft =
+  | Without<Extract<BoardEvent, { type: "thread.started" }>, "id"> & { from?: string }
+  | { type: "item.added"; threadId: string; kind: ItemKind; text: string; at: number }
+  | Extract<BoardEvent, { type: "thread.told" }> & { from?: string }
+  | Extract<BoardEvent, { type: "item.answered" }> & { threadId: string; from?: string }
+  | Extract<BoardEvent, { type: "thread.session" | "thread.stopped" | "item.heard" }>;
+
+export interface Ledger {
+  load(): Promise<BoardEvent[]>;
+  write(draft: Draft): Promise<BoardEvent>;
+}
+
 export class BoardError extends Error {}
 
 const AFTER_ITEM: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
@@ -52,64 +63,69 @@ export class Board {
   readonly items = new Map<string, Item>();
   private listeners: Array<(event: BoardEvent) => void> = [];
 
-  constructor(private readonly file: string, private readonly now: () => number = Date.now) {
-    mkdirSync(dirname(file), { recursive: true });
-    if (!existsSync(file)) return;
-    for (const line of readFileSync(file, "utf8").split("\n")) {
-      if (!line.trim()) continue;
+  private writing: Promise<unknown> = Promise.resolve();
+
+  private constructor(private readonly ledger: Ledger, private readonly now: () => number) {}
+
+  static async open(ledger: Ledger, now: () => number = Date.now): Promise<Board> {
+    const board = new Board(ledger, now);
+    for (const event of await ledger.load()) {
       try {
-        this.apply(JSON.parse(line) as BoardEvent);
+        board.apply(event);
       } catch {}
     }
+    return board;
   }
 
   onChange(listener: (event: BoardEvent) => void) {
     this.listeners.push(listener);
   }
 
-  startThread(name: string, request: string, cwd: string): Thread {
-    const id = this.newId("t");
-    this.record({ type: "thread.started", id, name: this.freeName(name), request, cwd, at: this.now() });
-    return this.thread(id);
+  async startThread(name: string, request: string, cwd: string, from?: string): Promise<Thread> {
+    const event = await this.record({ type: "thread.started", name: this.freeName(name), request, cwd, at: this.now(), from });
+    return this.thread((event as { id: string }).id);
   }
 
-  setSession(threadId: string, sessionId: string) {
+  async setSession(threadId: string, sessionId: string) {
     if (this.thread(threadId).sessionId === sessionId) return;
-    this.record({ type: "thread.session", id: threadId, sessionId, at: this.now() });
+    await this.record({ type: "thread.session", id: threadId, sessionId, at: this.now() });
   }
 
-  told(threadId: string, words: string) {
+  async told(threadId: string, words: string, from?: string) {
     this.thread(threadId);
-    this.record({ type: "thread.told", id: threadId, words, at: this.now() });
+    await this.record({ type: "thread.told", id: threadId, words, at: this.now(), from });
   }
 
-  stop(threadId: string) {
+  async stop(threadId: string) {
     this.thread(threadId);
-    this.record({ type: "thread.stopped", id: threadId, at: this.now() });
+    await this.record({ type: "thread.stopped", id: threadId, at: this.now() });
   }
 
-  add(threadId: string, kind: ItemKind, text: string): Item {
+  async add(threadId: string, kind: ItemKind, text: string): Promise<Item> {
     this.thread(threadId);
-    const item: Item = { id: this.newId("i"), threadId, kind, text, at: this.now() };
-    this.record({ type: "item.added", item, at: item.at });
-    return this.item(item.id);
+    const event = await this.record({ type: "item.added", threadId, kind, text, at: this.now() });
+    return this.item((event as { item: Item }).item.id);
   }
 
-  heard(itemIds: string[]) {
+  async heard(itemIds: string[]) {
     for (const id of itemIds) {
       const item = this.items.get(id);
-      if (item && !item.heardAt) this.record({ type: "item.heard", id, at: this.now() });
+      if (item && !item.heardAt) await this.record({ type: "item.heard", id, at: this.now() });
     }
   }
 
-  answer(itemId: string, words: string): Item {
+  async answer(itemId: string, words: string, from?: string): Promise<Item> {
+    this.answerable(itemId, words);
+    await this.record({ type: "item.answered", id: itemId, threadId: this.item(itemId).threadId, answer: words, at: this.now(), from }, () => this.answerable(itemId, words));
+    return this.item(itemId);
+  }
+
+  answerable(itemId: string, words: string) {
     const item = this.item(itemId);
     if (item.kind !== "question") throw new BoardError("That is not a question.");
     if (item.answeredAt) throw new BoardError("That question already has its answer.");
     if (!item.heardAt) throw new BoardError("The user has not heard that question yet.");
     if (!words.trim()) throw new BoardError("An answer needs the user's own words.");
-    this.record({ type: "item.answered", id: itemId, answer: words, at: this.now() });
-    return this.item(itemId);
   }
 
   thread(id: string): Thread {
@@ -188,17 +204,16 @@ export class Board {
     for (let n = 2; ; n++) if (!live.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
   }
 
-  private newId(prefix: string): string {
-    for (;;) {
-      const id = `${prefix}_${this.now().toString(36)}${randomBytes(4).toString("hex")}`;
-      if (!this.threads.has(id) && !this.items.has(id)) return id;
-    }
-  }
-
-  private record(event: BoardEvent) {
-    appendFileSync(this.file, JSON.stringify(event) + "\n", { mode: 0o600 });
-    this.apply(event);
-    for (const listener of this.listeners) listener(event);
+  private record(draft: Draft, check?: () => void): Promise<BoardEvent> {
+    const written = this.writing.then(async () => {
+      check?.();
+      const event = await this.ledger.write(draft);
+      this.apply(event);
+      for (const listener of this.listeners) listener(event);
+      return event;
+    });
+    this.writing = written.catch(() => undefined);
+    return written;
   }
 
   private apply(event: BoardEvent) {

@@ -1,18 +1,11 @@
 # Working on Ion
 
-See [docs/development.md](docs/development.md) for checks, logs and how the docs are kept current.
+Read the README first. It is the whole design.
 
-## Think about the whole of Ion, not just the task
+- Keep it thin. Before adding a rule, a tool or a setting, ask whether the model could decide it instead. Code is for the guarantees in the README and nothing else.
+- A guarantee gets a test. If you change `board.ts`, `ear.ts` or `threads.ts`, the tests in `ion-core/test` say what must stay true.
+- No comments in code. A reason goes in the commit message.
+- Each file should be readable in one sitting. If one grows past about 250 lines, something belongs elsewhere or nowhere.
+- `ion-ear` can only be built and tried on a Mac.
 
-Ion is one experience across the Mac, the phone, coming back after being away, and restarts. A fix that makes one case work can make Ion worse somewhere else. Before you change how Ion behaves, read [docs/design-principles.md](docs/design-principles.md) and ask:
-
-- Is this one case of something more general? Fix the general thing.
-- Does the same problem show up elsewhere: on the phone, in the briefing, after a restart, during a call?
-- Does the change make the user hear more, or need a screen?
-- Does it fit how Ion already behaves, or add a special case?
-
-If you learn something that should change how Ion behaves elsewhere, add a sentence or two to the principles page. Most fixes don't need an entry.
-
-## No comments in code
-
-A reason goes in the commit message, a workaround becomes a GitHub issue, and a decision someone could break gets a test. `npm test` fails on any comment.
+Checks: `cd ion-core && npm run typecheck && npm test`.
