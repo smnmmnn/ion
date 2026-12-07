@@ -49,6 +49,19 @@ test("heard means the reply played to the end", async () => {
   assert.ok(board.item(item.id).heardAt);
 });
 
+test("a reply talked over after its transcript is complete is not heard", async () => {
+  const { board, delivery, thread, quietFor } = await setup();
+  const item = await board.add(thread.id, "result", "Found three options.");
+  quietFor(QUIET_MS);
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "The research found three options.", status: "completed" });
+  delivery.on({ type: "event", name: "interrupted", data: { playedMs: 900 } });
+  delivery.on({ type: "voice_state", state: "user_speaking" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  assert.equal(board.item(item.id).heardAt, undefined);
+});
+
 for (const [name, cut] of [
   ["the user talks over it", { type: "voice_state", state: "user_speaking" }],
   ["the ear reports an interruption", { type: "event", name: "interrupted" }],
