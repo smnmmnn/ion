@@ -2,7 +2,7 @@
 
 **Work without a screen.** You talk to Ion through your AirPods. The work happens on your Mac, in Claude Code sessions that have your apps, accounts, connectors and skills. Why: [The Shape of Work](MANIFESTO.md).
 
-This is the second Ion, rebuilt small. The first one is kept at the tag `ion-v1`.
+This is the second Ion, rebuilt small. The first one is in this repository's history, up to commit `d4cc33a`.
 
 ## The idea
 
@@ -18,7 +18,7 @@ This is the second Ion, rebuilt small. The first one is kept at the tag `ion-v1`
 3. An answer is taken only for a question you heard in full, and it carries your own words to the thread that asked.
 4. Ids never repeat, so a late answer can't reach the wrong question.
 5. Questions come before results.
-6. Nothing leaves the Mac (send, post, push, delete) until you answered a question in that run.
+6. The usual ways out of the Mac (sending through a connector, git push, publish, delete) are refused until you answered a question in that run. Anything else is the thread's judgement.
 
 Each has a test in `ion-core/test`.
 
