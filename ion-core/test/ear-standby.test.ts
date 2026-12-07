@@ -4,14 +4,16 @@ import { test } from "node:test";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("ion-core tells the ear to stand by during a phone call, again whenever the ear connects, and never greets on AirPods in", () => {
+test("ion-core tells the ear to stand by while Ion is on the phone, again whenever the ear connects, and never greets on AirPods in", () => {
   const server = read("../src/server.ts");
   const onCall = server.slice(server.indexOf("phone.onCallChange = "), server.indexOf("};", server.indexOf("phone.onCallChange = ")));
-  assert.match(onCall, /sendToEar\(\{ type: "standby", on: inCall \}\)/);
+  assert.match(onCall, /relocate\(\);/);
+  const relocate = server.slice(server.indexOf("function relocate()"), server.indexOf("function deliver("));
+  assert.match(relocate, /sendToEar\(\{ type: "standby", on: move\.standby \}\);/);
   const onActive = server.slice(server.indexOf("phone.onActiveChange = "), server.indexOf("};", server.indexOf("phone.onActiveChange = ")));
   assert.doesNotMatch(onActive, /standby/);
   const connect = server.slice(server.indexOf('log("ear.connected")'), server.indexOf('ws.on("message"'));
-  assert.match(connect, /if \(phone\) sendToEar\(\{ type: "standby", on: phone\.inCall \}\)/);
+  assert.match(connect, /if \(phone\) sendToEar\(\{ type: "standby", on: where === "phone" \}\)/);
   assert.doesNotMatch(server, /Greet them|put their AirPods in/);
 });
 

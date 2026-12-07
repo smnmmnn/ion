@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { isArrival, routeFor, whereIonIs } from "../src/where.js";
+import { handoff, isArrival, routeFor, whereIonIs } from "../src/where.js";
 
 const { whereText } = await import(pathToFileURL(fileURLToPath(new URL("../phone/where.js", import.meta.url))).href);
 
-test("Ion is on the phone during a call there, else on the Mac when its AirPods are on it, else nowhere", () => {
-  assert.equal(whereIonIs({ phoneInCall: true, macHeadset: true, earConnected: true }), "phone");
+test("Ion is on the Mac when its AirPods are on it, else on the phone during a call there, else nowhere", () => {
+  assert.equal(whereIonIs({ phoneInCall: true, macHeadset: true, earConnected: true }), "mac", "the phone is only a relay for when the Mac can't be reached");
+  assert.equal(whereIonIs({ phoneInCall: true, macHeadset: false, earConnected: true }), "phone");
+  assert.equal(whereIonIs({ phoneInCall: true, macHeadset: true, earConnected: false }), "phone");
   assert.equal(whereIonIs({ phoneInCall: false, macHeadset: true, earConnected: true }), "mac");
   assert.equal(whereIonIs({ phoneInCall: false, macHeadset: true, earConnected: false }), "nowhere");
   assert.equal(whereIonIs({ phoneInCall: false, macHeadset: false, earConnected: true }), "nowhere", "an open phone page without a call isn't work mode");
@@ -19,6 +21,14 @@ test("updates go where Ion is and wait in the queue when it's nowhere; conversat
   assert.equal(routeFor("announce", "nowhere"), "queue");
   assert.equal(routeFor("end_conversation", "nowhere"), "mac", "a talk-shortcut conversation on the Mac has no AirPods");
   assert.equal(routeFor("end_conversation", "phone"), "phone");
+});
+
+test("the Mac stands by only while Ion is on the phone, and AirPods reaching the Mac end the phone call", () => {
+  assert.deepEqual(handoff("nowhere", "phone"), { standby: true, endPhoneCall: false });
+  assert.deepEqual(handoff("mac", "phone"), { standby: true, endPhoneCall: false });
+  assert.deepEqual(handoff("phone", "mac"), { standby: false, endPhoneCall: true });
+  assert.deepEqual(handoff("phone", "nowhere"), { standby: false, endPhoneCall: false });
+  assert.deepEqual(handoff("nowhere", "mac"), { standby: false, endPhoneCall: false });
 });
 
 test("only coming from nowhere is an arrival that gets the catch-up briefing", () => {
@@ -36,6 +46,10 @@ test("ion-core routes every update through one record of where Ion is, and brief
   assert.match(relocate, /if \(isArrival\(from, next\) && process\.uptime\(\) > 15\) attention\.welcomeBack\(lastHeard\(\)\);/);
   const onCall = server.slice(server.indexOf("phone.onCallChange = "), server.indexOf("};", server.indexOf("phone.onCallChange = ")));
   assert.match(onCall, /relocate\(\);/);
+  assert.doesNotMatch(onCall, /standby/, "stand-by follows where Ion is, not whether the phone has a call");
+  assert.match(relocate, /const move = handoff\(from, next\);/);
+  assert.match(relocate, /sendToEar\(\{ type: "standby", on: move\.standby \}\);/);
+  assert.match(relocate, /if \(move\.endPhoneCall\) phone\?\.send\(\{ type: "end_conversation" \}\);/);
   assert.doesNotMatch(server, /phone\?\.active/, "an open page no longer decides where updates go");
   assert.doesNotMatch(server, /attention\.headset\(/);
 });
