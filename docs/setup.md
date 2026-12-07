@@ -66,6 +66,7 @@ The first `./ion` asks for every macOS permission Ion needs, one after another, 
 - **The ear:** microphone, speech recognition (for the wake phrase) and motion (for nod and shake). Motion is only asked when AirPods are connected.
 - **Tasks:** whether Ion may control Notes, Calendar, Reminders, Mail, Messages, Music, Finder and System Events. These open the apps and only read; nothing is sent or changed. The grant goes to `node`, the same program that runs tasks.
 - **Reading the screen:** Screen Recording and Accessibility, so a task can read an app's window and, as a last resort, click through it. Nothing is captured or clicked while asking. If macOS opens System Settings instead of asking, switch `node` on there. Screen Recording starts working after the next `./ion` restart.
+- **Private files:** Full Disk Access, so a task can read your Messages history and other app data macOS keeps private. macOS never asks for this one, so `./ion permissions` checks it and, if it's missing, opens System Settings at Full Disk Access: switch `node` on there (add it with + if it isn't listed). It takes effect after the next `./ion` restart.
 
 `./ion` asks from a short background job that runs the same `node` as ion-core, because macOS gives the permission to whichever program asked: asking from the terminal would allow the terminal, not Ion. If the `node` that runs ion-core changes, run `./ion permissions` again.
 

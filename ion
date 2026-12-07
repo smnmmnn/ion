@@ -139,7 +139,7 @@ permissions() {
   say "Ion's ear: answer the macOS questions (microphone, speech recognition, motion)"
   pkill -x IonEar 2>/dev/null && sleep 1 || true
   open "$APP" --args --ask-permissions
-  say "Tasks: macOS now asks, one at a time, whether Ion may control Notes, Calendar, Mail and the rest, then for Screen Recording and Accessibility (so tasks can read and click app windows). Click Allow; for the last two, switch node on in System Settings if it opens."
+  say "Tasks: macOS now asks, one at a time, whether Ion may control Notes, Calendar, Mail and the rest, then for Screen Recording and Accessibility (so tasks can read and click app windows). Click Allow; for the last two, switch node on in System Settings if it opens. Full Disk Access (to read Messages history) is never asked: if it is missing, System Settings opens at it; switch node on there."
   cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -167,7 +167,7 @@ EOF
   rm -f "$plist"
   cat "$out"
   touch "$ION_HOME/permissions-asked"
-  say "Done. One thing macOS can't ask for here: in Chrome, give the Claude extension access to the sites you want tasks to use. Screen Recording takes effect after the next ./ion restart."
+  say "Done. One thing macOS can't ask for here: in Chrome, give the Claude extension access to the sites you want tasks to use. Screen Recording and Full Disk Access take effect after the next ./ion restart."
 }
 
 tailscale_cli() {

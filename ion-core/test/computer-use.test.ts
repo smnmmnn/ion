@@ -234,5 +234,5 @@ test("environment: unsupported setups are named, every problem at once", async (
 
 test("the setup probe binds the screen-capture function JXA doesn't bridge", () => {
   const screen = SCREEN_PROBES.find((p) => p.pane === "Screen Recording")!;
-  assert.match(screen.script, /ObjC\.bindFunction\("CGRequestScreenCaptureAccess"/);
+  assert.match(screen.script ?? "", /ObjC\.bindFunction\("CGRequestScreenCaptureAccess"/);
 });
