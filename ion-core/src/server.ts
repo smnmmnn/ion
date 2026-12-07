@@ -22,7 +22,7 @@ import { ToolHandler } from "./tools.js";
 import { taskOverview } from "./overview.js";
 import { Workers } from "./workers.js";
 import { Controls } from "./controls.js";
-import { isArrival, routeFor, whereIonIs, type Where } from "./where.js";
+import { handoff, isArrival, routeFor, whereIonIs, type Where } from "./where.js";
 import { ensurePhoneToken, PhoneLink, pushForDecision, pushForTaskFinished } from "./phone.js";
 import { PhonePush } from "./push.js";
 
@@ -106,7 +106,6 @@ if (phone) {
   }
   phone.onCallChange = (inCall) => {
     log("phone.call", { inCall });
-    sendToEar({ type: "standby", on: inCall });
     relocate();
   };
 }
@@ -146,6 +145,9 @@ function relocate() {
   where = next;
   attention.headsetOn = next !== "nowhere";
   log("ion.where", { from, to: next });
+  const move = handoff(from, next);
+  sendToEar({ type: "standby", on: move.standby });
+  if (move.endPhoneCall) phone?.send({ type: "end_conversation" });
   if (isArrival(from, next) && process.uptime() > 15) attention.welcomeBack(lastHeard());
 }
 
@@ -356,7 +358,7 @@ server.on("upgrade", (req, socket, head) => {
     ear?.close(4000, "replaced by a newer ear connection");
     ear = ws;
     log("ear.connected");
-    if (phone) sendToEar({ type: "standby", on: phone.inCall });
+    if (phone) sendToEar({ type: "standby", on: where === "phone" });
     ws.on("message", (data) => {
       try {
         void onEarMessage(JSON.parse(String(data)) as EarMessage);

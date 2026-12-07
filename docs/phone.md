@@ -34,12 +34,12 @@ Other commands: `./ion phone status` (is the page up, Tailscale state, Funnel wa
   - Your AirPods have to be with the iPhone. iOS doesn't move them from the Mac for a web page's call, so while they're on the Mac, Talk doesn't start a call: the page says to say "Hey Ion" on the Mac, or to switch the AirPods to the iPhone in Control Center first. Typing still works.
 - **Type:** the text box sends to the same conversation. That helps on a train, or when Ion asks for a yes and you'd rather type it.
 - **Tasks:** the list shows what's running and what needs you. A task that's waiting for an answer has **Yes** and **No** buttons. A tap counts as your answer (logged as "tapped on the phone").
-- **Updates:** they go where Ion is ([audio handoff](design/audio-handoff.md)). During a call with Ion on the phone, that's the phone. Otherwise it's the Mac when your AirPods are on it, or nowhere, and then updates wait. An open page with no call doesn't get them: the line under the header says where Ion is, or how many updates are waiting. They follow the same rules as on the Mac ([update queue](design/update-queue.md)): never over you or over Ion's own answer, and your request comes first.
+- **Updates:** they go where Ion is ([audio handoff](design/audio-handoff.md)). The Mac always comes first: when your AirPods are on it, that's the Mac. Otherwise, during a call with Ion on the phone, it's the phone, or nowhere, and then updates wait. The phone is a relay for the Mac, like a walkie-talkie. An open page with no call doesn't get them: the line under the header says where Ion is, or how many updates are waiting. They follow the same rules as on the Mac ([update queue](design/update-queue.md)): never over you or over Ion's own answer, and your request comes first.
   - Starting a call after being away counts as coming back: Ion catches you up in one briefing after your first words, as the Mac does when the AirPods go in.
   - During a call, Ion says an update at the next gap. If the voice model refuses the update because it's already replying, or no reply starts within 10 seconds, or the voice connection drops, the update goes back to the front of the queue and is said at the next gap.
   - The phone page plays no chime: on iOS, the audio it needed silenced the microphone and Ion's voice.
   - When the phone isn't connected and the Mac has no AirPods, updates wait in the queue until you're back. Only if you turned notifications on do you get one instead.
-- **The Mac stands by during a phone call:** from Talk (or a typed message) until the call ends, the Mac ear lets go of the microphone and makes no sound, so it never pulls the AirPods away from the iPhone. Its menu bar icon shows a phone. With the page open but no call, "Hey Ion" still works on the Mac ([audio handoff](design/audio-handoff.md)).
+- **The Mac stands by during a phone call:** from Talk (or a typed message) until the call ends, the Mac ear lets go of the microphone and makes no sound, so it never pulls the AirPods away from the iPhone. Its menu bar icon shows a phone. If the AirPods move back to the Mac during the call, the Mac takes over: the phone call ends after the current reply and the Mac listens again. With the page open but no call, "Hey Ion" still works on the Mac ([audio handoff](design/audio-handoff.md)).
 
 The phone gets the same voice, instructions, tools and autonomy as the Mac, with one note added: you can't see the Mac's screen. So "my controls" (`give_controls`) and `open_on_mac` are switched off from the phone. If you ask to see a task there, Ion tells you to say "my controls" once you're at the Mac.
 
@@ -166,7 +166,7 @@ On 3 Dec 2026, a second ion-core from the branch ran with a temporary home and p
 
 ## Known limits
 
-- **One conversation at a time.** During a phone call the Mac ear stands by; otherwise the Mac has Ion when its AirPods are on it.
+- **One conversation at a time.** The Mac has Ion whenever its AirPods are on it; during a phone call without them the Mac ear stands by.
 - **No talking with the phone locked, no "hey Ion" and no pocket listening.** iOS turns the page's microphone off when the screen locks or you switch apps, and the call ends ([details](#talking-with-the-phone-locked)). Notifications cover that gap: tap one to open Ion, or use the Talk Shortcut.
 - **The pairing code is kept per app.** Safari and the Home Screen app keep separate storage. If the Home Screen app asks for a code, paste the link or code into it.
 - If the Mac sleeps or Tailscale drops, the page says "Mac unreachable".
