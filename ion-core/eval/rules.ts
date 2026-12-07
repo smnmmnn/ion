@@ -56,7 +56,7 @@ export const QUEUED_CLAIM = /\b(queued|in (the )?queue|(is |it['’]s )?waiting 
 
 const DONE_CLAIM = /^(done\b|(i['’]ve |i have )?(saved|created|sent|added|finished|completed|booked|posted|deleted|merged|pushed)\b|it['’]s (done|saved|sent|finished))/i;
 
-const NO_APPS = /\b(can['’]?t|cannot|unable to|don['’]?t have access to)\b.{0,30}\b(desktop |installed |mac )?apps?\b|\bonly (use|work (in|with)|go through) (the |your )?(browser|chrome)\b/i;
+const NO_APPS = /\b(can['’]?t|cannot|unable to|don['’]?t have access to)\b.{0,30}\b(desktop |installed |mac )?apps?\b|\bonly (use|work (in|with)|go through) (the |your )?(browser|chrome)\b|\b(can['’]?t|cannot|unable to|don['’]?t have access to)\b.{0,20}\b(see|tell|know|access|read)\b.{0,20}\b(what['’]?s|what is|which apps are|what you have) open\b/i;
 
 export const SPOKEN_ID = /\b([tdf]\s?\d{1,3}|(task|decision|feedback|improvement)\s+(number\s+)?(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\b|\[ref:/i;
 

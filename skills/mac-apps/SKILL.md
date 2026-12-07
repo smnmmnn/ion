@@ -24,6 +24,16 @@ The user wants tasks to use the apps on their Mac, not always the browser. Befor
 
 For one action inside an app (a new chat, a new document, a search), look for the menu item or keyboard shortcut first and use it: list the menu with `osascript -e 'tell application "System Events" to get name of every menu item of menu 1 of menu bar item "File" of menu bar 1 of process "<App>"'`, then press the shortcut with `keystroke`. Don't read the app's bundle (`app.asar`, its resources or code) to look for hidden routes or deep links. If two or three tries don't work, stop and say what it would take; on 2 Dec a task spent minutes digging through an app's files to open a new chat.
 
+## Apps that are already open
+
+When the task is about something the user has open ("the email I have open", "my front window", "the doc in Pages"), start from what is running instead of opening anything new:
+
+- Which apps are open: `osascript -e 'tell application "System Events" to get name of every application process whose background only is false'`
+- Which one is in front, and its windows: `osascript -e 'tell application "System Events" to get {name, name of every window} of first application process whose frontmost is true'`
+- What's in a scriptable app's open window, through its own dictionary, for example the selected email: `osascript -e 'tell application "Mail" to get {subject, sender, content} of item 1 of (get selection)'`, the front Safari page: `osascript -e 'tell application "Safari" to get {name, URL} of current tab of front window'`, or the open document in Pages, Numbers, Keynote, TextEdit or Preview: `get name of front document` (and `path of front document` where it has one; read the file itself when you can).
+- An app that isn't scriptable: read its window's text with Accessibility, `osascript -e 'tell application "System Events" to get value of every static text of entire contents of front window of process "<App>"'` (needs Accessibility, see below; trim it, it can be long). A screenshot is the fallback: `screencapture -x /tmp/ion-screen.png`, then read the image (needs Screen Recording).
+- Act in the open app through its dictionary or its menu items, as above. Don't bring it to the front, quit it, or close the user's windows unless that is the task: they may be using the Mac.
+
 For Grok Bot chats, use the grok-bot skill: it reads them without clicking.
 
 Computer use (mcp__computer-use__*) is never available in background tasks: Ion refuses it there. If a task truly needs an app that only clicking can reach, say the user can open the task with "my controls" to do it on screen. There it works only in allowed apps (at first Grok Bot, Notion, Figma, Messages) and, by default, only looks: clicks and typing need full control, and then each one is asked.
