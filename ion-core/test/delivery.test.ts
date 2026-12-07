@@ -49,17 +49,36 @@ test("heard means the reply played to the end", async () => {
   assert.ok(board.item(item.id).heardAt);
 });
 
-test("a reply talked over after its transcript is complete is not heard", async () => {
-  const { board, delivery, thread, quietFor } = await setup();
-  const item = await board.add(thread.id, "result", "Found three options.");
+const AIRPODS = "Your AirPods Pro are connected, and your Mac's sound now plays through them. They were already paired, but sound was still coming from the MacBook speakers, so I switched the output over and checked that it took. Both earbuds are at about 90 percent.";
+const SAID = "Connect AirPods: finished. Your AirPods Pro are connected, and your Mac’s sound now plays through them. They were already paired, but the output was still set to the MacBook speakers, so it switched over and confirmed it. Both earbuds are at about 90 percent.";
+
+async function talkedOver(kind: "result" | "question", playedMs: number) {
+  const { board, delivery, announces, quietFor } = await setup();
+  const thread = await board.startThread("Connect AirPods", "connect my AirPods", "/tmp");
+  const item = await board.add(thread.id, kind, AIRPODS);
   quietFor(QUIET_MS);
+  assert.equal(announces().length, 1);
   delivery.on({ type: "voice_state", state: "agent_speaking" });
-  delivery.on({ type: "transcript", role: "assistant", text: "The research found three options.", status: "completed" });
-  delivery.on({ type: "event", name: "interrupted", data: { playedMs: 900 } });
+  delivery.on({ type: "transcript", role: "assistant", text: SAID, status: "completed" });
+  delivery.on({ type: "event", name: "interrupted", data: { playedMs } });
   delivery.on({ type: "voice_state", state: "user_speaking" });
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
   delivery.on({ type: "voice_state", state: "listening" });
   await settle();
-  assert.equal(board.item(item.id).heardAt, undefined);
+  quietFor(RETRY_MS);
+  return { heard: Boolean(board.item(item.id).heardAt), announces: announces().length };
+}
+
+test("talked over once its news was out, a result is heard and not said again", async () => {
+  assert.deepEqual(await talkedOver("result", 7400), { heard: true, announces: 1 });
+});
+
+test("talked over before its news was out, a result comes back", async () => {
+  assert.deepEqual(await talkedOver("result", 4000), { heard: false, announces: 2 });
+});
+
+test("a question talked over before its end comes back, however much was said", async () => {
+  assert.deepEqual(await talkedOver("question", 10760), { heard: false, announces: 2 });
 });
 
 for (const [name, cut] of [

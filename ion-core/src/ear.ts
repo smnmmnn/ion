@@ -21,6 +21,7 @@ export const RETRY_MS = 8000;
 export const GIVE_UP_MS = 90_000;
 export const BATCH = 3;
 export const SPOKEN_CHARS = 2000;
+export const CHARS_PER_SECOND = 15;
 
 const NOT_HEARD = new Set(["interrupted", "announce_failed", "response_status", "realtime_closed"]);
 const quiet = (state: VoiceState) => state === "idle" || state === "listening";
@@ -40,7 +41,23 @@ export function briefing(board: Board, items: Item[]): string {
 interface Flight {
   ids: string[];
   spoke: boolean;
+  said?: string;
   at: number;
+}
+
+const firstSentence = (text: string) => text.match(/^.*?[.!?](\s|$)/s)?.[0] ?? text;
+
+export function outBefore(board: Board, ids: string[], said: string, playedMs: number): string[] {
+  const played = (playedMs / 1000) * CHARS_PER_SECOND;
+  const lower = said.toLowerCase();
+  return ids.filter((id) => {
+    const item = board.item(id);
+    const name = board.thread(item.threadId).name;
+    const at = lower.indexOf(name.toLowerCase());
+    if (at < 0) return false;
+    const news = item.kind === "question" ? item.text : firstSentence(item.text);
+    return at + name.length + 15 + news.trim().length <= played;
+  });
 }
 
 export class Delivery {
@@ -85,10 +102,15 @@ export class Delivery {
         if (message.status && message.status !== "completed") this.notHeard();
         else {
           this.flight.spoke = true;
+          this.flight.said = message.text;
           if (quiet(this.state)) this.landed();
         }
         break;
       case "event":
+        if (message.name === "interrupted" && this.flight?.said) {
+          const out = outBefore(this.board, this.flight.ids, this.flight.said, Number(message.data?.playedMs ?? 0));
+          if (out.length) void this.board.heard(out);
+        }
         if (NOT_HEARD.has(message.name)) this.notHeard();
         break;
     }
