@@ -5,7 +5,7 @@ A skill is a written how-to that tasks follow for one kind of job, like checking
 ## Where skills live
 
 - **The skills repo** (planned: a separate `ion-skills` repository). It holds the skill folders and one manifest, `registry.json`, that lists them. Keeping skills apart from Ion's code lets people add or fix a skill without touching ion-core, and lets Ion read the list without cloning its own repo.
-- **This repo** keeps a seed copy in `skills/registry.json` and the skills Ion ships with (LinkedIn, Mac apps, Ion review, catching up on Claude.ai chats, and the work log of Claude Code sessions). Until the skills repo exists, that seed copy is the registry.
+- **This repo** keeps a seed copy in `skills/registry.json` and the skills Ion ships with (LinkedIn, Mac apps, Ion review, catching up on Claude.ai chats, the work log of Claude Code sessions, and Grok Bot chats). Until the skills repo exists, that seed copy is the registry.
 
 ## The manifest
 
@@ -50,6 +50,10 @@ The rules:
 3. Run `npm test` in `ion-core`: it checks the manifest and that each entry points at a real `SKILL.md`.
 
 Skills you build by voice through the [improvement loop](feedback-loop.md) still land in `skills/` and are installed when you merge them.
+
+## Grok Bot chats
+
+The `grok-bot` skill lets a task read your Grok Bot chats without clicking or a browser: the app keeps a copy of its chats on the Mac, and the skill's small script lists them (which bots are waiting for you, which are unread) and reads one. If the copy is stale, the task opens Grok Bot in the background so it syncs. Sending a message is asked by voice first, then typed into the app; that needs Accessibility, and if the app gives no way to reach the chat by keyboard, Ion says to do it on screen with "my controls".
 
 ## Not built yet
 

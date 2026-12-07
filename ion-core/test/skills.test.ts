@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -26,6 +26,18 @@ test("catching up on Claude.ai chats recommends claude-chats, which needs a yes"
   const rec = recommendSkills("summarize my recent Claude chats and follow-ups", registry, new Set())[0];
   assert.equal(rec?.name, "claude-chats");
   assert.equal(rec.needsYes, true);
+});
+
+test("Grok Bot chats are read from the app's local copy and sending needs a yes (f65)", () => {
+  const rec = recommendSkills("what did my Grok Bot say?", registry, new Set())[0];
+  assert.equal(rec?.name, "grok-bot");
+  assert.equal(rec.needsYes, true);
+  const skill = readFileSync(join(repo, "skills", "grok-bot", "SKILL.md"), "utf8");
+  assert.match(skill, /^---\nname: grok-bot\ndescription: .+\n---/);
+  assert.match(skill, /chats\.py read/);
+  assert.match(skill, /Ask by voice first/);
+  assert.match(skill, /my controls/);
+  assert.ok(existsSync(join(repo, "skills", "grok-bot", "chats.py")));
 });
 
 test("skills that act or read private data need a yes; read-only ones come first", () => {

@@ -24,6 +24,8 @@ The user wants tasks to use the apps on their Mac, not always the browser. Befor
 
 For one action inside an app (a new chat, a new document, a search), look for the menu item or keyboard shortcut first and use it: list the menu with `osascript -e 'tell application "System Events" to get name of every menu item of menu 1 of menu bar item "File" of menu bar 1 of process "<App>"'`, then press the shortcut with `keystroke`. Don't read the app's bundle (`app.asar`, its resources or code) to look for hidden routes or deep links. If two or three tries don't work, stop and say what it would take; on 2 Dec a task spent minutes digging through an app's files to open a new chat.
 
+For Grok Bot chats, use the grok-bot skill: it reads them without clicking.
+
 Computer use (mcp__computer-use__*) is never available in background tasks: Ion refuses it there. If a task truly needs an app that only clicking can reach, say the user can open the task with "my controls" to do it on screen. There it works only in allowed apps (at first Grok Bot, Notion, Figma, Messages) and, by default, only looks: clicks and typing need full control, and then each one is asked.
 
 ## Installing apps and getting through installers
