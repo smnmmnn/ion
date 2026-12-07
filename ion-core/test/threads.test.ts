@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Board } from "../src/board.js";
+import { Threads, leavesTheRoom } from "../src/threads.js";
+import { fakeRunner, newBoard, settle, tempFile } from "./helpers.js";
+
+function setup(file = tempFile()) {
+  const board = newBoard(file);
+  const fake = fakeRunner();
+  const threads = new Threads(board, fake.runner, "/tmp");
+  return { board, threads, runs: fake.runs, file };
+}
+
+test("a finished run becomes an unheard result on the board", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("research", "look into it");
+  assert.equal(board.thread(thread.id).state, "working");
+  runs[0].finish("Found three options.");
+  await settle();
+  assert.equal(board.thread(thread.id).state, "done");
+  assert.deepEqual(board.unheard().map((i) => [i.kind, i.text]), [["result", "Found three options."]]);
+  assert.equal(board.thread(thread.id).sessionId, `session-${thread.id}`);
+});
+
+test("a failed run says so on the board instead of going quiet", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("research", "look into it");
+  runs[0].fail("error during execution");
+  await settle();
+  assert.equal(board.thread(thread.id).state, "failed");
+  assert.match(board.unheard()[0].text, /error during execution/);
+});
+
+test("a question blocks the thread until the user's own words arrive", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("Joachim reply", "reply to Joachim");
+  let answer: string | undefined;
+  void runs[0].ask("Send it now?").then((a) => (answer = a));
+  await settle();
+  assert.equal(board.thread(thread.id).state, "needs_you");
+  assert.equal(answer, undefined);
+  board.heard([board.openQuestion(thread.id)!.id]);
+  assert.equal(threads.tell(thread.id, "yes but make it warmer first"), "answered");
+  await settle();
+  assert.equal(answer, "yes but make it warmer first");
+  assert.equal(board.thread(thread.id).state, "working");
+});
+
+test("words can't answer a question the user hasn't heard", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("Joachim reply", "reply to Joachim");
+  let answered = false;
+  void runs[0].ask("Send it now?").then(() => (answered = true));
+  await settle();
+  assert.throws(() => threads.tell(thread.id, "go ahead"));
+  await settle();
+  assert.equal(answered, false);
+  assert.equal(board.thread(thread.id).state, "needs_you");
+});
+
+test("a follow-up goes into the same session, not a new thread", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("grok chat", "review the latest Grok Bot chat");
+  runs[0].finish("Summerhouse Watch wants an allow rule confirmed.");
+  await settle();
+  assert.equal(threads.tell(thread.id, "confirm the allow rule"), "resumed");
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1].thread.sessionId, `session-${thread.id}`);
+  assert.equal(runs[1].prompt, "confirm the allow rule");
+  assert.equal(board.threads.size, 1);
+});
+
+test("words said while a thread is mid-step are kept and delivered when the step ends", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("research", "look into it");
+  assert.equal(threads.tell(thread.id, "also check pricing"), "queued");
+  assert.equal(threads.tell(thread.id, "and skip Europe"), "queued");
+  runs[0].finish("First pass done.");
+  await settle();
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1].prompt, "also check pricing\n\nand skip Europe");
+  assert.deepEqual(board.unheard().map((i) => i.text), ["First pass done."]);
+  assert.equal(board.thread(thread.id).state, "working");
+});
+
+test("a stopped thread reports nothing more", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("research", "look into it");
+  threads.stop(thread.id);
+  assert.equal(runs[0].abort.signal.aborted, true);
+  runs[0].finish("Too late.");
+  await settle();
+  assert.equal(board.thread(thread.id).state, "stopped");
+  assert.deepEqual(board.unheard(), []);
+});
+
+test("after a restart, interrupted work says so and an open question still takes its answer", async () => {
+  const first = setup();
+  const working = first.threads.start("research", "look into it");
+  const asking = first.threads.start("Joachim reply", "reply to Joachim");
+  void first.runs[1].ask("Send it now?");
+  await settle();
+  const question = first.board.openQuestion(asking.id)!;
+  first.board.heard([question.id]);
+
+  const board = new Board(first.file);
+  const fake = fakeRunner();
+  const threads = new Threads(board, fake.runner, "/tmp");
+  threads.recover();
+  assert.equal(board.thread(working.id).state, "failed");
+  assert.match(board.unheard()[0].text, /restarted/);
+  assert.equal(board.thread(asking.id).state, "needs_you");
+  assert.equal(threads.tell(asking.id, "yes, send it"), "answered");
+  assert.equal(fake.runs.length, 1);
+  assert.match(fake.runs[0].prompt, /Send it now\?[\s\S]*yes, send it/);
+  assert.equal(fake.runs[0].thread.sessionId, `session-${asking.id}`);
+  assert.equal(fake.runs[0].mayAct(), true);
+});
+
+test("nothing leaves the room until the user answered a question in this run", async () => {
+  const { board, threads, runs } = setup();
+  const thread = threads.start("Joachim reply", "reply to Joachim");
+  assert.equal(runs[0].mayAct(), false);
+  void runs[0].ask("Send it now?");
+  await settle();
+  assert.equal(runs[0].mayAct(), false);
+  board.heard([board.openQuestion(thread.id)!.id]);
+  threads.tell(thread.id, "yes");
+  assert.equal(runs[0].mayAct(), true);
+});
+
+test("sending, pushing and deleting count as leaving the room; local work doesn't", () => {
+  assert.equal(leavesTheRoom("mcp__Gmail__send_message", {}), true);
+  assert.equal(leavesTheRoom("mcp__Slack__slack_send_message", {}), true);
+  assert.equal(leavesTheRoom("mcp__Google_Calendar__delete_event", {}), true);
+  assert.equal(leavesTheRoom("Bash", { command: "git push origin main" }), true);
+  assert.equal(leavesTheRoom("Bash", { command: "rm -rf build" }), true);
+  assert.equal(leavesTheRoom("mcp__Gmail__search_threads", {}), false);
+  assert.equal(leavesTheRoom("mcp__Gmail__create_draft", {}), false);
+  assert.equal(leavesTheRoom("mcp__ion__ask", {}), false);
+  assert.equal(leavesTheRoom("Bash", { command: "git commit -m wip && npm test" }), false);
+  assert.equal(leavesTheRoom("Edit", { file_path: "/tmp/x" }), false);
+});

@@ -1,394 +1,152 @@
+import { execFile } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage } from "node:http";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { Attention } from "./attention.js";
-import { config } from "./config.js";
-import { parseMode } from "./computer-use.js";
-import { heardUser, lastHeard } from "./heard.js";
-import { recallIndex } from "./recall.js";
-import { currentSessionId, endSession, log, onSessionEnded, phoneTranscriptsWritable, sessionsDir, startSession, syncPhoneTranscripts } from "./log.js";
-import { Retro } from "./retro.js";
-import type { CoreMessage, EarMessage } from "./protocol.js";
-import { echoesHint, mintRealtimeSession, promptVersion } from "./realtime.js";
-import { settings } from "./settings.js";
-import { startServiceRefresh } from "./services.js";
-import { FeedbackLoop, type FeedbackInput } from "./feedback.js";
-import { notice } from "./phrasing.js";
-import { isActive, TaskStore } from "./store.js";
-import { ToolHandler } from "./tools.js";
-import { taskOverview } from "./overview.js";
-import { Workers } from "./workers.js";
-import { Controls } from "./controls.js";
-import { handoff, isArrival, routeFor, whereIonIs, type Where } from "./where.js";
-import { ensurePhoneToken, PhoneLink, pushForDecision, pushForTaskFinished } from "./phone.js";
-import { PhonePush } from "./push.js";
+import { Board, BoardError, type Thread } from "./board.js";
+import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
+import { PAGE, boardView, terminalCommand } from "./page.js";
+import { Threads, claudeRunner } from "./threads.js";
+import { Voice, mintSession, sessionUpdate } from "./voice.js";
 
-const tokenFile = join(config.home, "token");
+try {
+  process.loadEnvFile(new URL("../.env", import.meta.url).pathname);
+} catch {}
+
+const expand = (path: string) => (path.startsWith("~") ? join(homedir(), path.slice(1)) : path);
+const home = expand(process.env.ION_HOME ?? "~/.ion");
+const port = Number(process.env.ION_PORT ?? 7811);
+const model = process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1";
+const voiceName = process.env.ION_VOICE ?? "cedar";
+
+mkdirSync(home, { recursive: true });
+const tokenFile = join(home, "token");
 if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(24).toString("hex") + "\n", { mode: 0o600 });
-chmodSync(tokenFile, 0o600);
 const token = readFileSync(tokenFile, "utf8").trim();
 
-const repoDir = process.env.ION_REPO ?? fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
-writeFileSync(join(config.home, "repo"), repoDir + "\n");
+const record = (event: string, data: Record<string, unknown> = {}) =>
+  appendFileSync(join(home, "record.jsonl"), JSON.stringify({ t: new Date().toISOString(), event, ...data }) + "\n", { mode: 0o600 });
 
-function authorized(req: IncomingMessage) {
-  const given = Buffer.from((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
-  const want = Buffer.from(token);
-  return given.length === want.length && timingSafeEqual(given, want);
-}
-
-const store = new TaskStore();
-const attention = new Attention(join(config.home, "updates.json"));
-recallIndex.refresh(true);
-const workers = new Workers(store, attention);
-const feedback = new FeedbackLoop(workers, {
-  notify: (text, urgency) => attention.push(text, urgency),
-  forget: (id) => attention.forget(id),
-});
-workers.onFinished = (task) => {
-  notifyPhone(() => pushForTaskFinished(task, config.phonePushDetail));
-  return feedback.onTaskFinished(task);
-};
-workers.onDecisionOpened = (decision, task) => notifyPhone(() => pushForDecision(decision, task, config.phonePushDetail));
-feedback.reconcile().catch((err) => log("feedback.reconcile_error", { error: String(err) }));
-onSessionEnded(() => attention.conversationEnded());
-const retro = new Retro(feedback, { notify: (text, urgency) => attention.push(text, urgency) });
-if (config.retro) {
-  onSessionEnded((sessionId, file) => {
-    retro.review(file).catch((err) => log("retro.error", { sessionId, error: String(err) }));
-  });
-  setTimeout(() => {
-    retro.catchUp(sessionsDir, { skip: currentSessionId() }).catch((err) => log("retro.error", { error: String(err) }));
-  }, 10_000).unref();
-}
-const controls = new Controls(store, workers, attention);
-controls.watch();
-const tools = new ToolHandler(store, workers, attention, (msg) => deliver(msg), feedback, controls);
-workers.onDecisionClosed = (decisionId) => {
-  sendToEar({ type: "decision_closed", decisionId });
-  phone?.send({ type: "decision_closed", decisionId });
-};
+const board = new Board(join(home, "board.jsonl"));
+const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined), expand(process.env.ION_DEFAULT_CWD ?? "~"));
+threads.recover();
 
 let ear: WebSocket | undefined;
-let macHeadset = false;
-let macMicTakenBy: string[] = [];
-let where: Where = "nowhere";
-let earSettlesAt = 0;
-const HEADSET_SETTLE_MS = 10_000;
+const toEar = (message: CoreMessage) => {
+  record(`core.${message.type}`, { ...message });
+  ear?.send(JSON.stringify(message));
+};
+const delivery = new Delivery(board, toEar);
 
-const push = config.phone && config.phonePush ? new PhonePush(join(config.home, "phone-push.json"), { contact: config.phonePushContact, extraHosts: config.phonePushHosts }) : undefined;
-const phone = config.phone
-  ? new PhoneLink({
-      home: config.home,
-      store,
-      workers,
-      attention,
-      push,
-      runTool: (name, args) => tools.handle(name, args),
-      mintSession: () => mintRealtimeSession(store, workers),
-      tailnetUser: config.phoneTailnetUser,
-      whereIon: () => ({ where, waiting: attention.pendingCount(), airpodsOnMac: macHeadset }),
-    })
-  : undefined;
-if (phone) {
-  ensurePhoneToken(config.home);
-  try {
-    const writable = phoneTranscriptsWritable();
-    log(writable === true ? "phone.transcripts" : "phone.transcripts_error", {
-      dir: config.phoneTranscripts || "off",
-      ...(writable === true ? syncPhoneTranscripts() : { error: writable }),
-    });
-  } catch (err) {
-    log("phone.transcripts_error", { error: String(err) });
-  }
-  phone.onCallChange = (inCall) => {
-    log("phone.call", { inCall });
-    relocate();
-  };
-}
-
-function notifyPhone(message: () => ReturnType<typeof pushForDecision> | undefined) {
-  if (!push) return;
-  const m = message();
-  if (!m) return;
-  if (phone?.connected || macHeadset) return log("phone.push.skipped", { tag: m.tag, reason: phone?.connected ? "phone page open" : "AirPods on the Mac" });
-  void push
-    .send(m)
-    .then((delivered) => {
-      if (!delivered) log("phone.push.undelivered", { tag: m.tag, reason: push.lastFailure() ?? "no device subscribed" });
-    })
-    .catch((err) => log("phone.push.error", { tag: m.tag, error: String(err) }));
-}
-
-function earCanSpeak(now = Date.now()): boolean {
-  return macMicTakenBy.length === 0 && now >= earSettlesAt;
-}
-
-function sendToEar(msg: CoreMessage): boolean {
-  if (!ear || ear.readyState !== ear.OPEN) return false;
-  ear.send(JSON.stringify(msg));
-  if (msg.type === "announce" && msg.decisionId) workers.markAnnounced(msg.decisionId);
-  return true;
-}
-
-function earConnected() {
-  return ear !== undefined && ear.readyState === ear.OPEN;
-}
-
-function relocate() {
-  const next = whereIonIs({ phoneInCall: phone?.inCall ?? false, macHeadset, earConnected: earConnected() });
-  if (next === where) return;
-  const from = where;
-  where = next;
-  attention.headsetOn = next !== "nowhere";
-  log("ion.where", { from, to: next });
-  const move = handoff(from, next);
-  sendToEar({ type: "standby", on: move.standby });
-  if (move.endPhoneCall) phone?.send({ type: "end_conversation" });
-  if (isArrival(from, next) && process.uptime() > 15) attention.welcomeBack(lastHeard());
-}
-
-function deliver(msg: CoreMessage): boolean {
-  const route = routeFor(msg.type, where);
-  if (route === "queue") return false;
-  if (route === "mac") return msg.type === "announce" && !earCanSpeak() ? false : sendToEar(msg);
-  const sent = phone?.send(msg) ?? false;
-  if (sent && msg.type === "announce" && msg.decisionId) workers.markAnnounced(msg.decisionId);
-  return sent;
-}
-
-attention.attach(deliver);
-
-async function onEarMessage(msg: EarMessage) {
-  switch (msg.type) {
-    case "hello":
-      log("ear.hello", { version: msg.version, listenMode: msg.listenMode });
-      break;
-    case "headset": {
-      const fresh = msg.connected && !macHeadset;
-      macHeadset = msg.connected;
-      log(msg.connected ? "headset.connected" : "headset.disconnected", {
-        name: msg.name,
-        ...(msg.connected && !fresh ? { repeat: true } : {}),
-        ...(phone?.inCall ? { phoneInCall: true } : {}),
-      });
-      if (!msg.connected && where === "mac") endSession("headset disconnected");
-      if (fresh) earSettlesAt = Date.now() + HEADSET_SETTLE_MS;
-      relocate();
-      break;
-    }
-    case "mic_taken":
-      macMicTakenBy = msg.taken ? (msg.by ?? ["another app"]).map(String).slice(0, 8) : [];
-      log("mac.mic_taken", { taken: msg.taken, by: macMicTakenBy });
-      break;
-    case "voice_state":
-      if (where !== "phone") attention.setVoiceState(msg.state);
-      break;
-    case "transcript":
-      if (msg.role === "user" && echoesHint(msg.text)) {
-        log("said.noise", { text: msg.text });
-        break;
-      }
-      if (msg.text.trim()) log(`said.${msg.role}`, { text: msg.text, ...(msg.status && msg.status !== "completed" ? { status: msg.status } : {}) });
-      if (msg.role === "user") heardUser(msg.text);
-      else if (msg.text.trim()) attention.spoke();
-      break;
-    case "event":
-      log(`ear.${msg.name}`, msg.data ?? {});
-      if (msg.name === "realtime_closed" && where !== "phone") endSession("realtime closed");
-      if (msg.name === "interrupted") attention.interrupted(lastHeard()?.at);
-      if (msg.name === "announce_failed" && typeof msg.data?.id === "string") attention.notSpoken(msg.data.id);
-      break;
-    case "tool_call": {
-      const started = Date.now();
-      log("tool.call", { name: msg.name, args: msg.arguments, callId: msg.callId });
-      let output: unknown;
-      try {
-        output = await tools.handle(msg.name, msg.arguments);
-      } catch (err) {
-        output = { error: err instanceof Error ? err.message : String(err) };
-      }
-      log("tool.result", { name: msg.name, output, callId: msg.callId, ms: Date.now() - started });
-      sendToEar({ type: "tool_result", callId: msg.callId, output: JSON.stringify(output) });
-      break;
-    }
-    case "gesture": {
-      log("gesture", { gesture: msg.gesture });
-      try {
-        const r = workers.answer(undefined, msg.gesture === "nod" ? "yes" : "no", `answered with a head ${msg.gesture}`);
-        if (!r.alreadyAnswered) {
-          attention.push(notice("gestureAnswered", { gesture: msg.gesture === "nod" ? "nodded: approved" : "shook their head: declined" }, r.decision.id), "now");
-        }
-      } catch {}
-      break;
-    }
-  }
-}
-
-function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > limit) {
-        reject(new Error(`body over ${limit} bytes`));
-        req.destroy();
-      } else chunks.push(chunk);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+const open = (target: string) => new Promise<void>((resolve, reject) => execFile("open", [target], (err) => (err ? reject(err) : resolve())));
+const showThread = (thread: Thread) => open(`http://127.0.0.1:${port}/board?k=${token}#${thread.id}`);
+const openTerminal = (thread: Thread) =>
+  new Promise<void>((resolve, reject) => {
+    const command = terminalCommand(thread);
+    if (!command) return reject(new BoardError("That thread has no session yet."));
+    const script = `tell application "Terminal" to do script ${JSON.stringify(command)}`;
+    execFile("osascript", ["-e", script, "-e", 'tell application "Terminal" to activate'], (err) => (err ? reject(err) : resolve()));
   });
-}
 
-const server = createServer(async (req, res) => {
-  if (req.url === "/health") {
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true, ear: !!ear }));
-    return;
-  }
-  if (!authorized(req)) {
-    res.writeHead(401).end();
-    return;
-  }
-  if (req.method === "GET" && req.url === "/realtime/session") {
-    try {
-      const { instructions, toolNames, ...session } = await mintRealtimeSession(store, workers);
-      const sessionId = startSession({
-        backend: session.backend,
-        model: session.model,
-        voice: settings.voice,
-        autonomy: settings.autonomy,
-        promptVersion,
-        instructions,
-        tools: toolNames,
-      });
-      log("realtime.session.minted", { backend: session.backend, model: session.model, sessionId, promptVersion });
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ...session, sessionId }));
-    } catch (err) {
-      log("realtime.session.error", { error: String(err) });
-      res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
-    }
-    return;
-  }
-  if (req.method === "GET" && req.url === "/tasks") {
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ tasks: store.list(), decisions: workers.pendingDecisions() }, null, 2));
-    return;
-  }
-  if (req.method === "GET" && req.url === "/tasks/overview") {
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(taskOverview(store.list(), workers.pendingDecisions())));
-    return;
-  }
-  const show = req.method === "POST" ? req.url?.match(/^\/tasks\/(t\d+)\/show$/) : null;
-  if (show) {
-    try {
-      const r = await controls.give(show[1]);
-      const note = r.alreadyOnScreen ? "It's already open on your screen." : r.keepsGoing ? "The work carries on in your terminal; say \"your controls\" to hand it back." : "Open in your terminal.";
-      log("task.shown", { id: show[1], from: "overview" });
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ opened: r.task.title, note }));
-    } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      log("task.shown", { id: show[1], from: "overview", error });
-      res.writeHead(store.get(show[1]) ? 502 : 404, { "Content-Type": "application/json" }).end(JSON.stringify({ error }));
-    }
-    return;
-  }
-  if (req.method === "GET" && req.url === "/status") {
-    const active = store.list().filter(isActive).length;
-    const checking = feedback.list().filter((f) => f.status === "verifying").length;
-    const status = {
-      runningTasks: active + checking,
-      pendingDecisions: workers.pendingDecisions().length,
-      conversation: attention.inConversation,
-      queuedUpdates: attention.pendingCount((n) => n.priority !== "digest"),
-    };
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(status));
-    return;
-  }
-  if (req.method === "GET" && req.url === "/feedback") {
-    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ mode: feedback.improveMode, items: feedback.list() }, null, 2));
-    return;
-  }
-  if (req.method === "POST" && req.url === "/feedback") {
-    try {
-      const body = JSON.parse((await readBody(req, 64 * 1024)).toString("utf8") || "{}") as { items?: FeedbackInput[] };
-      const added = [];
-      for (const input of body.items ?? []) {
-        if (!input?.what) continue;
-        const { item } = await feedback.add({ ...input, source: input.source === "user" ? "user" : "self" });
-        added.push({ id: item.id, summary: item.summary, priority: item.priority });
-      }
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ added }, null, 2));
-    } catch (err) {
-      res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
-    }
-    return;
-  }
-  if (req.method === "POST" && req.url === "/retro") {
-    try {
-      const body = JSON.parse((await readBody(req, 64 * 1024)).toString("utf8") || "{}") as { sessions?: string[]; all?: boolean };
-      const results = body.all
-        ? await retro.catchUp(sessionsDir, { withinMs: Infinity, skip: currentSessionId() })
-        : (await Promise.all((body.sessions ?? []).map((s) => retro.review(s.includes("/") ? s : join(sessionsDir, `${s.replace(/\.jsonl$/, "")}.jsonl`), { force: true })))).filter(Boolean);
-      const brief = (f: { id: string; summary: string; priority: number }) => ({ id: f.id, summary: f.summary, priority: f.priority });
-      res.writeHead(200, { "Content-Type": "application/json" }).end(
-        JSON.stringify(
-          results.map((r) => ({ session: r!.sessionId, created: r!.created.map(brief), updated: r!.updated.map(brief), skipped: r!.skipped.map((s) => `${s.finding.summary}: ${s.reason}`) })),
-          null,
-          2,
-        ),
-      );
-    } catch (err) {
-      res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
-    }
-    return;
-  }
-  res.writeHead(404).end();
+const voice = new Voice({
+  board,
+  threads,
+  projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
+  hearing: (ids) => delivery.begin(ids),
+  show: showThread,
+  bye: () => toEar({ type: "end_conversation" }),
 });
 
-const wss = new WebSocketServer({ noServer: true });
-server.on("upgrade", (req, socket, head) => {
-  if (req.url !== "/ear" || !authorized(req)) {
-    socket.destroy();
-    return;
+board.onChange((event) => {
+  record(`board.${event.type}`, { ...event });
+  delivery.tick();
+});
+setInterval(() => delivery.tick(), 1000);
+
+const authorized = (req: IncomingMessage) => {
+  const given = Buffer.from(req.headers.authorization?.replace(/^Bearer /, "") ?? new URL(req.url ?? "/", "http://x").searchParams.get("k") ?? "");
+  const wanted = Buffer.from(token);
+  return given.length === wanted.length && timingSafeEqual(given, wanted);
+};
+
+const json = (res: ServerResponse, status: number, body: unknown) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+
+const readBody = async (req: IncomingMessage) => {
+  let raw = "";
+  for await (const chunk of req) raw += chunk;
+  return JSON.parse(raw || "{}") as Record<string, unknown>;
+};
+
+async function route(req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url ?? "/", "http://x");
+  if (url.pathname === "/health") return json(res, 200, { ok: true, ear: Boolean(ear) });
+  if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
+  if (url.pathname === "/status") {
+    const counts = board.counts();
+    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: delivery.conversation });
   }
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    ear?.close(4000, "replaced by a newer ear connection");
+  if (url.pathname === "/realtime/session") {
+    const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(voice.opening(), voiceName));
+    const sessionId = new Date().toISOString().replace(/[:.]/g, "-");
+    record("session.started", { sessionId, model });
+    return json(res, 200, { ...session, sessionId });
+  }
+  if (url.pathname === "/board") return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" }).end(PAGE);
+  if (url.pathname === "/board.json") return json(res, 200, boardView(board, (id) => threads.isRunning(id)));
+  const action = req.method === "POST" ? url.pathname.match(/^\/threads\/([\w-]+)\/(tell|stop|terminal)$/) : null;
+  if (action) {
+    const thread = board.thread(action[1]);
+    if (action[2] === "tell") {
+      const words = String((await readBody(req)).words ?? "").trim();
+      if (!words) return json(res, 400, { error: "no words" });
+      const question = board.openQuestion(thread.id);
+      if (question) board.heard([question.id]);
+      return json(res, 200, { outcome: threads.tell(thread.id, words) });
+    }
+    if (action[2] === "stop") threads.stop(thread.id);
+    if (action[2] === "terminal") {
+      if (threads.isRunning(thread.id)) threads.stop(thread.id);
+      await openTerminal(thread);
+    }
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 404, { error: "not found" });
+}
+
+const server = createServer((req, res) => {
+  route(req, res).catch((err) => json(res, err instanceof BoardError ? 409 : 502, { error: err instanceof Error ? err.message : String(err) }));
+});
+
+const sockets = new WebSocketServer({ noServer: true });
+server.on("upgrade", (req, socket, head) => {
+  if (new URL(req.url ?? "/", "http://x").pathname !== "/ear" || !authorized(req)) return socket.destroy();
+  sockets.handleUpgrade(req, socket, head, (ws) => {
     ear = ws;
-    log("ear.connected");
-    if (phone) sendToEar({ type: "standby", on: where === "phone" });
-    ws.on("message", (data) => {
+    delivery.connected = true;
+    record("ear.connected");
+    ws.on("message", (raw) => {
+      let message: EarMessage;
       try {
-        void onEarMessage(JSON.parse(String(data)) as EarMessage);
-      } catch (err) {
-        log("ear.bad_message", { error: String(err) });
+        message = JSON.parse(String(raw)) as EarMessage;
+      } catch {
+        return;
       }
+      record(`ear.${message.type}`, { ...message });
+      if (message.type === "tool_call") {
+        const { callId, name } = message;
+        void voice.call(name, message.arguments).then((output) => toEar({ type: "tool_result", callId, output }));
+      }
+      delivery.on(message);
     });
     ws.on("close", () => {
       if (ear !== ws) return;
       ear = undefined;
-      macHeadset = false;
-      macMicTakenBy = [];
-      const wasMac = where === "mac";
-      relocate();
-      if (wasMac) endSession("ear disconnected");
-      log("ear.disconnected", phone?.inCall ? { phoneInCall: true } : {});
+      delivery.disconnected();
+      record("ear.disconnected");
     });
   });
 });
 
-startServiceRefresh();
-
-if (phone) {
-  phone.listen(config.phonePort);
-  if (config.phoneAwake) phone.keepAwake();
-}
-
-server.listen(config.port, "127.0.0.1", () => {
-  log("core.listening", { url: `http://127.0.0.1:${config.port}`, home: config.home, projectsRoot: config.projectsRoot, voice: settings.voice });
-  const computerUse = parseMode(config.computerUse);
-  if (computerUse.warning) log("computer_use.config_invalid", { value: config.computerUse, message: computerUse.warning });
-  if (!config.openaiKey) log("core.warning", { message: "OPENAI_API_KEY missing: copy .env.example to .env and set it" });
-});
+server.listen(port, "127.0.0.1", () => console.log(`ion-core on 127.0.0.1:${port}`));
