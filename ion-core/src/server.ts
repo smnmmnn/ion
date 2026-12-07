@@ -42,6 +42,7 @@ function authorized(req: IncomingMessage) {
 
 const store = new TaskStore();
 const attention = new Attention(join(config.home, "updates.json"));
+for (const t of store.interrupted) if (!t.feedbackId) attention.push(notice("taskInterrupted", { title: t.title }, t.id), "soon");
 recallIndex.refresh(true);
 const workers = new Workers(store, attention);
 const feedback = new FeedbackLoop(workers, {

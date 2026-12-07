@@ -151,11 +151,16 @@ const TOOLS: Tool[] = [
   },
   {
     name: "list_tasks",
-    description: "List recent tasks with their status. Use before telling the user anything about task progress.",
-    run(_a, { store, workers, attention }) {
-      const tasks = store.list().slice(0, 10);
+    description:
+      "List tasks with their status: every running one plus the latest finished ones. Use before telling the user anything about task progress. When the user asks about a task that isn't in the list (an older one, or they describe it by topic: 'the research on CRM pricing'), call again with query to search every task ever started, by title and instructions, before saying it isn't there.",
+    properties: { query: { type: "string", description: "Words about the task, e.g. 'CRM research'. Omit for the usual list." } },
+    run(a, { store, workers, attention }) {
+      const query = a.query ? str(a.query) : "";
+      const all = store.list();
+      const tasks = query ? store.search(query) : [...all.filter(isActive), ...all.filter((t) => !isActive(t)).slice(0, 10)];
       const untold = tasks.filter((t) => FINISHED.includes(t.status) && attention.forget(t.id).length).map((t) => t.title);
       return {
+        ...(query && !tasks.length ? { no_match: query, note: "No task ever started matches. Say so plainly and offer to start one." } : {}),
         tasks: tasks.map(brief),
         pending_decisions: workers.pendingDecisions(),
         ...(untold.length ? { not_yet_told: untold, note: "These finished and the user hasn't heard yet. Tell them each result briefly now." } : {}),

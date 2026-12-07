@@ -6,6 +6,7 @@ import { log } from "./log.js";
 export const DEFAULT_PHRASES = {
   taskDone: "{title} is done. {result}",
   taskFailed: "{title} failed: {error}.",
+  taskInterrupted: "{title} stopped when Ion restarted, before it finished. Want me to carry on with it?",
   decision: "{title} needs your OK: it wants to {question}.{choices}",
   decisionReminder: "Still waiting on you for {title}: it wants to {question}. It's paused until you answer.",
   gestureAnswered: "The user {gesture} the decision. This is already recorded, so do not call answer_decision for it. Just confirm in three words.",
