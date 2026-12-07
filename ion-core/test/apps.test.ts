@@ -40,6 +40,19 @@ test("installers go to a task that installs without clicking, never typing the M
   assert.match(skill, /my controls/);
 });
 
+test("tasks work in apps that are already open, not only installed ones (f66)", () => {
+  assert.match(INSTRUCTIONS, /apps already open on the Mac/);
+  assert.match(INSTRUCTIONS, /don't say you can't see what's open/);
+  const skill = readFileSync(fileURLToPath(new URL("../../skills/mac-apps/SKILL.md", import.meta.url)), "utf8");
+  assert.match(skill, /## Apps that are already open/);
+  assert.match(skill, /whose frontmost is true/);
+  assert.match(skill, /get selection/);
+  const rules = (text: string) => checkTurns([{ input: { kind: "user", text: "What's in the email I have open?" }, output: [{ type: "say", text }] }]).map((i) => i.rule);
+  assert.deepEqual(rules("Sorry, I can't see what's open on your Mac."), ["apps_refused"]);
+  assert.deepEqual(rules("I'm unable to tell which apps are open."), ["apps_refused"]);
+  assert.deepEqual(rules("Reading the email you have open."), []);
+});
+
 test("eval flags saying apps can't be used", () => {
   const rules = (text: string) => checkTurns([{ input: { kind: "user", text: "Use the Claude app for that" }, output: [{ type: "say", text }] }]).map((i) => i.rule);
   assert.deepEqual(rules("Sorry, I can't use desktop apps."), ["apps_refused"]);
