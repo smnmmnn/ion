@@ -59,6 +59,8 @@ Reading an app's window needs Screen Recording, and clicking through it needs Ac
 
 If either is missing, stop and say which one: the user can allow `node` in System Settings, Privacy & Security, Screen Recording or Accessibility, or run `./ion permissions` in the Ion folder to be asked again. Prefer the app's own data (steps 1 to 3 above) over reading pixels whenever it can answer the question.
 
+Reading an app's own data files (Messages history in `~/Library/Messages/chat.db`, Safari, Mail's store) needs Full Disk Access. When a read fails with "operation not permitted", stop and say: Full Disk Access for `node` is missing; the user can run `./ion permissions` in the Ion folder, which opens the right page in System Settings, then restart Ion. Don't call it access "for Ion": the switch to turn on is `node`.
+
 ## Notes: reading as well as writing
 
 Read notes through AppleScript, the same way you create them. Never open the Notes database files (NoteStore.sqlite in ~/Library/Group Containers): Notes keeps them locked while it runs, and macOS blocks them anyway.
