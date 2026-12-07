@@ -63,6 +63,8 @@ If you talk over an update before you've said anything back, Ion assumes you did
 
 An update you already got another way is dropped from the queue: a task result Ion read out to you (`get_task`, or `list_tasks`, which hands over results not yet told), or an improvement that has since been merged. Decisions stay until answered.
 
+Small or clear tasks just get done. For a bigger change or an open question where the right way isn't clear, the task looks into it first and comes back with the options, their trade-offs and what it would pick, before making the change. You talk it through with Ion and your answer goes back to the same task.
+
 When Ion starts a task, it says what the task is doing, never that it's done: you hear about the result when it finishes. Work that needs a running task's result (refine the note that task is still saving) goes to that same task, which runs it next, instead of a second task that would race it. The eval rule `done_on_dispatch` flags "Saved…" said the moment a task started.
 
 When a task finishes or fails, Ion opens by saying which one it was ("The Mia email draft is done: it's in your drafts."), since you may have moved on since you asked. It never reports just "Done." The eval rule `unnamed_finish` flags a report that doesn't name the task.
