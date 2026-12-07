@@ -64,6 +64,19 @@
         { "access": "sensitive", "what": "reads every saved Claude Code session on this Mac, including private ones" }
       ],
       "install": { "type": "copy-dir", "path": "skills/work-log" }
+    },
+    {
+      "name": "grok-bot",
+      "version": "1.0.0",
+      "description": "Read the user's Grok Bot chats on the Mac, say which bots are waiting for them, and send a message in one after a spoken yes.",
+      "capabilities": ["grokbot.chats.read", "grokbot.chats.send"],
+      "triggers": ["grok bot", "grokbot", "grok chats", "my bots"],
+      "requires": { "services": [], "chrome": false },
+      "permissions": [
+        { "access": "sensitive", "what": "reads private Grok Bot chats from the app's local copy on this Mac" },
+        { "access": "act", "what": "sends a message or approves a bot's request in Grok Bot only after a spoken yes" }
+      ],
+      "install": { "type": "copy-dir", "path": "skills/grok-bot" }
     }
   ]
 }
