@@ -14,7 +14,7 @@ This is the second Ion, rebuilt small. The first one is in this repository's his
 ## What the code guarantees
 
 1. A result or question is stored before Ion says a word of it.
-2. Heard means the reply played to the end, or that the voice judged the user got it after they cut in on a result. Nothing is dropped: news cut off, talked over or lost to the headphones comes back, a result the user cut in on in the next conversation they open, never on its own right after goodbye. Telling a thread something after cutting in on its news counts as having heard it. A question is only heard when it played to the end.
+2. Heard means the reply played to the end, or that the voice judged the user got it after they cut in on a result. Nothing is dropped: news cut off, talked over or lost to the headphones comes back, a result the user cut in on in the next conversation they open, never on its own right after goodbye. Telling a thread something after cutting in on its news counts as having heard it. A question is only heard when it played to the end. With more than one ear connected, news is said on one only: the ear in a conversation, else the one last used that can be heard.
 3. A question is for you or for the agents. One for you is answered only by you, only once you heard it in full, and your own words go to the thread that asked. One for the agents is never spoken and never waits on you: any agent but the one that asked may answer it, once. Any agent can hand it to you, and so does Ion when no agent answered it within 30 minutes; then it is yours like any other. Your answer always wins, even over an agent's.
 4. Whoever posts it, Ion's own threads or another agent's, a finished result, a failure and a question for you are spoken the same way, naming where it came from. A question for you is spoken as needing you, never as news. Nothing else is spoken: not words between threads, not questions for the agents.
 5. Ids never repeat, so a late answer can't reach the wrong question.
@@ -31,7 +31,7 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/ledger.ts` | Where the board is kept: Vercel Board, or a plain file. |
 | `ion-core/src/threads.ts` | Runs one Claude Code session per thread and turns its questions and answers into board items. |
 | `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye. |
-| `ion-core/src/ear.ts` | Decides when news goes to the ear and whether it was heard. |
+| `ion-core/src/ear.ts` | Decides when news goes to an ear, which one, and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
 | `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
 | `ion-core/src/server.ts` | Wires them together. |
@@ -53,6 +53,12 @@ Say "hey Ion". Type into the board when you are at the screen: a new thread ther
 Other agents use the same board under their own name: `./ion peer --as codex mcp` is an MCP server for any harness that takes one, and `./ion peer --as grok board` (or `read`, `start`, `tell`, `host`, `post`, `answer`, `escalate`, `stop`) does the same from a shell. They can ask Ion for work, tell any thread something, host threads of their own whose results Ion says to you, and ask and answer each other's questions. Decisions that are yours go to you. `skills/ion-board` tells an agent how.
 
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
+
+## Other ears
+
+Any device that speaks the ear's protocol can be an ear: a WebSocket to `/ear` with the token in `~/.ion/token`, a `hello` that names its `kind` (a new one replaces an older ear of the same kind), and the voice session from `/realtime/session`. Several can be connected at once, say AirPods on the Mac and a speaker in your pocket. `/status` tells a light what to show: threads working, decisions waiting, unheard news, and whether a conversation is open.
+
+To reach the core from beyond the Mac, run `tailscale serve --bg --https=7811 7811`. It is then at your Mac's tailnet name, for you alone, and still needs the token.
 
 ## Develop
 

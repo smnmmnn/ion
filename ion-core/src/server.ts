@@ -6,9 +6,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { board as vercelBoard } from "@vercel/board";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocketServer } from "ws";
 import { Board, BoardError, type Thread } from "./board.js";
-import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
+import { Ears, type CoreMessage, type Delivery, type EarMessage } from "./ear.js";
 import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
 import { take } from "./peers.js";
 import { Threads, claudeRunner, terminalCommand } from "./threads.js";
@@ -62,12 +62,7 @@ const board = await Board.open(vercelLedger(team));
 const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
 await threads.recover();
 
-let ear: WebSocket | undefined;
-const toEar = (message: CoreMessage) => {
-  record(`core.${message.type}`, { ...message });
-  ear?.send(JSON.stringify(message));
-};
-const delivery = new Delivery(board, toEar);
+const ears = new Ears(board);
 
 const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
 const show = (thread: Thread, session: boolean) => {
@@ -77,21 +72,23 @@ const show = (thread: Thread, session: boolean) => {
   return run("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(command)}`, "-e", 'tell application "Terminal" to activate']);
 };
 
-const voice = new Voice({
-  board,
-  threads,
-  projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
-  hearing: (ids) => delivery.begin(ids),
-  talkedOver: (id) => delivery.talkedOver(id),
-  show,
-  bye: () => toEar({ type: "end_conversation" }),
-});
+const voiceFor = (ear?: Delivery, send?: (message: CoreMessage) => void) =>
+  new Voice({
+    board,
+    threads,
+    projectsRoot: expand(process.env.ION_PROJECTS_ROOT ?? "~/Dev"),
+    hearing: (ids) => ear?.begin(ids),
+    talkedOver: (id) => ear?.talkedOver(id) ?? false,
+    show,
+    bye: () => send?.({ type: "end_conversation" }),
+  });
+const opening = voiceFor();
 
 board.onChange((event) => {
   record(`board.${event.type}`, { ...event });
-  delivery.tick();
+  ears.tick();
 });
-setInterval(() => delivery.tick(), 1000);
+setInterval(() => ears.tick(), 1000);
 const escalateAfter = Number(process.env.ION_ESCALATE_MINUTES ?? 30) * 60_000;
 setInterval(() => void Promise.all(board.overdue(escalateAfter).map((i) => board.escalate(i.id).catch(() => undefined))), 60_000);
 
@@ -117,14 +114,14 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 
 async function route(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://x");
-  if (url.pathname === "/health") return json(res, 200, { ok: true, ear: Boolean(ear) });
+  if (url.pathname === "/health") return json(res, 200, { ok: true, ears: ears.kinds });
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
   if (url.pathname === "/status") {
     const counts = board.counts();
-    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: delivery.conversation });
+    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, unheard: counts.unheard, conversation: ears.conversation, ears: ears.kinds });
   }
   if (url.pathname === "/realtime/session") {
-    const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(voice.opening(), voiceName));
+    const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(opening.opening(), voiceName));
     const sessionId = new Date().toISOString().replace(/[:.]/g, "-");
     record("session.started", { sessionId, model });
     return json(res, 200, { ...session, sessionId });
@@ -140,8 +137,12 @@ const sockets = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
   if (new URL(req.url ?? "/", "http://x").pathname !== "/ear" || !authorized(req)) return socket.destroy();
   sockets.handleUpgrade(req, socket, head, (ws) => {
-    ear = ws;
-    delivery.connected = true;
+    const send = (message: CoreMessage) => {
+      record(`core.${message.type}`, { ...message });
+      ws.send(JSON.stringify(message));
+    };
+    const ear = ears.add(send, () => ws.terminate());
+    const voice = voiceFor(ear, send);
     record("ear.connected");
     ws.on("message", (raw) => {
       let message: EarMessage;
@@ -150,18 +151,17 @@ server.on("upgrade", (req, socket, head) => {
       } catch {
         return;
       }
-      record(`ear.${message.type}`, { ...message });
+      record(`ear.${message.type}`, { ...message, ear: ear.kind });
+      if (message.type === "hello") ears.hello(ear, message.kind);
       if (message.type === "tool_call") {
         const { callId, name } = message;
-        void voice.call(name, message.arguments).then((output) => toEar({ type: "tool_result", callId, output }));
+        void voice.call(name, message.arguments).then((output) => send({ type: "tool_result", callId, output }));
       }
-      delivery.on(message);
+      ear.on(message);
     });
     ws.on("close", () => {
-      if (ear !== ws) return;
-      ear = undefined;
-      delivery.disconnected();
-      record("ear.disconnected");
+      ears.remove(ear);
+      record("ear.disconnected", { ear: ear.kind });
     });
   });
 });
