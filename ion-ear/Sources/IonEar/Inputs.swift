@@ -1,6 +1,5 @@
 import AppKit
 import AVFAudio
-import CoreMotion
 import MediaPlayer
 import os
 
@@ -323,112 +322,8 @@ final class StemControls {
     }
 }
 
-nonisolated struct HeadSwings {
-    enum Gesture: String, Sendable { case nod, shake }
-
-    var threshold = 1.8
-    var window: TimeInterval = 1.6
-    private var samples: [(t: TimeInterval, pitch: Double, yaw: Double)] = []
-
-    mutating func rotation(at t: TimeInterval, pitchRate: Double, yawRate: Double) -> Gesture? {
-        samples.append((t, pitchRate, yawRate))
-        samples.removeAll { t - $0.t > window }
-        let pitch = samples.map(\.pitch), yaw = samples.map(\.yaw)
-        if alternations(pitch) >= 2 && energy(pitch) > energy(yaw) * 2 { return .nod }
-        if alternations(yaw) >= 3 && energy(yaw) > energy(pitch) * 2 { return .shake }
-        return nil
-    }
-
-    mutating func reset() {
-        samples.removeAll()
-    }
-
-    private func alternations(_ v: [Double]) -> Int {
-        var count = 0
-        var last = 0
-        for x in v {
-            let dir = x > threshold ? 1 : x < -threshold ? -1 : 0
-            if dir != 0 && dir != last {
-                count += 1
-                last = dir
-            }
-        }
-        return count
-    }
-
-    private func energy(_ v: [Double]) -> Double { v.reduce(0) { $0 + $1 * $1 } }
-}
-
-nonisolated struct DecisionGestures {
-    var listenFor: TimeInterval = 25
-    var holdFor: TimeInterval = 1.5
-    private var armAfterSpeech = false
-    private var held: HeadSwings.Gesture?
-
-    mutating func announced(decision: Bool) {
-        if decision { armAfterSpeech = true }
-    }
-
-    mutating func playbackEnded() -> TimeInterval? {
-        guard armAfterSpeech else { return nil }
-        armAfterSpeech = false
-        return listenFor
-    }
-
-    mutating func detected(_ gesture: HeadSwings.Gesture) {
-        held = gesture
-    }
-
-    mutating func holdEnded() -> HeadSwings.Gesture? {
-        defer { held = nil }
-        return held
-    }
-
-    mutating func userStartedSpeaking() -> HeadSwings.Gesture? {
-        defer { held = nil }
-        return held
-    }
-}
-
-final class HeadGestures {
-    typealias Gesture = HeadSwings.Gesture
-    var onGesture: ((Gesture) -> Void)?
-
-    private let manager = CMHeadphoneMotionManager()
-    private var armedUntil = Date.distantPast
-    private var swings = HeadSwings()
-
-    func arm(seconds: TimeInterval) {
-        armedUntil = Date().addingTimeInterval(seconds)
-        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else { return }
-        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let self, let motion else { return }
-            self.handle(motion)
-        }
-    }
-
-    func disarm() {
-        armedUntil = .distantPast
-        if manager.isDeviceMotionActive { manager.stopDeviceMotionUpdates() }
-        swings.reset()
-    }
-
-    private func handle(_ motion: CMDeviceMotion) {
-        guard Date() < armedUntil else { return disarm() }
-        if let gesture = swings.rotation(at: motion.timestamp, pitchRate: motion.rotationRate.x, yawRate: motion.rotationRate.z) {
-            fire(gesture)
-        }
-    }
-
-    private func fire(_ gesture: Gesture) {
-        Log.info("gesture: \(gesture.rawValue)")
-        disarm()
-        onGesture?(gesture)
-    }
-}
-
 enum Earcon: String {
-    case open = "Tink", close = "Pop", done = "Glass", attention = "Ping", error = "Basso"
+    case open = "Tink", close = "Pop", attention = "Ping", error = "Basso"
     case working = "Morse"
 
     func play() { NSSound(named: NSSound.Name(rawValue))?.play() }
