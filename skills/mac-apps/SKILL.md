@@ -36,7 +36,7 @@ When the task is about something the user has open ("the email I have open", "my
 
 For Grok Bot chats, use the grok-bot skill: it reads them without clicking.
 
-Computer use (mcp__computer-use__*) is never available in background tasks: Ion refuses it there. If a task truly needs an app that only clicking can reach, say the user can open the task with "my controls" to do it on screen. There it works only in allowed apps (at first Grok Bot, Notion, Figma, Messages) and, by default, only looks: clicks and typing need full control, and then each one is asked.
+If a task truly needs clicking in an app that isn't scriptable and Accessibility can't drive it, stop and say what needs to be clicked on screen so the user can take over in Terminal or do it themselves.
 
 ## Installing apps and getting through installers
 
@@ -46,20 +46,20 @@ Most installs need no clicking at all. Do them from the shell, in this order:
 2. **A disk image (`.dmg`) with an app to drag into Applications:** `hdiutil attach -nobrowse -readonly <file>.dmg` prints the mount point; copy the app with `ditto "/Volumes/<Vol>/<App>.app" "/Applications/<App>.app"`, then `hdiutil detach "/Volumes/<Vol>"`. Remove the quarantine flag only for an app the user asked for from its official site: `xattr -dr com.apple.quarantine "/Applications/<App>.app"`.
 3. **A zip:** `ditto -x -k <file>.zip <folder>`, then copy the app as above.
 4. **A package (`.pkg`):** check it first with `pkgutil --check-signature <file>.pkg`. Installing it needs an administrator password (`sudo installer -pkg <file>.pkg -target /`), which a task must never type. Stop, open it for the user with `open <file>.pkg`, and say the installer is waiting for them.
-5. **An installer app that only works by clicking** (a setup wizard in its own window): background tasks can't click. Say the user can open the task with "my controls"; there it needs full control on and the installer app on the computer-use allowlist, and every click is asked.
+5. **An installer app that only works by clicking** (a setup wizard in its own window): stop, open it for the user with `open <app>`, and say the installer wizard is waiting for them on screen.
 
 After installing, check it's there (`ls /Applications | grep -i <name>` or `mdfind`) and say the version. Name the install plainly in the step so the user can say yes or no. Only install what the user asked for, from the maker's own site or Homebrew; never run a downloaded install script you haven't read.
 
 ## Before reading what's on screen
 
-Reading an app's window needs Screen Recording, and clicking through it needs Accessibility. `./ion permissions` asks for both at setup. Check before you rely on them, so the task doesn't hang on a macOS question nobody is there to answer:
+Reading an app's window needs Screen Recording, and clicking through it needs Accessibility. Check before you rely on them, so the task doesn't hang on a macOS question nobody is there to answer:
 
 - Screen Recording: `osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGPreflightScreenCaptureAccess()'` prints `true` when allowed. Without it, `screencapture` silently returns only the wallpaper, so don't trust a screenshot that shows no windows.
 - Accessibility: `osascript -e 'tell application "System Events" to get name of first process whose frontmost is true'` fails with "not allowed assistive access" (-1719) when missing.
 
-If either is missing, stop and say which one: the user can allow `node` in System Settings, Privacy & Security, Screen Recording or Accessibility, or run `./ion permissions` in the Ion folder to be asked again. Prefer the app's own data (steps 1 to 3 above) over reading pixels whenever it can answer the question.
+If either is missing, stop and say which one: the user can allow `node` in System Settings, Privacy & Security, Screen Recording or Accessibility. Prefer the app's own data (steps 1 to 3 above) over reading pixels whenever it can answer the question.
 
-Reading an app's own data files (Messages history in `~/Library/Messages/chat.db`, Safari, Mail's store) needs Full Disk Access. When a read fails with "operation not permitted", stop and say: Full Disk Access for `node` is missing; the user can run `./ion permissions` in the Ion folder, which opens the right page in System Settings, then restart Ion. Don't call it access "for Ion": the switch to turn on is `node`.
+Reading an app's own data files (Messages history in `~/Library/Messages/chat.db`, Safari, Mail's store) needs Full Disk Access. When a read fails with "operation not permitted", stop and say: Full Disk Access for `node` is missing; the user can allow `node` in System Settings, Privacy & Security, Full Disk Access, then restart Ion. Don't call it access "for Ion": the switch to turn on is `node`.
 
 ## Notes: reading as well as writing
 
@@ -70,7 +70,7 @@ Read notes through AppleScript, the same way you create them. Never open the Not
 - Recent notes: `osascript -e 'tell application "Notes" to get name of notes 1 thru 5'` (newest first).
 - Search contents: `osascript -e 'tell application "Notes" to get name of every note whose plaintext contains "wifi password"'`
 
-A locked note returns no text; say it is locked rather than trying to unlock it. If osascript says it isn't allowed to control Notes, stop and say the user needs to allow it in System Settings, Privacy & Security, Automation, or run `./ion permissions` in the Ion folder to be asked again.
+A locked note returns no text; say it is locked rather than trying to unlock it. If osascript says it isn't allowed to control Notes, stop and say the user needs to allow it in System Settings, Privacy & Security, Automation.
 
 ## Be careful
 
