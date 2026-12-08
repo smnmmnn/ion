@@ -10,6 +10,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Board, BoardError, type Thread } from "./board.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
 import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
+import { loadPeerTokens, peerGateway, routePeer } from "./peer-api.js";
 import { take } from "./peers.js";
 import { Threads, claudeRunner, terminalCommand } from "./threads.js";
 import { Voice, mintSession, sessionUpdate } from "./voice.js";
@@ -73,6 +74,8 @@ const team = await connect();
 const board = await Board.open(vercelLedger(team));
 const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
 await threads.recover();
+const peers = loadPeerTokens(home);
+const gateway = peerGateway(board, threads);
 
 let ear: WebSocket | undefined;
 const toEar = (message: CoreMessage) => {
@@ -141,6 +144,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 async function route(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://x");
   if (url.pathname === "/health") return json(res, 200, { ok: true, ear: Boolean(ear) });
+  if (await routePeer(req, res, gateway, peers)) return;
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
   if (url.pathname === "/status") {
     const counts = board.counts();

@@ -1,32 +1,18 @@
+import { describe as formatDescribe, digest as formatDigest, title } from "./format.js";
+
 export type ThreadState = "working" | "needs_you" | "done" | "failed" | "stopped";
 export type ItemKind = "question" | "result" | "failure";
 export type Audience = "user" | "agents";
 
 export interface Thread {
-  id: string;
-  name: string;
-  request: string;
-  cwd: string;
-  state: ThreadState;
-  sessionId?: string;
-  by?: string;
-  lastTold?: { words: string; at: number };
-  createdAt: number;
-  updatedAt: number;
+  id: string; name: string; request: string; cwd: string; state: ThreadState; sessionId?: string; by?: string;
+  lastTold?: { words: string; at: number }; createdAt: number; updatedAt: number;
 }
 
 export interface Item {
-  id: string;
-  threadId: string;
-  kind: ItemKind;
-  text: string;
-  at: number;
-  for?: Audience;
-  heardAt?: number;
-  answer?: string;
-  answeredAt?: number;
-  answeredBy?: string;
-  escalatedAt?: number;
+  id: string; threadId: string; kind: ItemKind; text: string; at: number; for?: Audience; heardAt?: number;
+  answer?: string; answeredAt?: number; answeredBy?: string; escalatedAt?: number;
+  superseded?: { answer: string; by: string; at: number };
 }
 
 export type BoardEvent =
@@ -47,21 +33,14 @@ export type Draft =
   | Extract<BoardEvent, { type: "item.escalated" }> & { threadId: string; from?: string }
   | Extract<BoardEvent, { type: "thread.session" | "thread.stopped" | "item.heard" }>;
 
-export interface Ledger {
-  load(): Promise<BoardEvent[]>;
-  write(draft: Draft): Promise<BoardEvent>;
-}
+export interface Ledger { load(): Promise<BoardEvent[]>; write(draft: Draft): Promise<BoardEvent>; }
 
 export class BoardError extends Error {}
 
-const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
-const isWaiting = (i: Item) => i.for !== "agents" && !i.heardAt && !i.answeredAt;
-const headline = (text: string) => {
-  const first = text.split(/(?<=[.!?])\s/)[0] ?? text;
-  return first.length > 200 ? `${first.slice(0, 200)}…` : first;
-};
-export const title = (thread: Thread) => (thread.by ? `${thread.by}'s "${thread.name}"` : `"${thread.name}"`);
-const AFTER_ITEM: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
+export const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
+export { title };
+const waiting = (i: Item) => i.for !== "agents" && !i.heardAt && !i.answeredAt;
+const AFTER: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
 
 export class Board {
   readonly threads = new Map<string, Thread>();
@@ -87,8 +66,7 @@ export class Board {
   }
 
   async setSession(threadId: string, sessionId: string) {
-    if (this.thread(threadId).sessionId === sessionId) return;
-    await this.record({ type: "thread.session", id: threadId, sessionId, at: this.now() });
+    if (this.thread(threadId).sessionId !== sessionId) await this.record({ type: "thread.session", id: threadId, sessionId, at: this.now() });
   }
 
   async told(threadId: string, words: string, from?: string) {
@@ -152,8 +130,9 @@ export class Board {
   }
 
   agentsQuestion(threadId: string): Item | undefined {
-    const last = this.itemsOf(threadId).at(-1);
-    return last?.kind === "question" && last.for === "agents" && !(last.answeredAt && !last.answeredBy) ? last : undefined;
+    for (const item of this.itemsOf(threadId).slice().reverse()) {
+      if (item.kind === "question" && item.for === "agents" && !(item.answeredAt && !item.answeredBy)) return item;
+    }
   }
 
   thread(id: string): Thread {
@@ -186,30 +165,23 @@ export class Board {
 
   unheard(): Item[] {
     const rank = (i: Item) => (i.kind === "question" ? 0 : i.kind === "failure" ? 1 : 2);
-    return [...this.items.values()].filter((i) => isWaiting(i) && this.thread(i.threadId).state !== "stopped").sort((a, b) => rank(a) - rank(b) || a.at - b.at);
+    return [...this.items.values()].filter((i) => waiting(i) && this.thread(i.threadId).state !== "stopped").sort((a, b) => rank(a) - rank(b) || a.at - b.at);
   }
 
   recent(sinceMs = 12 * 60 * 60 * 1000): Thread[] {
     const cutoff = this.now() - sinceMs;
     const order: ThreadState[] = ["needs_you", "failed", "working", "done", "stopped"];
     return [...this.threads.values()]
-      .filter((t) => t.updatedAt >= cutoff || t.state === "needs_you" || t.state === "working" || (t.state !== "stopped" && this.itemsOf(t.id).some(isWaiting)))
+      .filter((t) => t.updatedAt >= cutoff || t.state === "needs_you" || t.state === "working" || (t.state !== "stopped" && this.itemsOf(t.id).some(waiting)))
       .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || b.updatedAt - a.updatedAt);
   }
 
-  describe(thread: Thread): string {
-    const question = this.openQuestion(thread.id);
-    const last = this.itemsOf(thread.id).filter((i) => i.for !== "agents").at(-1);
-    const name = title(thread);
-    if (question) return `${name} is waiting for the user's answer: ${question.text}${question.heardAt ? "" : " (not heard yet)"}`;
-    if (thread.state === "working") return `${name} is working on: ${thread.request}`;
-    if (last && thread.state !== "stopped") return `${name} ${thread.state}${last.heardAt ? "" : " (not heard yet)"}: ${headline(last.text)}`;
-    return `${name} is ${thread.state}.`;
+  describe(thread: Thread) {
+    return formatDescribe(this, thread);
   }
 
-  digest(): string {
-    const threads = this.recent();
-    return threads.length ? threads.map((t) => this.describe(t)).join("\n") : "The board is empty: nothing is running and nothing is waiting.";
+  digest() {
+    return formatDigest(this);
   }
 
   counts() {
@@ -252,8 +224,8 @@ export class Board {
         return;
       case "item.added": {
         this.items.set(event.item.id, { ...event.item });
-        const thread = this.touch(event.item.threadId, event.at);
-        if (event.item.for !== "agents") thread.state = AFTER_ITEM[event.item.kind];
+        if (event.item.for !== "agents") this.touch(event.item.threadId, event.at).state = AFTER[event.item.kind];
+        else this.touch(event.item.threadId, event.at);
         return;
       }
       case "item.heard":
@@ -262,16 +234,18 @@ export class Board {
       case "item.answered": {
         const item = this.item(event.id);
         if (event.by) this.answerable(event.id, event.answer, event.by);
+        else if (item.answeredBy && item.answer !== undefined && item.answeredAt !== undefined) {
+          item.superseded = { answer: item.answer, by: item.answeredBy, at: item.answeredAt };
+        }
         Object.assign(item, { answer: event.answer, answeredAt: event.at, answeredBy: event.by });
-        if (item.for !== "agents") this.touch(item.threadId, event.at).state = "working";
-        else this.touch(item.threadId, event.at);
+        this.touch(item.threadId, event.at);
+        if (item.for !== "agents") this.thread(item.threadId).state = "working";
         return;
       }
       case "item.escalated": {
         const item = this.item(event.id);
-        Object.assign(item, { for: "user", escalatedAt: event.at, heardAt: undefined, answer: undefined, answeredAt: undefined, answeredBy: undefined });
+        Object.assign(item, { for: "user", escalatedAt: event.at, heardAt: undefined, answer: undefined, answeredAt: undefined, answeredBy: undefined, superseded: undefined });
         this.touch(item.threadId, event.at).state = "needs_you";
-        return;
       }
     }
   }

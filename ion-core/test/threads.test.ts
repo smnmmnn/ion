@@ -137,6 +137,24 @@ test("an agent's answer never unlocks leaving the room", async () => {
   assert.equal(runs[0].mayAct(), false);
 });
 
+test("an Ion thread can ask the agents, stays unspoken, and wakes when a peer answers", async () => {
+  const { board, threads, runs } = await setup();
+  const thread = await threads.start("branch pick", "pick a branch");
+  let answer: string | undefined;
+  void runs[0].ask("Which branch?", "agents").then((a) => (answer = a));
+  await settle();
+  const question = board.agentsQuestion(thread.id)!;
+  assert.equal(question.for, "agents");
+  assert.deepEqual(board.unheard(), []);
+  assert.equal(answer, undefined);
+  assert.equal(runs[0].mayAct(), false);
+  await board.answer(question.id, "main", undefined, "codex");
+  await settle();
+  assert.equal(answer, "main");
+  assert.equal(runs[0].mayAct(), false);
+  assert.equal(board.item(question.id).answeredBy, "codex");
+});
+
 test("abortAll stops active sessions without marking threads stopped", async () => {
   const { board, threads, runs } = await setup();
   const working = await threads.start("research", "look into it");

@@ -86,12 +86,19 @@ stop_stray_core() {
   for _ in $(seq 20); do lsof -t -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1 || return 0; sleep 0.25; done
 }
 
+link_skills() {
+  local dest="$HOME/.claude/skills/ion-board"
+  mkdir -p "$(dirname "$dest")"
+  ln -sfn "$ROOT/skills/ion-board" "$dest"
+}
+
 restart_core() {
   say "ion-core: dependencies and typecheck"
   if [ ! -d "$CORE/node_modules" ] || [ "$CORE/package-lock.json" -nt "$CORE/node_modules/.package-lock.json" ]; then
     (cd "$CORE" && npm install --no-audit --no-fund)
   fi
   (cd "$CORE" && npx tsc --noEmit) || die "ion-core doesn't typecheck; nothing was restarted."
+  link_skills
 
   say "ion-core: restarting"
   local changed=0

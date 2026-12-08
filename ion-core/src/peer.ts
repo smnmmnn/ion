@@ -1,9 +1,11 @@
-import { board as vercelBoard } from "@vercel/board";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import { BoardError } from "./board.js";
-import { GUIDE, peer } from "./peers.js";
+import { loadPeerTokens, tokenFor } from "./peer-api.js";
+import { GUIDE, peerId, remotePeer } from "./peers.js";
 
 const USAGE = `ion-board: Ion's board for any agent on this Mac.
 
@@ -19,7 +21,7 @@ const USAGE = `ion-board: Ion's board for any agent on this Mac.
   peer.ts --as <name> escalate <question> <why>   hand a question for agents to the user
   peer.ts --as <name> stop <thread>               close a thread you host
 
---as (or ION_AS) is who you are on the board, like grok, codex or claude.
+--as (or ION_AS) is who you are on the board, like grok, grok/summerhouse, or codex.
 
 ${GUIDE}`;
 
@@ -28,17 +30,25 @@ const option = (flag: string) => {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args.splice(at, 2)[1];
 };
-const me = option("--as") ?? process.env.ION_AS ?? "";
+const as = option("--as") ?? process.env.ION_AS ?? "";
 const name = option("--name");
 const audience = option("--for") as "agents" | "user" | undefined;
 const [command, ...rest] = args;
-if (!me || !command || command === "help") {
+if (!as || !command || command === "help") {
   console.log(USAGE);
-  process.exit(me && command ? 0 : 1);
+  process.exit(as && command ? 0 : 1);
 }
 
-process.env.BOARD_URL ??= `http://127.0.0.1:${process.env.ION_BOARD_PORT ?? 4100}/api/board`;
-const ion = peer(vercelBoard().as(me), me);
+const me = peerId(as);
+const home = (process.env.ION_HOME ?? "~/.ion").replace(/^~/, homedir());
+const tokens = loadPeerTokens(home);
+const token = process.env.ION_PEER_TOKEN ?? tokenFor(me, tokens);
+if (!token) {
+  console.error(`No peer token for --as ${me}. Set ION_PEER_TOKEN or add ${me} to ${join(home, "peers.json")}.`);
+  process.exit(1);
+}
+const port = process.env.ION_PORT ?? "7811";
+const ion = remotePeer(`http://127.0.0.1:${port}`, token);
 const text = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 1) }] });
 const safely = <A,>(run: (a: A) => Promise<unknown>) => async (a: A) => {
   try {
