@@ -1,11 +1,20 @@
 ---
 name: claude-chats
-description: Read the user's recent Claude.ai conversations in their own signed-in Chrome (Claude in Chrome), summarize them and list the follow-ups they left open. Use when asked to check, catch up on or summarize "my Claude chats", "my Claude.ai conversations", or "what did I talk to Claude about".
+description: Find, open, search and summarize the user's Claude chats on claude.ai in their own signed-in Chrome (Claude in Chrome), including chats from the Claude app on the Mac or phone, and list the follow-ups they left open. Use when asked about "my Claude chats", "my latest Claude conversation", "the Claude chat about payroll", "open that Claude chat", or "what did I talk to Claude about".
 ---
 
-# Catching up on Claude.ai chats
+# Claude.ai chats
 
-The user wants a short, spoken-length catch-up on their recent conversations on claude.ai: what each was about, where it ended, and what is still open. Use Claude in Chrome: it is their own Chrome, already signed in. Read; don't act.
+The user's chats with Claude, whether started on claude.ai, in the Claude app on the Mac or on the phone, live only on claude.ai. Read them there, in the user's own Chrome, which is already signed in. Read; don't act.
+
+## Go straight to claude.ai
+
+None of these hold the chats, so don't spend time on them:
+
+- **Claude Docs** can only open a doc from its link. It can't list or search chats.
+- **The Claude app** keeps no copy of the chats on the Mac, has no scripting, and can't be brought to the front without Accessibility access.
+- **`~/.claude/projects`** holds Claude Code sessions, not claude.ai chats. If the user means Claude Code work, that's the work-log skill.
+- **lookup and connectors** have no chat history.
 
 ## Setup (one step)
 
@@ -14,40 +23,45 @@ Load the Chrome tools in a single ToolSearch call:
 
 Call `tabs_context_mcp`, then open **one** new tab with `tabs_create_mcp` and do everything in it. Leave the user's other tabs alone, including any claude.ai tab they have open.
 
-## How many chats
+## What was asked
 
-- Default: the 5 most recent conversations.
-- "today", "this week", "since Monday": the ones in that window, at most 10.
-- A topic ("my chats about the pitch deck"): use the search on the recents page and read only the matches, at most 5.
+- **The latest chat** ("my last Claude conversation"): the top row of the recents list.
+- **One chat by name or topic** ("the payroll chat"): look for it in the recents list first. If it isn't there, use the search box at the top of the recents page and read only the best match. If two fit, take the most recent and name the other in one line.
+- **A catch-up** ("what did I talk to Claude about"): the 5 most recent chats by default; for "today", "this week", "since Monday", the ones in that window, at most 10.
 
 ## The pages
 
-1. **Recent chats:** `https://claude.ai/recents`
-   Read with `get_page_text`. Each row has a title and when it was last active. If the text is empty or odd, take one screenshot. Pick the chats to read from this list.
-2. **Each chat:** click its row (or use its `https://claude.ai/chat/<id>` link) and read with `get_page_text`. Long chats load the latest messages; that's enough. Don't scroll back through hundreds of messages: the start and the end carry what matters.
-   If a chat sits in a project, that's fine, read it the same way. Skip artifacts' full content; a line on what the artifact is will do.
+1. **Recent chats:** navigate to `https://claude.ai/recents` and read it with `get_page_text`. Each row has a title and when it was last active. If the text is empty, wait a moment and read again once; then take one screenshot.
+2. **Open a chat:** use `find` to get the row's link (`https://claude.ai/chat/<id>`) and navigate to it, or click the row. Read it with `get_page_text`. Long chats load the latest messages; that's usually enough. Scroll up only when the question needs the start ("when did it begin", "what did I ask first"), a few screens at most.
+   A chat in a project reads the same way. Skip artifacts' full content; a line on what the artifact is will do.
 
-If a page asks to sign in, shows a security check or a plan or usage wall, stop and say the user needs to sign in to Claude.ai in Chrome. Never type passwords or codes.
+Read with `get_page_text` and `find`. Don't run scripts in the page.
+
+If a page asks to sign in, shows a security check, or a plan or usage wall, stop and say the user needs to sign in to Claude.ai in Chrome. Never type passwords or codes.
 
 ## What to pull from each chat
 
-- **What it was about**, in one line.
+- **What it was about**, in one line, and **when** (today, yesterday, the date).
 - **Where it ended**: answered, half done, or waiting on the user.
-- **Follow-ups**: things the user said they'd do, things Claude suggested as next steps, open questions, drafts not yet sent, files or code not yet applied. Name them concretely ("send the revised offer letter to Marta"), not vaguely ("follow up").
+- **Follow-ups**: things the user said they'd do, next steps Claude suggested, open questions, drafts not yet sent, files or code not yet applied. Name them concretely ("send the revised offer letter to Marta"), not vaguely ("follow up").
 
 ## Report
 
-Short enough to be read aloud. Lead with the count, then one line per chat, then the follow-ups as a short list:
+Short enough to be read aloud. For one chat: its title, when, what it covers, where it ended, what's open. For a catch-up: the count, one line per chat, then the follow-ups as a short list:
 "5 chats since yesterday. Pitch deck: rewrote slides 3 to 5, done. Tax question: Claude said to check the home office rule with your accountant. Trip to Lisbon: itinerary drafted, hotel not picked. Two others were quick lookups. Follow-ups: ask the accountant about home office, pick the Lisbon hotel, send the deck to Jonas."
 
-If nothing is open, say so. Close your tab when done.
+If nothing is open, say so.
+
+## Leaving it open
+
+If the user asked to open or show the chat, leave your tab on it and say it's open in Chrome. Don't try to open it in the Claude app instead. Otherwise close your tab when done.
 
 ## Acting as the user
 
-Reading is fine. Anything that changes the account or speaks for the user is asked by voice first, one action at a time, named plainly: sending a message in a chat, starting a new chat, renaming, starring, moving, sharing or deleting a chat, or changing settings. Don't do any of it as part of a catch-up unless the user asked for it. Don't open the share or export menus while just reading.
+Reading is fine. Anything that changes the account or speaks for the user is asked by voice first, one action at a time, named plainly: sending a message in a chat, starting a new chat, renaming, starring, moving, sharing or deleting a chat, or changing settings. Don't do any of it unless the user asked for it. Don't open the share or export menus while just reading.
 
 Acting on a follow-up somewhere else (sending an email, booking, buying) is a separate task with its own yes, not part of this skill.
 
 ## Be a careful person
 
-Few pages, normal pace. Don't open every chat in the history, export it, or scrape. Chats can hold private things: report only what the user needs for the catch-up, and don't copy whole conversations into files or other tools.
+Few pages, normal pace. Don't open every chat in the history, export it, or scrape. Chats can hold private things: report only what the user needs, and don't copy whole conversations into files or other tools.
