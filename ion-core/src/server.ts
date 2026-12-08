@@ -8,9 +8,12 @@ import { fileURLToPath } from "node:url";
 import { board as vercelBoard } from "@vercel/board";
 import { WebSocketServer, type WebSocket } from "ws";
 import { Board, BoardError, type Thread } from "./board.js";
+import { boardTarget } from "./board-url.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
 import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
-import { loadPeerTokens, peerGateway, routePeer } from "./peer-api.js";
+import { handleMcpHttp, type PeerTools } from "./mcp.js";
+import { loadPeerTokens, peerGateway, routePeer, type PeerPrincipal } from "./peer-api.js";
+import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
 import { Threads, claudeRunner, terminalCommand } from "./threads.js";
 import { Voice, mintSession, sessionUpdate } from "./voice.js";
@@ -24,6 +27,7 @@ const home = expand(process.env.ION_HOME ?? "~/.ion");
 const port = Number(process.env.ION_PORT ?? 7811);
 const model = process.env.ION_REALTIME_MODEL ?? "gpt-realtime-2.1";
 const voiceName = process.env.ION_VOICE ?? "cedar";
+const target = boardTarget();
 
 mkdirSync(home, { recursive: true });
 const tokenFile = join(home, "token");
@@ -33,30 +37,43 @@ const token = readFileSync(tokenFile, "utf8").trim();
 const record = (event: string, data: Record<string, unknown> = {}) =>
   appendFileSync(join(home, "record.jsonl"), JSON.stringify({ t: new Date().toISOString(), event, ...data }) + "\n", { mode: 0o600 });
 
-const boardPort = Number(process.env.ION_BOARD_PORT ?? 4100);
-const boardUrl = `http://127.0.0.1:${boardPort}`;
-const serveArgs = ["serve", "--dir", join(home, "board"), "--port", String(boardPort), "--no-open"];
-if (process.env.ION_TAILSCALE_HOST) serveArgs.push("--tailscale", process.env.ION_TAILSCALE_HOST);
-const served = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.resolve("@vercel/board"))), "cli.mjs"), ...serveArgs], { stdio: "inherit" });
+const boardUrl = target.url;
 let stopping = false;
 let cleanup: (() => void) | undefined;
+const served = target.localServe
+  ? spawn(
+      process.execPath,
+      [
+        join(dirname(fileURLToPath(import.meta.resolve("@vercel/board"))), "cli.mjs"),
+        "serve",
+        "--dir",
+        join(home, "board"),
+        "--port",
+        String(Number(process.env.ION_BOARD_PORT ?? 4100)),
+        "--no-open",
+        ...(process.env.ION_TAILSCALE_HOST ? ["--tailscale", process.env.ION_TAILSCALE_HOST] : []),
+      ],
+      { stdio: "inherit" },
+    )
+  : undefined;
 const shutdown = () => {
   if (stopping) return;
   stopping = true;
   cleanup?.();
-  served.kill();
+  served?.kill();
   process.exit(0);
 };
-served.on("exit", (code) => {
+served?.on("exit", (code) => {
   if (stopping) return;
   console.error(`the board stopped (${code}); ion-core stops with it`);
   process.exit(1);
 });
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
-process.on("exit", () => served.kill());
+process.on("exit", () => served?.kill());
 
-process.env.BOARD_URL = `${boardUrl}/api/board`;
+process.env.BOARD_URL = target.api;
+if (process.env.ION_BOARD_TOKEN) process.env.BOARD_TOKEN = process.env.ION_BOARD_TOKEN;
 const connect = async () => {
   for (let tries = 0; ; tries++) {
     const team = vercelBoard().as(PROFILE);
@@ -75,8 +92,21 @@ const board = await Board.open(vercelLedger(team));
 const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
 await threads.recover();
 const peers = loadPeerTokens(home);
-const gateway = peerGateway(board, threads);
+const hooks = loadPeerHooks(home);
+const gateway = peerGateway(board, threads, hooks);
 const peerOnline = (peerId: string) => gateway.isWatching(peerId);
+const toolsFor = (me: PeerPrincipal): PeerTools => ({
+  board: (limit, opts) => Promise.resolve(gateway.board(limit, opts)),
+  read: (thread) => Promise.resolve(gateway.read(thread)),
+  watch: (opts) => gateway.watch(me, opts),
+  start: (request, name) => gateway.start(me, request, name),
+  host: (name, request) => gateway.host(me, name, request),
+  post: (thread, kind, text, audience) => gateway.post(me, thread, kind, text, audience),
+  answer: (question, words) => gateway.answer(me, question, words),
+  escalate: (question, why) => gateway.escalate(me, question, why),
+  tell: (thread, words) => gateway.tell(me, thread, words),
+  stop: (thread) => gateway.stop(me, thread),
+});
 
 let ear: WebSocket | undefined;
 const toEar = (message: CoreMessage) => {
@@ -87,7 +117,7 @@ const delivery = new Delivery(board, toEar);
 
 const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
 const show = (thread: Thread, session: boolean) => {
-  if (!session) return run("open", [`${boardUrl}/?thread=${thread.id}`]);
+  if (!session) return run("open", [`${target.open}?thread=${thread.id}`]);
   const command = terminalCommand(thread);
   if (!command) throw new BoardError("That thread has no session yet.");
   return run("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(command)}`, "-e", 'tell application "Terminal" to activate']);
@@ -146,6 +176,7 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 async function route(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? "/", "http://x");
   if (url.pathname === "/health") return json(res, 200, { ok: true, ear: Boolean(ear) });
+  if (await handleMcpHttp(req, res, peers, toolsFor)) return;
   if (await routePeer(req, res, gateway, peers)) return;
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
   if (url.pathname === "/status") {
@@ -202,4 +233,4 @@ cleanup = () => {
   server.close();
 };
 
-server.listen(port, "127.0.0.1", () => console.log(`ion-core on 127.0.0.1:${port}, board at ${boardUrl}`));
+server.listen(port, target.bind, () => console.log(`ion-core on ${target.bind}:${port}, board at ${boardUrl}${target.localServe ? "" : " (remote)"}`));

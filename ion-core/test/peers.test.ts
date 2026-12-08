@@ -421,3 +421,166 @@ test("follow reconnects after stream errors and resumes from the last cursor", a
   assert.deepEqual(received, ["first", "second"]);
   assert.equal(errors.length, 1);
 });
+
+
+test("boardTarget honors ION_BOARD_URL and keeps the Mac bind local", async () => {
+  const { boardTarget } = await import("../src/board-url.js");
+  assert.deepEqual(boardTarget({}), { url: "http://127.0.0.1:4100", localServe: true, bind: "127.0.0.1", open: "http://127.0.0.1:4100/c/ion", api: "http://127.0.0.1:4100/api/board" });
+  assert.deepEqual(boardTarget({ ION_BOARD_PORT: "4123" }), { url: "http://127.0.0.1:4123", localServe: true, bind: "127.0.0.1", open: "http://127.0.0.1:4123/c/ion", api: "http://127.0.0.1:4123/api/board" });
+  const remote = boardTarget({ ION_BOARD_URL: "https://board.example/ion/" });
+  assert.equal(remote.localServe, false);
+  assert.equal(remote.bind, "127.0.0.1");
+  assert.equal(remote.url, "https://board.example/ion");
+  assert.equal(remote.open, "https://board.example/ion/c/ion");
+  assert.equal(remote.api, "https://board.example/ion/api/board");
+});
+
+test("Streamable HTTP /mcp roundtrip binds identity to the peer token", async () => {
+  const { createServer } = await import("node:http");
+  const { peerGateway, principalOf } = await import("../src/peer-api.js");
+  const { handleMcpHttp } = await import("../src/mcp.js");
+  const { newBoard, fakeRunner } = await import("./helpers.js");
+  const board = await newBoard();
+  const { runner } = fakeRunner();
+  const threads = new Threads(board, runner, "/tmp");
+  const api = peerGateway(board, threads);
+  const tokens = new Map([
+    ["tok_grok", principalOf("grok")],
+    ["tok_codex", principalOf("codex")],
+  ]);
+  const toolsFor = (me: ReturnType<typeof principalOf>) => ({
+    board: (limit?: number, opts?: { openQuestions?: boolean }) => Promise.resolve(api.board(limit, opts)),
+    read: (thread: string) => Promise.resolve(api.read(thread)),
+    watch: (opts?: import("../src/peers.js").WatchOptions) => api.watch(me, opts),
+    start: (request: string, name?: string) => api.start(me, request, name),
+    host: (name: string, request: string) => api.host(me, name, request),
+    post: (thread: string, kind: import("../src/peers.js").News, text: string, audience?: "agents" | "user") => api.post(me, thread, kind, text, audience),
+    answer: (question: string, words: string) => api.answer(me, question, words),
+    escalate: (question: string, why: string) => api.escalate(me, question, why),
+    tell: (thread: string, words: string) => api.tell(me, thread, words),
+    stop: (thread: string) => api.stop(me, thread),
+  });
+  const server = createServer((req, res) => {
+    void handleMcpHttp(req, res, tokens, toolsFor).then((hit) => {
+      if (!hit) res.writeHead(404).end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  const base = `http://127.0.0.1:${port}/mcp`;
+  try {
+    const missing = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(missing.status, 401);
+
+    let nextId = 1;
+    const call = async (token: string, name: string, args: Record<string, unknown>) => {
+      const init = await fetch(base, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "0.1.0" } } }),
+      });
+      assert.equal(init.status, 200);
+      const res = await fetch(base, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method: "tools/call", params: { name, arguments: args } }),
+      });
+      assert.equal(res.status, 200);
+      const payload = (await res.json()) as { result?: { content?: Array<{ type: string; text?: string }>; isError?: boolean }; error?: { message: string } };
+      if (payload.error) throw new Error(payload.error.message);
+      const text = payload.result?.content?.find((c) => c.type === "text")?.text ?? "";
+      const data = JSON.parse(text || "{}") as Record<string, unknown>;
+      if (payload.result?.isError) throw new Error(String(data.error ?? text));
+      return data;
+    };
+
+    const hosted = await call("tok_grok", "host", { name: "deploy check", request: "Watching the deploy." });
+    const thread = String(hosted.thread);
+    const posted = await call("tok_grok", "post", { thread, kind: "question", text: "Which branch?", for: "agents" });
+    const question = String(posted.id);
+    await call("tok_codex", "answer", { question, words: "main" });
+    assert.equal(board.item(question).answeredBy, "codex");
+    await assert.rejects(() => call("tok_grok", "answer", { question, words: "again" }), /already has its answer|its own question/);
+
+    const watching = api.watch(principalOf("grok"), { thread, only: ["tells"], timeoutMs: 2000 });
+    await new Promise((r) => setTimeout(r, 20));
+    await call("tok_codex", "tell", { thread, words: "Ship it." });
+    const told = await watching;
+    assert.equal(told.events[0]?.type, "thread.told");
+    assert.equal(told.events[0]?.text, "Ship it.");
+
+    const { id: money } = await api.post(principalOf("grok"), thread, "question", "Spend money?", "agents");
+    await call("tok_codex", "escalate", { question: money, why: "Costs money." });
+    assert.equal(board.item(money).for, "user");
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  }
+});
+
+test("webhook wake signs payloads, retries once on 5xx, and never blocks answer", async () => {
+  const { createServer } = await import("node:http");
+  const { peerGateway, principalOf } = await import("../src/peer-api.js");
+  const { signWake } = await import("../src/peer-wake.js");
+  const { newBoard, fakeRunner } = await import("./helpers.js");
+  const hits: Array<{ signature?: string; body: string; status: number }> = [];
+  let failOnce = true;
+  const hook = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const body = Buffer.concat(chunks).toString("utf8");
+      const status = failOnce ? 503 : 200;
+      failOnce = false;
+      hits.push({ signature: req.headers["x-ion-signature"] as string | undefined, body, status });
+      res.writeHead(status).end();
+    });
+  });
+  await new Promise<void>((resolve) => hook.listen(0, "127.0.0.1", resolve));
+  const hookPort = (hook.address() as { port: number }).port;
+  const board = await newBoard();
+  const { runner } = fakeRunner();
+  const threads = new Threads(board, runner, "/tmp");
+  const secret = "whsec_test";
+  const api = peerGateway(board, threads, [{ id: "codex", url: `http://127.0.0.1:${hookPort}/ion-hook`, secret }]);
+  const grok = principalOf("grok");
+  const codex = principalOf("codex");
+  const { thread } = await api.host(grok, "deploy", "Watching.");
+  const { id: question } = await api.post(grok, thread, "question", "Which branch?", "agents");
+  const started = Date.now();
+  await api.answer(codex, question, "main");
+  assert.ok(Date.now() - started < 500);
+  for (let i = 0; i < 50 && hits.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(hits.length, 2);
+  assert.equal(hits[0]?.status, 503);
+  assert.equal(hits[1]?.status, 200);
+  assert.equal(hits[1]?.signature, signWake(secret, hits[1]!.body));
+  const payload = JSON.parse(hits[1]!.body) as { type: string; item?: string; text: string };
+  assert.equal(payload.type, "item.answered");
+  assert.equal(payload.item, question);
+  assert.equal(payload.text, "main");
+
+  const down = peerGateway(board, threads, [{ id: "codex", url: "http://127.0.0.1:9/nope", secret }]);
+  const { id: q2 } = await api.post(grok, thread, "question", "Still up?", "agents");
+  const t0 = Date.now();
+  await down.answer(codex, q2, "yes");
+  assert.ok(Date.now() - t0 < 500);
+  assert.equal(board.item(q2).answer, "yes");
+  await new Promise<void>((resolve, reject) => hook.close((err) => (err ? reject(err) : resolve())));
+});
+
+test("direct peer answer uses CAS so concurrent writers leave one answer", async () => {
+  const at = await ion();
+  const grok = peer(at.vb.as("grok"), "grok");
+  const codex = peer(at.vb.as("codex"), "codex");
+  const claude = peer(at.vb.as("claude"), "claude");
+  const { thread } = await grok.host("copy", "Landing page.");
+  await at.caughtUp(1);
+  const { id: question } = await grok.post(thread, "question", "Which tone?", "agents");
+  await at.caughtUp(2);
+  const both = await Promise.allSettled([codex.answer(question, "Formal"), claude.answer(question, "Casual")]);
+  assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  await at.caughtUp(3);
+  assert.ok(at.board.item(question).answeredBy === "codex" || at.board.item(question).answeredBy === "claude");
+  assert.equal(at.board.item(question).answeredAt !== undefined, true);
+  at.close();
+});

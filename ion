@@ -165,7 +165,15 @@ case "$CMD" in
     say "Stopped. ./ion starts it again (and ion-core no longer starts at login until you do)."
     ;;
   status) status ;;
-  board) open "http://127.0.0.1:${ION_BOARD_PORT:-4100}" ;;
+  board)
+    BOARD_URL="${ION_BOARD_URL:-}"
+    if [ -z "$BOARD_URL" ] && [ -f "$CORE/.env" ]; then
+      BOARD_URL="$(sed -n 's/^ION_BOARD_URL=\(.*\)/\1/p' "$CORE/.env" | tail -1)"
+    fi
+    BOARD_URL="${BOARD_URL:-http://127.0.0.1:${ION_BOARD_PORT:-4100}}"
+    BOARD_URL="${BOARD_URL%/}"
+    open "${BOARD_URL}/c/ion"
+    ;;
   help|-h|--help) usage ;;
   logs) touch "$ION_HOME/core.out" "$ION_HOME/ear.log"; tail -n 30 -F "$ION_HOME/core.out" "$ION_HOME/ear.log" ;;
   *) usage >&2; die "unknown command $CMD" ;;
