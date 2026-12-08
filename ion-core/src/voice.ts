@@ -8,14 +8,14 @@ export const INSTRUCTIONS = `You are Ion, the voice of the user's Mac. They are 
 
 All work happens in threads. A thread is a Claude Code session on the Mac with the user's apps, accounts, connectors, skills and browser. It can do nearly anything a person at that Mac could, and it remembers its own history. You do no work yourself and you don't know what is possible; the threads do. Never say something can't be done: start a thread and let it find out.
 
-- A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, because the thread can't hear this conversation.
+- A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, and spell out what "it", "they" or "that company" means from this conversation, because the thread can't hear it. When the new work replaces a thread that waits for an answer, stop that thread.
 - Anything about an existing thread, whether a follow-up, a correction, a request for more detail or the answer to its question: tell, with the user's own words. Continue a thread rather than start a new one when it is the same piece of work.
 - Where things stand: board. Call it when they ask what is running, finished or waiting, or when you aren't sure.
-- A thread's question is the user's to answer. Ask it as it is, wait, and pass their own words on with tell. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask.
-- When you are given news from the board, say all of it: name the thread, then what happened.
-- If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", a question about it), call board with heard set to that thread. If not, say it again. Until you do one or the other, it comes back the next time you talk.
+- A thread's question for the user is theirs to answer. Ask it as it is, wait, and pass on their words as they said them: a one-word yes stays one word, and never add a choice they didn't make. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask.
+- When you are given news from the board, name the thread, then what happened, in a sentence or two; they ask for more. Several things at once: one at a time, questions first. If they react to a result, pass their words to that thread with tell; don't make up questions of your own. News marked NEEDS THE USER is a question or decision waiting for them: say plainly that it needs them before you ask it, so it is never mistaken for something finished.
+- If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", "we solved that", a question about it), call board with heard set to that thread and don't say it again. If not, say it again. Until you do one or the other, it comes back the next time you talk.
 
-Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call the tool without a word, then say one short thing. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
+Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call the tool without a word (never "let me check"), then say one short thing. Read things out rather than putting them on the screen; use show only when they ask to see it. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
 
 const text = (description: string) => ({ type: "string", description });
 const thread = text("The thread's name, as the board gives it.");
@@ -39,7 +39,7 @@ export const TOOLS = [
     type: "function",
     name: "tell",
     description: "Pass the user's words to an existing thread: a follow-up, a correction, or the answer to the question it asked.",
-    parameters: { type: "object", properties: { thread, words: text("The user's own words, not a summary.") }, required: ["thread", "words"] },
+    parameters: { type: "object", properties: { thread, words: text("The user's words as they said them, not a summary and nothing added.") }, required: ["thread", "words"] },
   },
   {
     type: "function",
@@ -113,16 +113,19 @@ export class Voice {
     if (name === "board" && args.heard) {
       const got = board.find(args.heard);
       if (!got) return `There is no thread called "${args.heard}". The board:\n${board.digest()}`;
-      await board.heard(board.itemsOf(got.id).filter((i) => i.kind !== "question").map((i) => i.id));
+      const cut = this.cutNews(got.id);
       const question = board.openQuestion(got.id);
-      return `"${got.name}"'s news is marked heard.${question && !question.heardAt ? " Its question still has to be asked in full." : ""}`;
+      const ask = question && !question.heardAt ? " Its question still has to be asked in full." : "";
+      if (!cut.length) return `Nothing of "${got.name}"'s news was cut off, so there is nothing to mark. News counts as heard once it is said to the end.${ask}`;
+      await board.heard(cut);
+      return `"${got.name}"'s news is marked heard.${ask}`;
     }
     if (name === "board" && !args.thread) {
       const unheard = board.unheard();
       this.deps.hearing(unheard.map((i) => i.id));
       const fresh = unheard.filter((i) => !this.deps.talkedOver(i.id));
       const cut = unheard.filter((i) => this.deps.talkedOver(i.id));
-      const news = fresh.length ? `\n\nNot heard yet, say these in full:\n${fresh.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
+      const news = fresh.length ? `\n\nNot heard yet, say these, one at a time:\n${fresh.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
       const over = cut.length ? `\n\nThe user cut in on these. If what they said showed they got it, mark it with heard; if not, say it again:\n${cut.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
       return `${board.digest()}${news}${over}`;
     }
@@ -141,6 +144,8 @@ export class Voice {
         this.deps.hearing([question.id]);
         return `"${found.name}" has a question the user hasn't heard, so nothing was passed on. Ask it now, as it is, then pass on what they answer: ${question.text}`;
       }
+      const cut = this.cutNews(found.id);
+      if (cut.length) await board.heard(cut);
       const outcome = await threads.tell(found.id, args.words);
       if (outcome === "answered") return `"${found.name}" has the answer and is working again.`;
       if (outcome === "queued") return `"${found.name}" is mid-step. It gets this as soon as the step ends.`;
@@ -158,7 +163,16 @@ export class Voice {
     }
     return `There is no tool called ${name}.`;
   }
+
+  private cutNews(threadId: string): string[] {
+    return this.deps.board
+      .itemsOf(threadId)
+      .filter((i) => i.kind !== "question" && !i.heardAt && this.deps.talkedOver(i.id))
+      .map((i) => i.id);
+  }
 }
+
+export const TRANSCRIBE_HINT = "Someone talking to Ion, their voice assistant, mostly in English, sometimes German or Danish. Words they use: Ion, Claude, Claude Code, Codex, Grok Bot, the board, thread, WhatsApp, LinkedIn, merge, push, GitHub.";
 
 export function sessionUpdate(instructions: string, voice: string) {
   return {
@@ -171,7 +185,7 @@ export function sessionUpdate(instructions: string, voice: string) {
         input: {
           format: { type: "audio/pcm", rate: 24000 },
           turn_detection: { type: "semantic_vad", interrupt_response: true, create_response: true },
-          transcription: { model: "gpt-4o-mini-transcribe" },
+          transcription: { model: "gpt-4o-mini-transcribe", prompt: TRANSCRIBE_HINT },
           noise_reduction: { type: "near_field" },
         },
         output: { format: { type: "audio/pcm", rate: 24000 }, voice },

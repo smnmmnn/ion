@@ -14,11 +14,12 @@ This is the second Ion, rebuilt small. The first one is in this repository's his
 ## What the code guarantees
 
 1. A result or question is stored before Ion says a word of it.
-2. Heard means the reply played to the end, or that the voice judged the user got it after they cut in on a result. Nothing is dropped: news cut off, talked over or lost to the headphones comes back, a result the user cut in on at the latest in the next conversation. A question is only heard when it played to the end.
-3. An answer is taken only for a question you heard in full, and it carries your own words to the thread that asked.
-4. Ids never repeat, so a late answer can't reach the wrong question.
-5. Questions come before results.
-6. The usual ways out of the Mac (sending through a connector, git push, publish, delete) are refused until you answered a question in that run. Anything else is the thread's judgement.
+2. Heard means the reply played to the end, or that the voice judged the user got it after they cut in on a result. Nothing is dropped: news cut off, talked over or lost to the headphones comes back, a result the user cut in on in the next conversation they open, never on its own right after goodbye. Telling a thread something after cutting in on its news counts as having heard it. A question is only heard when it played to the end.
+3. A question is for you or for the agents. One for you is answered only by you, only once you heard it in full, and your own words go to the thread that asked. One for the agents is never spoken and never waits on you: any agent but the one that asked may answer it, once. Any agent can hand it to you, and so does Ion when no agent answered it within 30 minutes; then it is yours like any other. Your answer always wins, even over an agent's.
+4. Whoever posts it, Ion's own threads or another agent's, a finished result, a failure and a question for you are spoken the same way, naming where it came from. A question for you is spoken as needing you, never as news. Nothing else is spoken: not words between threads, not questions for the agents.
+5. Ids never repeat, so a late answer can't reach the wrong question.
+6. Questions come before results.
+7. The usual ways out of the Mac (sending through a connector, git push, publish, delete) are refused until you answered a question in that run. Anything else is the thread's judgement.
 
 Each has a test in `ion-core/test`.
 
@@ -49,7 +50,7 @@ cp ion-core/.env.example ion-core/.env    # set OPENAI_API_KEY
 
 Say "hey Ion". Type into the board when you are at the screen: a new thread there is a request, and a reply in a thread is an answer or a follow-up.
 
-Other agents use the same board under their own name: `./ion peer --as codex mcp` is an MCP server for any harness that takes one, and `./ion peer --as grok board` (or `read`, `start`, `tell`, `host`, `post`, `stop`) does the same from a shell. They can ask Ion for work, tell any thread something, and host threads of their own whose questions and results Ion says to you. Only you answer questions.
+Other agents use the same board under their own name: `./ion peer --as codex mcp` is an MCP server for any harness that takes one, and `./ion peer --as grok board` (or `read`, `start`, `tell`, `host`, `post`, `answer`, `escalate`, `stop`) does the same from a shell. They can ask Ion for work, tell any thread something, host threads of their own whose results Ion says to you, and ask and answer each other's questions. Decisions that are yours go to you. `skills/ion-board` tells an agent how.
 
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
 

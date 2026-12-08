@@ -33,8 +33,9 @@ export function fileLedger(file: string): Ledger {
       const { from: _from, ...rest } = draft as Draft & { from?: string };
       let event: BoardEvent;
       if (rest.type === "thread.started") event = { ...rest, id: newId("t") };
-      else if (rest.type === "item.added") event = { type: "item.added", at: rest.at, item: { id: newId("i"), threadId: rest.threadId, kind: rest.kind, text: rest.text, at: rest.at } };
-      else if (rest.type === "item.answered") event = { type: "item.answered", id: rest.id, answer: rest.answer, at: rest.at };
+      else if (rest.type === "item.added") event = { type: "item.added", at: rest.at, item: { id: newId("i"), threadId: rest.threadId, kind: rest.kind, text: rest.text, at: rest.at, ...(rest.for && { for: rest.for }) } };
+      else if (rest.type === "item.answered") event = { type: "item.answered", id: rest.id, answer: rest.answer, at: rest.at, ...(rest.by && { by: rest.by }) };
+      else if (rest.type === "item.escalated") event = { type: "item.escalated", id: rest.id, at: rest.at };
       else event = rest;
       appendFileSync(file, JSON.stringify(event) + "\n", { mode: 0o600 });
       return note(event);
@@ -78,13 +79,15 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
           const tags = reply.labels ?? {};
           const author = agentOf(reply);
           if (isKind(tags.kind) && (author === PROFILE || same(author, labels.by))) {
-            const item: Item = { id: reply.id, threadId: root.id, kind: tags.kind, text: reply.text, at: time(reply) };
+            const item: Item = { id: reply.id, threadId: root.id, kind: tags.kind, text: reply.text, at: time(reply), ...(tags.kind === "question" && tags.for === "agents" && { for: "agents" as const }) };
             events.push({ type: "item.added", item, at: item.at });
             if (tags.heard) events.push({ type: "item.heard", id: reply.id, at: item.at });
           } else if (tags.kind === "told") {
             events.push({ type: "thread.told", id: root.id, words: reply.text, at: time(reply) });
-          } else if (tags.kind === "answer" && tags.to && (author === PROFILE || !author)) {
-            events.push({ type: "item.answered", id: tags.to, answer: reply.text, at: time(reply) });
+          } else if (tags.kind === "answer" && tags.to) {
+            events.push({ type: "item.answered", id: tags.to, answer: reply.text, at: time(reply), ...(author && author !== PROFILE && { by: author }) });
+          } else if (tags.kind === "escalate" && tags.to) {
+            events.push({ type: "item.escalated", id: tags.to, at: time(reply) });
           }
         }
         if (labels.state === "stopped") events.push({ type: "thread.stopped", id: root.id, at: time(root) });
@@ -114,11 +117,11 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
           await state(draft.id, "stopped");
           return draft;
         case "item.added": {
-          const labels = { kind: draft.kind };
+          const labels = { kind: draft.kind, ...(draft.for && { for: draft.for }) };
           const id = draft.from ?? (await team.reply(draft.threadId, { text: fit(draft.text), labels })).id;
           if (draft.from) await team.label(draft.from, { set: labels });
-          await state(draft.threadId, STATE_AFTER[draft.kind]);
-          return { type: "item.added", at: draft.at, item: { id, threadId: draft.threadId, kind: draft.kind, text: draft.text, at: draft.at } };
+          if (!draft.for) await state(draft.threadId, STATE_AFTER[draft.kind]);
+          return { type: "item.added", at: draft.at, item: { id, threadId: draft.threadId, kind: draft.kind, text: draft.text, at: draft.at, ...(draft.for && { for: draft.for }) } };
         }
         case "item.heard":
           await team.label(draft.id, { set: { heard: "yes" } });
@@ -127,9 +130,17 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
           const labels = { kind: "answer", to: draft.id };
           if (draft.from) await team.label(draft.from, { set: labels });
           else await team.reply(draft.threadId, { text: fit(draft.answer), labels });
-          await team.label(draft.id, { set: { answered: "yes" } });
-          await state(draft.threadId, "working");
-          return { type: "item.answered", id: draft.id, answer: draft.answer, at: draft.at };
+          await team.label(draft.id, { set: { answered: draft.by ?? "user" } });
+          if (draft.for === "user") await state(draft.threadId, "working");
+          return { type: "item.answered", id: draft.id, answer: draft.answer, at: draft.at, ...(draft.by && { by: draft.by }) };
+        }
+        case "item.escalated": {
+          const labels = { kind: "escalate", to: draft.id };
+          if (draft.from) await team.label(draft.from, { set: labels });
+          else await team.reply(draft.threadId, { text: "Nobody answered this in time, so it goes to the user.", labels });
+          await team.label(draft.id, { set: { escalated: "yes" } });
+          await state(draft.threadId, "needs_you");
+          return { type: "item.escalated", id: draft.id, at: draft.at };
         }
       }
     },
@@ -143,6 +154,8 @@ export interface Inbound {
   agent?: string;
   kind?: string;
   title?: string;
+  to?: string;
+  for?: string;
 }
 
 export async function follow(team: Team, after: string | undefined, onWords: (inbound: Inbound, cursor: string) => Promise<void>, signal?: AbortSignal, channel = CHANNEL) {
@@ -150,8 +163,8 @@ export async function follow(team: Team, after: string | undefined, onWords: (in
     const message = event.message;
     if (event.type !== "message.posted" || !message || !message.text.trim()) continue;
     const agent = agentOf(message);
-    const { kind, name, title } = message.labels ?? {};
+    const { kind, name, title, to, for: audience } = message.labels ?? {};
     if (agent === PROFILE || name || (kind && !agent)) continue;
-    await onWords({ messageId: message.id, threadId: message.re ?? undefined, words: message.text, ...(agent && { agent }), ...(kind && { kind }), ...(title && { title }) }, event.cursor);
+    await onWords({ messageId: message.id, threadId: message.re ?? undefined, words: message.text, ...(agent && { agent }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }), ...(audience && { for: audience }) }, event.cursor);
   }
 }

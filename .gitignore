@@ -18,3 +18,7 @@ DerivedData/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Built by skills/grok-bot/drive.py from ax.swift
+skills/grok-bot/ax
+__pycache__/

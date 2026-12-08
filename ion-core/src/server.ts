@@ -59,7 +59,7 @@ const connect = async () => {
 const team = await connect();
 
 const board = await Board.open(vercelLedger(team));
-const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined), expand(process.env.ION_DEFAULT_CWD ?? "~"));
+const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
 await threads.recover();
 
 let ear: WebSocket | undefined;
@@ -92,6 +92,8 @@ board.onChange((event) => {
   delivery.tick();
 });
 setInterval(() => delivery.tick(), 1000);
+const escalateAfter = Number(process.env.ION_ESCALATE_MINUTES ?? 30) * 60_000;
+setInterval(() => void Promise.all(board.overdue(escalateAfter).map((i) => board.escalate(i.id).catch(() => undefined))), 60_000);
 
 const cursorFile = join(home, "board.cursor");
 const typed = async (inbound: Inbound, cursor: string) => {

@@ -21,20 +21,22 @@ export const RETRY_MS = 8000;
 export const GIVE_UP_MS = 90_000;
 export const BATCH = 3;
 export const SPOKEN_CHARS = 2000;
+export const RESULT_CHARS = 800;
 
 const NOT_HEARD = new Set(["announce_failed", "response_status", "realtime_closed"]);
 const quiet = (state: VoiceState) => state === "idle" || state === "listening";
 
 export function spoken(board: Board, item: Item): string {
   const name = title(board.thread(item.threadId));
-  const text = item.text.length > SPOKEN_CHARS ? `${item.text.slice(0, SPOKEN_CHARS)} … (there is more; the board tool with this thread's name has all of it)` : item.text;
-  if (item.kind === "question") return `Question from ${name}, to ask the user as it is: ${text}`;
+  const most = item.kind === "question" ? SPOKEN_CHARS : RESULT_CHARS;
+  const text = item.text.length > most ? `${item.text.slice(0, most)} … (there is more; the board tool with this thread's name has all of it)` : item.text;
+  if (item.kind === "question") return `NEEDS THE USER: ${name} ${item.escalatedAt ? "has a decision the agents handed to the user" : "has a question for the user"}. Say first that it needs them, then ask it as it is: ${text}`;
   if (item.kind === "failure") return `${name} failed: ${text}`;
   return `${name} finished: ${text}`;
 }
 
 export function briefing(board: Board, items: Item[]): string {
-  return `From the board, for the user now. Say all of it, questions first, each thread named before its news:\n${items.map((i) => `- ${spoken(board, i)}`).join("\n")}`;
+  return `From the board, for the user now. Name each thread, then its news in a sentence or two; a question is asked in full:\n${items.map((i) => `- ${spoken(board, i)}`).join("\n")}`;
 }
 
 interface Flight {
@@ -78,7 +80,6 @@ export class Delivery {
         break;
       case "voice_state":
         this.state = message.state;
-        if (message.state === "idle") this.held.clear();
         if (quiet(message.state)) {
           this.quietSince = this.now();
           if (this.flight?.spoke) this.landed();
@@ -96,6 +97,7 @@ export class Delivery {
         break;
       case "event":
         if (message.name === "interrupted") this.cut();
+        else if (message.name === "window_opened" && message.data?.reason !== "announce") this.held.clear();
         else if (NOT_HEARD.has(message.name)) this.notHeard();
         break;
     }
@@ -105,7 +107,6 @@ export class Delivery {
   disconnected() {
     this.connected = false;
     this.state = "idle";
-    this.held.clear();
     this.notHeard();
   }
 
@@ -115,7 +116,8 @@ export class Delivery {
     if (!this.connected || this.micTaken || this.flight || now < this.notBefore) return;
     if (!(this.state === "listening" || (this.state === "idle" && this.headset))) return;
     if (now - this.quietSince < QUIET_MS) return;
-    const items = this.board.unheard().filter((i) => !this.held.has(i.id)).slice(0, BATCH);
+    const waiting = this.board.unheard().filter((i) => !this.held.has(i.id));
+    const items = waiting[0]?.kind === "question" ? waiting.slice(0, 1) : waiting.slice(0, BATCH);
     if (!items.length) return;
     this.flight = { ids: items.map((i) => i.id), spoke: false, at: now };
     this.send({ type: "announce", id: items[0].id, text: briefing(this.board, items) });

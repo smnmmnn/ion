@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileLedger } from "../src/ledger.js";
-import { Threads, leavesTheRoom } from "../src/threads.js";
+import { Threads, leavesTheRoom, nameFor } from "../src/threads.js";
 import { fakeRunner, newBoard, settle, tempFile } from "./helpers.js";
 
 async function setup(ledger = fileLedger(tempFile())) {
@@ -140,4 +140,10 @@ test("sending, pushing and deleting count as leaving the room; local work doesn'
   assert.equal(leavesTheRoom("mcp__ion__ask", {}), false);
   assert.equal(leavesTheRoom("Bash", { command: "git commit -m wip && npm test" }), false);
   assert.equal(leavesTheRoom("Edit", { file_path: "/tmp/x" }), false);
+});
+
+test("a thread typed on the board is named by what it is about, not its first words", () => {
+  assert.equal(nameFor("What is on my calendar tomorrow?"), "calendar tomorrow");
+  assert.equal(nameFor("Can you check if they accepted my LinkedIn request?"), "accepted LinkedIn request");
+  assert.equal(nameFor("What is it?"), "What is it");
 });

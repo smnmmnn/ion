@@ -76,11 +76,29 @@ test("a result the user cut in on is not said again in that conversation: the vo
   assert.equal(announces().length, 1);
 });
 
-test("a result cut in on and never marked heard comes back once the conversation is over", async () => {
+test("a result cut in on and never marked heard does not come back on its own after goodbye, but in the next conversation the user opens", async () => {
   const { board, delivery, item, announces, quietFor } = await cutInOn("result");
   delivery.on({ type: "voice_state", state: "idle" });
+  quietFor(QUIET_MS * 10);
+  delivery.disconnected();
+  delivery.connected = true;
+  quietFor(RETRY_MS * 3);
+  assert.equal(announces().length, 1);
+  const other = await board.startThread("email", "check mail", "/tmp");
+  await board.add(other.id, "result", "Nothing new.");
+  delivery.on({ type: "event", name: "window_opened", data: { reason: "announce" } });
   quietFor(QUIET_MS);
   assert.equal(announces().length, 2);
+  assert.doesNotMatch((announces()[1] as { text: string }).text, /AirPods/);
+  delivery.on({ type: "voice_state", state: "listening" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Email: nothing new.", status: "completed" });
+  await settle();
+  delivery.on({ type: "voice_state", state: "idle" });
+  delivery.on({ type: "event", name: "window_opened", data: { reason: "wake" } });
+  delivery.on({ type: "voice_state", state: "listening" });
+  quietFor(QUIET_MS);
+  assert.equal(announces().length, 3);
+  assert.match((announces()[2] as { text: string }).text, /AirPods/);
   assert.equal(delivery.talkedOver(item.id), false);
   assert.equal(board.item(item.id).heardAt, undefined);
 });
@@ -187,12 +205,31 @@ test("nothing is said into a call, with the headphones out, or to an ear that is
   assert.equal(announces().length, 1);
 });
 
-test("a briefing puts questions first and names each thread", async () => {
-  const { board, thread, announces, quietFor } = await setup();
+test("a question goes out first and on its own, then the results, each thread named", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
   await board.add(thread.id, "result", "Found three options.");
+  const mail = await board.startThread("email", "check mail", "/tmp");
+  await board.add(mail.id, "result", "Nothing new.");
   const send = await board.startThread("Joachim reply", "reply", "/tmp");
   await board.add(send.id, "question", "Send it now?");
   quietFor(QUIET_MS);
+  const first = (announces()[0] as { text: string }).text;
+  assert.match(first, /NEEDS THE USER: "Joachim reply" has a question/);
+  assert.doesNotMatch(first, /finished/);
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Joachim reply needs you: send it now?", status: "completed" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  quietFor(QUIET_MS);
+  const second = (announces()[1] as { text: string }).text;
+  assert.match(second, /"research" finished: Found three options\.[\s\S]*"email" finished: Nothing new\./);
+});
+
+test("a long result is cut for the ear and points to the rest; a question never is", async () => {
+  const { board, thread, announces, quietFor } = await setup();
+  await board.add(thread.id, "result", "A".repeat(3000));
+  quietFor(QUIET_MS);
   const text = (announces()[0] as { text: string }).text;
-  assert.ok(text.indexOf('Question from "Joachim reply"') < text.indexOf('"research" finished'));
+  assert.ok(text.length < 1200);
+  assert.match(text, /there is more/);
 });

@@ -63,7 +63,7 @@ test("board gives the overview and counts as saying what wasn't heard", async ()
   await settle();
   const out = await call("board");
   assert.match(out, /"email" is working on: check mail/);
-  assert.match(out, /Not heard yet, say these in full:\n- "research" finished: Found three options\./);
+  assert.match(out, /Not heard yet, say these, one at a time:\n- "research" finished: Found three options\./);
   assert.deepEqual(hearing.at(-1), board.unheard().map((i) => i.id));
 });
 
@@ -79,6 +79,26 @@ test("news the user cut in on is listed apart, and heard marks it once the voice
   assert.match(out, /cut in on these[\s\S]*"Connect AirPods" finished: Your AirPods are connected\./);
   assert.match(await call("board", { heard: "Connect AirPods" }), /marked heard/);
   assert.ok(board.item(item.id).heardAt);
+});
+
+test("telling a thread something after cutting in on its news shows the user got that news", async () => {
+  const { board, call, runs, talkedOver } = await setup();
+  await call("start", { name: "Claude chat", request: "post Lenny's episode into my chat" });
+  runs[0].finish("Posted. Claude asks whether to work the Serval point into the essay.");
+  await settle();
+  const item = board.unheard()[0];
+  talkedOver.add(item.id);
+  await call("tell", { thread: "Claude chat", words: "Yes, please." });
+  assert.ok(board.item(item.id).heardAt);
+});
+
+test("heard marks only news the user cut in on, never news that was not said", async () => {
+  const { board, call, runs } = await setup();
+  await call("start", { name: "Grok research", request: "start a Grok bot" });
+  runs[0].finish("Couldn't start the bot.");
+  await settle();
+  assert.match(await call("board", { heard: "Grok research" }), /nothing to mark/);
+  assert.equal(board.unheard().length, 1);
 });
 
 test("heard never counts a question as heard", async () => {
