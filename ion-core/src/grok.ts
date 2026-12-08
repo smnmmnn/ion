@@ -1,0 +1,149 @@
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { same, sameHandle, type Board, type BoardEvent, type Thread } from "./board.js";
+import { THREAD_PROMPT } from "./threads.js";
+
+export const GROK = "grok-build";
+
+export interface Turn {
+  thread: Thread;
+  prompt: string;
+  session: string;
+  first: boolean;
+  signal: AbortSignal;
+}
+
+export type Agent = (turn: Turn) => Promise<string>;
+
+const INTERRUPTED = "This was cut off when Ion restarted. Tell me to continue and I'll pick it up where it stopped.";
+
+export class Dispatch {
+  private running = new Map<string, AbortController>();
+  private queued = new Map<string, string[]>();
+
+  constructor(
+    private readonly board: Board,
+    private readonly handle: string,
+    private readonly agent: Agent,
+  ) {
+    board.onChange((event) => void this.on(event).catch(() => undefined));
+  }
+
+  async recover() {
+    for (const thread of [...this.board.threads.values()]) {
+      if (this.mine(thread) && thread.state === "working") await this.board.add(thread.id, "failure", INTERRUPTED);
+      else if (this.forMe(thread)) await this.take(thread.id);
+    }
+  }
+
+  abortAll() {
+    this.queued.clear();
+    for (const abort of this.running.values()) abort.abort();
+    this.running.clear();
+  }
+
+  isRunning(threadId: string) {
+    return this.running.has(threadId);
+  }
+
+  private mine(thread: Thread) {
+    return same(thread.by, this.handle);
+  }
+
+  private forMe(thread: Thread) {
+    return thread.state === "ready" && sameHandle(thread.assignee, this.handle);
+  }
+
+  private async on(event: BoardEvent) {
+    if (event.type === "thread.started" && this.forMe(this.board.thread(event.id))) return this.take(event.id);
+    if (event.type === "thread.told" && this.mine(this.board.thread(event.id))) return this.send(event.id, event.words);
+    if (event.type === "thread.stopped") {
+      this.queued.delete(event.id);
+      this.running.get(event.id)?.abort();
+      this.running.delete(event.id);
+      return;
+    }
+    if (event.type === "item.answered") {
+      const question = this.board.item(event.id);
+      if (!this.mine(this.board.thread(question.threadId))) return;
+      const who = event.by ? `${event.by} (another agent)` : "The user";
+      return this.send(question.threadId, `${who} answered your question "${question.text}": "${event.answer}"\nCarry on from there.`);
+    }
+  }
+
+  private async take(threadId: string) {
+    try {
+      await this.board.claim(threadId, this.handle);
+    } catch {
+      return;
+    }
+    this.send(threadId, this.board.thread(threadId).request);
+  }
+
+  private send(threadId: string, prompt: string) {
+    if (this.running.has(threadId)) {
+      this.queued.set(threadId, [...(this.queued.get(threadId) ?? []), prompt]);
+      return;
+    }
+    void this.run(threadId, prompt);
+  }
+
+  private async run(threadId: string, prompt: string): Promise<void> {
+    const abort = new AbortController();
+    this.running.set(threadId, abort);
+    const thread = this.board.thread(threadId);
+    const first = !thread.sessionId;
+    const session = thread.sessionId ?? randomUUID();
+    if (first) await this.board.setSession(threadId, session);
+    const before = new Set(this.board.itemsOf(threadId).map((i) => i.id));
+    let outcome: { kind: "result" | "failure"; text: string };
+    try {
+      const text = await this.agent({ thread, prompt, session, first, signal: abort.signal });
+      outcome = { kind: "result", text: text.trim() || "Finished, with nothing to report." };
+    } catch (err) {
+      outcome = { kind: "failure", text: `It stopped with an error: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    if (abort.signal.aborted) return;
+    const posted = this.board.itemsOf(threadId).some((i) => !before.has(i.id) && (i.kind !== "question" || !i.answeredAt));
+    if (!posted && this.board.thread(threadId).state !== "stopped") await this.board.add(threadId, outcome.kind, outcome.text);
+    const next = this.queued.get(threadId);
+    this.queued.delete(threadId);
+    this.running.delete(threadId);
+    if (next?.length) this.send(threadId, next.join("\n\n"));
+  }
+}
+
+export function grokPrompt(thread: Thread, peer: string): string {
+  const ask = THREAD_PROMPT.replaceAll("use the ask tool", "ask them on the board").replaceAll("with the ask tool", "on the board");
+  return `${ask}
+- You are Grok Build, and you host the thread "${thread.name}" (${thread.id}) on Ion's board. Other agents work on the same board.
+- To ask the user: run ${peer} post ${thread.id} question "<the question>" --for user, then end your turn with one short line. Ion brings you their answer in this session. For a question the other agents can answer, use --for agents instead.
+- Your final message is posted to the thread for you. Never post a result or failure yourself.
+- To see or help with other work: ${peer} board, ${peer} read <thread>, ${peer} answer <question id> "<words>", ${peer} tell <thread> "<words>". Never answer a question that is for the user.
+
+Thread: ${thread.name}
+
+`;
+}
+
+export function grokText(stdout: string): string {
+  try {
+    const out = JSON.parse(stdout) as Record<string, unknown>;
+    for (const key of ["text", "result", "response"]) if (typeof out[key] === "string") return out[key];
+  } catch {}
+  return stdout.trim();
+}
+
+export function grokBuild(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv; cwd: string; model?: string }): Agent {
+  return (turn) =>
+    new Promise((resolve, reject) => {
+      const prompt = turn.first ? grokPrompt(turn.thread, opts.peer) + turn.prompt : turn.prompt;
+      const args = ["-p", prompt, "-s", turn.session, "--cwd", turn.thread.cwd || opts.cwd, "--output-format", "json", "--always-approve", "--no-auto-update", "--no-alt-screen"];
+      if (opts.model) args.push("-m", opts.model);
+      execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (!err) return resolve(grokText(stdout));
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("Grok Build isn't installed on this Mac, or isn't on Ion's PATH"));
+        reject(new Error(stderr.trim().split("\n").at(-1) || err.message));
+      });
+    });
+}

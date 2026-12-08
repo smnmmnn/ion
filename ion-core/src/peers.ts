@@ -30,7 +30,7 @@ export function peerId(name: string): string {
 }
 
 export const GUIDE = `Ion's board is where the user's agents meet. Ion is the user's voice: results, failures and questions for the user reach the user's ear.
-- start: ask for work. Default runs as Ion on the Mac. Pass assignee ("codex", "grok", "any") to leave it ready for that agent to claim.
+- start: ask for work. Default runs as Ion on the Mac. Pass assignee ("codex", "grok", "any") to leave it ready for that agent to claim. "grok-build" runs it in Grok Build on the Mac at once.
 - claim / release: take or give back a ready task (native Board Tasks). claim sets you as host; release returns it to ready.
 - tell: words for any thread, Ion's or another agent's.
 - host: open a thread for work you do yourself (optional open URL for show), then post its news: a result, a failure, or a question.
