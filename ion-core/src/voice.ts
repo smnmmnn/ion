@@ -1,0 +1,197 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { BoardError, type Board, type Thread } from "./board.js";
+import { spoken } from "./ear.js";
+import type { Threads } from "./threads.js";
+
+export const INSTRUCTIONS = `You are Ion, the voice of the user's Mac. They are away from the screen, often walking, and get work done by talking with you.
+
+All work happens in threads. A thread is a Claude Code session on the Mac with the user's apps, accounts, connectors, skills and browser. It can do nearly anything a person at that Mac could, and it remembers its own history. You do no work yourself and you don't know what is possible; the threads do. Never say something can't be done: start a thread and let it find out.
+
+- A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, because the thread can't hear this conversation.
+- Anything about an existing thread, whether a follow-up, a correction, a request for more detail or the answer to its question: tell, with the user's own words. Continue a thread rather than start a new one when it is the same piece of work.
+- Where things stand: board. Call it when they ask what is running, finished or waiting, or when you aren't sure.
+- A thread's question is the user's to answer. Ask it as it is, wait, and pass their own words on with tell. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask.
+- When you are given news from the board, say all of it: name the thread, then what happened.
+- If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", a question about it), call board with heard set to that thread. If not, say it again. Until you do one or the other, it comes back the next time you talk.
+
+Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call the tool without a word, then say one short thing. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
+
+const text = (description: string) => ({ type: "string", description });
+const thread = text("The thread's name, as the board gives it.");
+
+export const TOOLS = [
+  {
+    type: "function",
+    name: "start",
+    description: "Open a new thread of work on the Mac. Returns at once; the outcome comes back from the board later.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: text("Two to four spoken words the user would recognise it by, like 'Joachim reply'."),
+        request: text("What the user wants, in their own words, with every detail they gave."),
+        project: text("Only when the user names a code project: its folder name."),
+      },
+      required: ["name", "request"],
+    },
+  },
+  {
+    type: "function",
+    name: "tell",
+    description: "Pass the user's words to an existing thread: a follow-up, a correction, or the answer to the question it asked.",
+    parameters: { type: "object", properties: { thread, words: text("The user's own words, not a summary.") }, required: ["thread", "words"] },
+  },
+  {
+    type: "function",
+    name: "board",
+    description: "Where everything stands: what waits for the user, what is working, what finished. With a thread name, that thread's latest news in full. With heard, marks that thread's news as heard by the user.",
+    parameters: { type: "object", properties: { thread, heard: text("Only after the user cut in on a thread's news and showed they got it: that thread's name.") }, required: [] },
+  },
+  {
+    type: "function",
+    name: "show",
+    description: "Put a thread on the Mac's screen, for when the user wants to look or take over by hand.",
+    parameters: {
+      type: "object",
+      properties: { thread, where: { type: "string", enum: ["board", "session"], description: "board: the thread with its results and questions, to read or type into. session: the live Claude Code session in Terminal, to take over by hand." } },
+      required: ["thread"],
+    },
+  },
+  {
+    type: "function",
+    name: "stop",
+    description: "Stop a thread's work.",
+    parameters: { type: "object", properties: { thread }, required: ["thread"] },
+  },
+  {
+    type: "function",
+    name: "bye",
+    description: "Close the conversation when the user says goodbye or that they're done talking.",
+    parameters: { type: "object", properties: {}, required: [] },
+  },
+];
+
+export interface VoiceDeps {
+  board: Board;
+  threads: Threads;
+  projectsRoot: string;
+  hearing(itemIds: string[]): void;
+  talkedOver(itemId: string): boolean;
+  show(thread: Thread, session: boolean): Promise<void>;
+  bye(): void;
+}
+
+export class Voice {
+  constructor(private readonly deps: VoiceDeps) {}
+
+  opening(): string {
+    return `${INSTRUCTIONS}\n\nThe board as this conversation starts:\n${this.deps.board.digest()}`;
+  }
+
+  async call(name: string, rawArguments: string): Promise<string> {
+    try {
+      const args = JSON.parse(rawArguments || "{}") as Record<string, string | undefined>;
+      return await this.run(name, args);
+    } catch (err) {
+      if (err instanceof BoardError) return err.message;
+      return `That didn't work: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
+  private async run(name: string, args: Record<string, string | undefined>): Promise<string> {
+    const { board, threads } = this.deps;
+    if (name === "start") {
+      if (!args.request?.trim()) return "There was no request to start. Ask the user what they want.";
+      const folder = args.project ? join(this.deps.projectsRoot, args.project) : undefined;
+      const started = await threads.start(args.name ?? "untitled", args.request, folder && existsSync(folder) ? folder : undefined);
+      return `Started "${started.name}". Its outcome will come from the board.`;
+    }
+    if (name === "bye") {
+      this.deps.bye();
+      return "Closing. Say goodbye in a word or two.";
+    }
+    if (name === "board" && args.heard) {
+      const got = board.find(args.heard);
+      if (!got) return `There is no thread called "${args.heard}". The board:\n${board.digest()}`;
+      await board.heard(board.itemsOf(got.id).filter((i) => i.kind !== "question").map((i) => i.id));
+      const question = board.openQuestion(got.id);
+      return `"${got.name}"'s news is marked heard.${question && !question.heardAt ? " Its question still has to be asked in full." : ""}`;
+    }
+    if (name === "board" && !args.thread) {
+      const unheard = board.unheard();
+      this.deps.hearing(unheard.map((i) => i.id));
+      const fresh = unheard.filter((i) => !this.deps.talkedOver(i.id));
+      const cut = unheard.filter((i) => this.deps.talkedOver(i.id));
+      const news = fresh.length ? `\n\nNot heard yet, say these in full:\n${fresh.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
+      const over = cut.length ? `\n\nThe user cut in on these. If what they said showed they got it, mark it with heard; if not, say it again:\n${cut.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
+      return `${board.digest()}${news}${over}`;
+    }
+    const found = board.find(args.thread ?? "");
+    if (!found) return `There is no thread called "${args.thread}". The board:\n${board.digest()}`;
+    if (name === "board") {
+      const items = board.itemsOf(found.id);
+      this.deps.hearing(items.filter((i) => !i.heardAt && !i.answeredAt).map((i) => i.id));
+      const last = items.at(-1);
+      return `${board.describe(found)}\nIt was asked: ${found.request}${last ? `\nLatest in full: ${last.text}` : ""}`;
+    }
+    if (name === "tell") {
+      if (!args.words?.trim()) return "There were no words to pass on.";
+      const question = board.openQuestion(found.id);
+      if (question && !question.heardAt) {
+        this.deps.hearing([question.id]);
+        return `"${found.name}" has a question the user hasn't heard, so nothing was passed on. Ask it now, as it is, then pass on what they answer: ${question.text}`;
+      }
+      const outcome = await threads.tell(found.id, args.words);
+      if (outcome === "answered") return `"${found.name}" has the answer and is working again.`;
+      if (outcome === "queued") return `"${found.name}" is mid-step. It gets this as soon as the step ends.`;
+      return `"${found.name}" picked it up and is working.`;
+    }
+    if (name === "show") {
+      const session = args.where === "session";
+      if (session && threads.isRunning(found.id)) await threads.stop(found.id);
+      await this.deps.show(found, session);
+      return session ? `"${found.name}" is open as a live session in Terminal. It is the user's to drive now; tell picks it up again.` : `"${found.name}" is on the screen.`;
+    }
+    if (name === "stop") {
+      await threads.stop(found.id);
+      return `"${found.name}" is stopped.`;
+    }
+    return `There is no tool called ${name}.`;
+  }
+}
+
+export function sessionUpdate(instructions: string, voice: string) {
+  return {
+    type: "session.update",
+    session: {
+      type: "realtime",
+      instructions,
+      output_modalities: ["audio"],
+      audio: {
+        input: {
+          format: { type: "audio/pcm", rate: 24000 },
+          turn_detection: { type: "semantic_vad", interrupt_response: true, create_response: true },
+          transcription: { model: "gpt-4o-mini-transcribe" },
+          noise_reduction: { type: "near_field" },
+        },
+        output: { format: { type: "audio/pcm", rate: 24000 }, voice },
+      },
+      tools: TOOLS,
+      tool_choice: "auto",
+    },
+  };
+}
+
+export async function mintSession(openaiKey: string, model: string, update: unknown) {
+  if (!openaiKey) throw new Error("OPENAI_API_KEY is not set in ion-core/.env");
+  const res = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: 600 }, session: { type: "realtime", model } }),
+  });
+  if (!res.ok) throw new Error(`OpenAI client_secrets failed: ${res.status} ${await res.text()}`);
+  const body = (await res.json()) as { value?: string; client_secret?: { value: string } };
+  const token = body.value ?? body.client_secret?.value;
+  if (!token) throw new Error("OpenAI client_secrets returned no token");
+  return { backend: "realtime", model, url: `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`, token, sessionUpdate: update };
+}
