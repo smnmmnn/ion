@@ -1,4 +1,4 @@
-import type { Audience, Board, BoardEvent } from "./board.js";
+import { sameHandle, type Audience, type Board, type BoardEvent } from "./board.js";
 import type { PeerEvent, WatchOptions, WatchTopic } from "./peers.js";
 
 type PresenceId = { id: string };
@@ -16,8 +16,15 @@ const topicOf = (e: PeerEvent): WatchTopic | undefined =>
           ? "questions"
           : undefined;
 
-export const matchesWatch = (e: PeerEvent, opts: WatchOptions) =>
-  (!opts.thread || e.thread === opts.thread) && (!opts.only?.length || ((t) => t !== undefined && opts.only!.includes(t))(topicOf(e)));
+export const matchesWatch = (e: PeerEvent, opts: WatchOptions, me?: string) => {
+  if (opts.thread && e.thread !== opts.thread) return false;
+  if (opts.only?.length) {
+    const topic = topicOf(e);
+    if (topic === undefined || !opts.only.includes(topic)) return false;
+  }
+  if (e.type === "thread.ready" && e.by && e.by !== "any" && me && !sameHandle(e.by, me)) return false;
+  return true;
+};
 
 function toPeer(board: Board, event: BoardEvent, cursor: string): PeerEvent | undefined {
   if (event.type === "item.added") {
@@ -38,6 +45,13 @@ function toPeer(board: Board, event: BoardEvent, cursor: string): PeerEvent | un
   if (event.type === "thread.told") {
     const t = board.thread(event.id);
     return { cursor, type: "thread.told", thread: event.id, threadName: t.name, by: t.by, text: event.words, at: event.at };
+  }
+  if (event.type === "thread.started" && event.assignee && event.assignee !== "ion") {
+    return { cursor, type: "thread.ready", thread: event.id, threadName: event.name, by: event.assignee, text: event.request, at: event.at };
+  }
+  if (event.type === "thread.released") {
+    const t = board.thread(event.id);
+    return { cursor, type: "thread.ready", thread: event.id, threadName: t.name, by: t.assignee, text: t.request, at: event.at };
   }
 }
 
@@ -80,7 +94,7 @@ export function peerWatch(board: Board, onEvent?: (e: PeerEvent) => void) {
       const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? 25_000, 0), 30_000);
       const since = opts.after ?? "0";
       touch(me, 1);
-      const ready = () => after(since).filter((e) => matchesWatch(e, opts));
+      const ready = () => after(since).filter((e) => matchesWatch(e, opts, me.id));
       const hit = ready();
       if (hit.length) {
         touch(me, -1);
@@ -95,7 +109,7 @@ export function peerWatch(board: Board, onEvent?: (e: PeerEvent) => void) {
         };
         const timer = setTimeout(() => done([]), timeoutMs);
         const onEvent = (e: PeerEvent) => {
-          if (!matchesWatch(e, opts)) return;
+          if (!matchesWatch(e, opts, me.id)) return;
           done(ready());
         };
         waiters.add(onEvent);

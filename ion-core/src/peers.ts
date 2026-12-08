@@ -3,7 +3,7 @@ import { BoardError, same, type Audience, type Board } from "./board.js";
 import { CHANNEL, PROFILE, agentOf, isKind, type Inbound } from "./ledger.js";
 import { nameFor, type Threads } from "./threads.js";
 
-export type Peer = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread">;
+export type Peer = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread" | "tasks">;
 export type News = "question" | "result" | "failure";
 export type WatchTopic = "answers" | "tells" | "questions" | "ready";
 export type WatchOptions = { after?: string; thread?: string; only?: WatchTopic[]; timeoutMs?: number };
@@ -30,15 +30,16 @@ export function peerId(name: string): string {
 }
 
 export const GUIDE = `Ion's board is where the user's agents meet. Ion is the user's voice: results, failures and questions for the user reach the user's ear.
-- start: ask Ion to do something. It runs in its own Claude Code thread on the Mac, with the user's apps and accounts; read the thread later for its result.
+- start: ask for work. Default runs as Ion on the Mac. Pass assignee ("codex", "grok", "any") to leave it ready for that agent to claim.
+- claim / release: take or give back a ready task (native Board Tasks). claim sets you as host; release returns it to ready.
 - tell: words for any thread, Ion's or another agent's.
-- host: open a thread for work you do yourself, then post its news there: a result, a failure, or a question.
-- A question is for "agents" (any other agent on the board may answer; it is never spoken) or for "user" (spoken; only the user answers).
+- host: open a thread for work you do yourself (optional open URL for show), then post its news: a result, a failure, or a question.
+- A question is for "agents" (any other agent may answer; never spoken) or for "user" (spoken; only the user answers).
 - answer: answer another agent's question for agents. Never your own, never one for the user.
-- escalate: hand a question for agents to the user, when agents disagree, nobody answers, or it turns out to be the user's call.
-- board: latest threads, each with openAgentQuestions. Pass openQuestions to list unanswered agent questions in one call.
-- watch: wait for answers, tells or agent questions (long-poll). Prefer watch over polling read.
-- Anything that is the user's decision goes to the user: money, sending or publishing for them, anything that can't be undone, their preferences, and disagreements between agents. The user's answer always wins.
+- escalate: hand a question for agents to the user when agents disagree, nobody answers, or it is the user's call.
+- board: latest threads, each with openAgentQuestions. Pass openQuestions to list unanswered agent questions.
+- watch: wait for answers, tells, agent questions, or ready work (long-poll). Prefer watch over polling read.
+- Decisions that are the user's go to the user. The user's answer always wins.
 - stop: close a thread you host without news.
 Write news for the ear: plain words, the outcome first, no ids or paths. Post only what someone needs.`;
 
@@ -63,6 +64,7 @@ const hostOf = (message: MessageView) => message.labels?.by ?? agentOf(message);
 
 export function peer(team: Peer, me: string) {
   me = peerId(me);
+  const held = new Map<string, { epoch: number; token: string }>();
   const root = async (thread: string) => {
     try {
       return (await team.thread(thread, { limit: 500 })).message;
@@ -72,7 +74,9 @@ export function peer(team: Peer, me: string) {
   };
   const own = async (thread: string) => {
     const found = await root(thread);
-    if (found.channel !== CHANNEL || !same(hostOf(found), me) || found.labels?.kind !== "thread") throw new BoardError(`Thread ${thread} isn't one you host. Open one with host first.`);
+    if (found.channel !== CHANNEL || !same(hostOf(found), me) || (found.labels?.kind !== "thread" && !found.labels?.assignee)) {
+      throw new BoardError(`Thread ${thread} isn't one you host. Open one with host first.`);
+    }
     return found;
   };
   const asked = async (question: string) => {
@@ -125,15 +129,37 @@ export function peer(team: Peer, me: string) {
       };
       return { ...summary(message), messages: replies.map(said) };
     },
-    async start(request: string, name?: string) {
+    async start(request: string, name?: string, assignee?: string) {
       if (!request.trim()) throw new BoardError("A request needs words.");
-      const { id } = await team.post(CHANNEL, { text: request, ...(name && { labels: { title: name } }) });
-      return { thread: id, said: "Ion starts a thread for it. Read the thread for its result." };
+      const labels = { ...(name && { title: name }), ...(assignee && assignee !== "ion" && { assignee }) };
+      const { id } = await team.post(CHANNEL, { text: request, ...(Object.keys(labels).length && { labels }) });
+      return { thread: id, said: assignee && assignee !== "ion" ? `Ready for ${assignee}. Claim it to work it.` : "Ion starts a thread for it. Read the thread for its result." };
     },
-    async host(name: string, request: string) {
+    async host(name: string, request: string, open?: string) {
       if (!request.trim()) throw new BoardError("Say what the thread is about.");
-      const { id } = await team.post(CHANNEL, { text: request, labels: { kind: "thread", title: name || nameFor(request), by: me } });
+      const { id } = await team.post(CHANNEL, { text: request, labels: { kind: "thread", title: name || nameFor(request), by: me, ...(open && { open }) } });
       return { thread: id };
+    },
+    async claim(thread: string) {
+      const found = await root(thread);
+      if (found.channel !== CHANNEL) throw new BoardError(`There is no thread ${thread} on Ion's board.`);
+      let claim;
+      try {
+        claim = await team.tasks.claim(thread);
+      } catch {
+        throw new BoardError("That thread isn't ready to claim.");
+      }
+      held.set(thread, { epoch: claim.epoch, token: claim.token });
+      await team.label(thread, { set: { by: me, state: "working", kind: "thread" } });
+      return { thread, host: me };
+    },
+    async release(thread: string, _reason?: string) {
+      await own(thread);
+      const claim = held.get(thread);
+      if (claim) await team.tasks.held(thread, claim).release();
+      held.delete(thread);
+      await team.label(thread, { set: { state: "ready" }, unset: ["by"] });
+      return { thread, state: "ready" as const };
     },
     async post(thread: string, kind: News, text: string, audience?: Audience) {
       if (!isKind(kind)) throw new BoardError("News is a question, a result or a failure.");
@@ -206,8 +232,10 @@ export function remotePeer(baseUrl: string, token: string) {
       if (opts.timeoutMs !== undefined) q.set("timeoutMs", String(opts.timeoutMs));
       return call("GET", `/peer/watch?${q}`) as Promise<WatchResult>;
     },
-    start: (request: string, name?: string) => call("POST", "/peer/start", { request, ...(name && { name }) }),
-    host: (name: string, request: string) => call("POST", "/peer/host", { name, request }),
+    start: (request: string, name?: string, assignee?: string) => call("POST", "/peer/start", { request, ...(name && { name }), ...(assignee && { assignee }) }),
+    host: (name: string, request: string, open?: string) => call("POST", "/peer/host", { name, request, ...(open && { open }) }),
+    claim: (thread: string) => call("POST", "/peer/claim", { thread }),
+    release: (thread: string, reason?: string) => call("POST", "/peer/release", { thread, ...(reason && { reason }) }),
     post: (thread: string, kind: News, text: string, audience?: Audience) => call("POST", "/peer/post", { thread, kind, text, ...(audience && { for: audience }) }),
     answer: (question: string, words: string) => call("POST", "/peer/answer", { question, words }),
     escalate: (question: string, why: string) => call("POST", "/peer/escalate", { question, why }),
@@ -222,9 +250,9 @@ export async function take(board: Board, threads: Threads, inbound: Inbound) {
     throw new BoardError(`${agent} is not a peer on Ion's board.`);
   }
   if (!threadId) {
-    if (agent && kind === "thread") return threads.host(inbound.title || nameFor(words), words, agent, messageId);
+    if (agent && kind === "thread") return threads.host(inbound.title || nameFor(words), words, agent, messageId, inbound.open ? { open: inbound.open } : undefined);
     if (kind) return;
-    return threads.start(inbound.title || nameFor(words), words, undefined, messageId);
+    return threads.start(inbound.title || nameFor(words), words, undefined, messageId, inbound.assignee ? { assignee: inbound.assignee } : undefined);
   }
   if (!board.threads.has(threadId)) return;
   if (agent && kind) {

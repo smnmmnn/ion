@@ -197,3 +197,24 @@ test("a thread typed on the board is named by what it is about, not its first wo
   assert.equal(nameFor("Can you check if they accepted my LinkedIn request?"), "accepted LinkedIn request");
   assert.equal(nameFor("What is it?"), "What is it");
 });
+
+test("start with a peer assignee stays ready and does not invoke the local runner", async () => {
+  const { board, threads, runs } = await setup();
+  const thread = await threads.start("Fix CI", "Fix the failing checks.", "/tmp", undefined, { assignee: "codex" });
+  assert.equal(thread.state, "ready");
+  assert.equal(thread.assignee, "codex");
+  assert.equal(runs.length, 0);
+  assert.equal(board.thread(thread.id).state, "ready");
+});
+
+test("an optional runners map can run a local assignee without leaving work ready", async () => {
+  const board = await newBoard();
+  const ion = fakeRunner();
+  const codex = fakeRunner();
+  const threads = new Threads(board, ion.runner, "/tmp", { codex: codex.runner });
+  const thread = await threads.start("Fix CI", "Fix the failing checks.", "/tmp", undefined, { assignee: "codex" });
+  assert.equal(thread.state, "working");
+  assert.equal(ion.runs.length, 0);
+  assert.equal(codex.runs.length, 1);
+  assert.equal(codex.runs[0].prompt, "Fix the failing checks.");
+});

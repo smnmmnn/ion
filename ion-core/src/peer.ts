@@ -6,20 +6,22 @@ import { createPeerMcp } from "./mcp.js";
 import { loadPeerTokens, tokenFor } from "./peer-api.js";
 import { GUIDE, peerId, remotePeer, type WatchTopic } from "./peers.js";
 
-const USAGE = `ion-board: Ion's board for any agent on this Mac.
+const USAGE = `ion-board: Ion's board for any agent.
 
-  peer.ts --as <name> mcp                         an MCP server on stdio
-  peer.ts --as <name> board [--open-questions]    the latest threads
-  peer.ts --as <name> read <thread>               one thread, every message
-  peer.ts --as <name> watch [--after c] [--thread id] [--only answers,tells,questions] [--timeout 25]
-  peer.ts --as <name> start <request> [--name n]  ask Ion to do something
-  peer.ts --as <name> tell <thread> <words>       words for a thread
-  peer.ts --as <name> host <name> <request>       open a thread you work on yourself
+  peer.ts --as <name> mcp
+  peer.ts --as <name> board [--open-questions]
+  peer.ts --as <name> read <thread>
+  peer.ts --as <name> watch [--after c] [--thread id] [--only answers,tells,questions,ready] [--timeout 25]
+  peer.ts --as <name> start <request> [--name n] [--to codex|grok|any]
+  peer.ts --as <name> tell <thread> <words>
+  peer.ts --as <name> host <name> <request> [--open <url>]
+  peer.ts --as <name> claim <thread>
+  peer.ts --as <name> release <thread> [reason]
   peer.ts --as <name> post <thread> result|failure <text>
   peer.ts --as <name> post <thread> question <text> --for agents|user
-  peer.ts --as <name> answer <question> <words>   answer another agent's question for agents
-  peer.ts --as <name> escalate <question> <why>   hand a question for agents to the user
-  peer.ts --as <name> stop <thread>               close a thread you host
+  peer.ts --as <name> answer <question> <words>
+  peer.ts --as <name> escalate <question> <why>
+  peer.ts --as <name> stop <thread>
 
 --as (or ION_AS) is who you are on the board, like grok, grok/summerhouse, or codex.
 
@@ -38,6 +40,8 @@ const flag = (name: string) => {
 };
 const as = option("--as") ?? process.env.ION_AS ?? "";
 const name = option("--name");
+const to = option("--to");
+const open = option("--open");
 const audience = option("--for") as "agents" | "user" | undefined;
 const after = option("--after");
 const threadOpt = option("--thread");
@@ -74,9 +78,11 @@ if (command === "mcp") {
         only: only?.split(",").filter(Boolean) as WatchTopic[] | undefined,
         timeoutMs: timeout ? Math.min(Number(timeout) * 1000, 30_000) : 25_000,
       }),
-    start: () => ion.start(rest.join(" "), name),
+    start: () => ion.start(rest.join(" "), name, to),
     tell: () => ion.tell(rest[0] ?? "", rest.slice(1).join(" ")),
-    host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" ")),
+    host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" "), open),
+    claim: () => ion.claim(rest[0] ?? ""),
+    release: () => ion.release(rest[0] ?? "", rest.slice(1).join(" ") || undefined),
     post: () => ion.post(rest[0] ?? "", rest[1] as "result", rest.slice(2).join(" "), audience),
     answer: () => ion.answer(rest[0] ?? "", rest.slice(1).join(" ")),
     escalate: () => ion.escalate(rest[0] ?? "", rest.slice(1).join(" ")),

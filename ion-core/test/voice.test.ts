@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Delivery, type CoreMessage } from "../src/ear.js";
 import { Threads } from "../src/threads.js";
+import { BoardError } from "../src/board.js";
 import { TOOLS, Voice } from "../src/voice.js";
 import { clock, fakeRunner, newBoard, settle } from "./helpers.js";
 
@@ -258,4 +259,32 @@ test("tell on a peer-hosted thread reports posted and whether the peer is listen
   const listening = await voice.call("tell", JSON.stringify({ thread: hosted.name, words: "And tag it." }));
   assert.equal(listening, `Posted to grok's "deploy check".`);
   assert.doesNotMatch(listening, /aren't listening|picked it up/);
+});
+
+test("voice start with agent leaves work ready, and show opens a peer link or says when there is none", async () => {
+  const board = await newBoard();
+  const fake = fakeRunner();
+  const threads = new Threads(board, fake.runner, "/tmp");
+  const shown: Array<{ name: string; session: boolean; open?: string }> = [];
+  const voice = new Voice({
+    board,
+    threads,
+    projectsRoot: "/nonexistent",
+    hearing: () => undefined,
+    talkedOver: () => false,
+    show: async (thread, session) => {
+      shown.push({ name: thread.name, session, open: thread.open });
+      if (session && !thread.open && !thread.sessionId) throw new BoardError(`"${thread.name}" is ${thread.by}'s thread and has no open link yet.`);
+    },
+    bye: () => undefined,
+  });
+  const ready = await voice.call("start", JSON.stringify({ name: "Fix CI", request: "Fix the failing checks.", agent: "codex" }));
+  assert.match(ready, /on the board for codex/);
+  assert.equal(fake.runs.length, 0);
+  assert.equal(board.find("Fix CI")?.state, "ready");
+  await board.claim(board.find("Fix CI")!.id, "codex");
+  await board.startThread("linked", "Open me.", "", undefined, "grok", { open: "https://example.invalid/run" });
+  assert.match(await voice.call("show", JSON.stringify({ thread: "linked", where: "session" })), /is open/);
+  assert.deepEqual(shown.at(-1), { name: "linked", session: true, open: "https://example.invalid/run" });
+  assert.match(await voice.call("show", JSON.stringify({ thread: "Fix CI", where: "session" })), /no open link yet/);
 });
