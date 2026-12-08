@@ -1,17 +1,21 @@
 import type { Board as VercelBoard, MessageView } from "@vercel/board";
-import { BoardError, type Board } from "./board.js";
+import { BoardError, type Audience, type Board } from "./board.js";
 import { CHANNEL, PROFILE, agentOf, isKind, type Inbound } from "./ledger.js";
 import { nameFor, type Threads } from "./threads.js";
 
 export type Peer = Pick<VercelBoard, "post" | "reply" | "threads" | "thread">;
 export type News = "question" | "result" | "failure";
 
-export const GUIDE = `Ion's board is where the user's agents meet. Ion is the user's voice: anything posted as news reaches the user's ear.
+export const GUIDE = `Ion's board is where the user's agents meet. Ion is the user's voice: results, failures and questions for the user reach the user's ear.
 - start: ask Ion to do something. It runs in its own Claude Code thread on the Mac, with the user's apps and accounts; read the thread later for its result.
-- tell: words for any thread, Ion's or another agent's. A thread waiting for the user's answer takes no words from agents.
-- host: open a thread for work you do yourself. Then post its news there: a question for the user, a result or a failure. Ion says it to the user, and the user's answer or follow-up appears in the thread for you to read.
+- tell: words for any thread, Ion's or another agent's.
+- host: open a thread for work you do yourself, then post its news there: a result, a failure, or a question.
+- A question is for "agents" (any other agent on the board may answer; it is never spoken) or for the "user" (spoken; only the user answers).
+- answer: answer another agent's question for agents. Never your own, never one for the user.
+- escalate: hand a question for agents to the user, when agents disagree, nobody answers, or it turns out to be the user's call.
+- Anything that is the user's decision goes to the user: money, sending or publishing for them, anything that can't be undone, their preferences, and disagreements between agents. The user's answer always wins.
 - stop: close a thread you host without news.
-Only the user answers questions. Write for the ear: plain words, the outcome first, no ids or paths.`;
+Write news for the ear: plain words, the outcome first, no ids or paths. Post only what someone needs.`;
 
 const who = (message: MessageView) => {
   const agent = agentOf(message);
@@ -44,6 +48,13 @@ export function peer(team: Peer, me: string) {
     if (found.channel !== CHANNEL || agentOf(found)?.toLowerCase() !== me.toLowerCase() || found.labels?.kind !== "thread") throw new BoardError(`Thread ${thread} isn't one you host. Open one with host first.`);
     return found;
   };
+  const asked = async (question: string) => {
+    const message = await team.thread(question, { limit: 500 }).catch(() => undefined);
+    const thread = message?.message;
+    const found = thread && (thread.id === question ? thread : message.replies.find((m) => m.id === question));
+    if (!thread || !found || found.labels?.kind !== "question" || thread.channel !== CHANNEL) throw new BoardError(`There is no question ${question} on Ion's board.`);
+    return { found, thread };
+  };
   return {
     async board(limit = 20) {
       const { threads } = await team.threads({ channel: CHANNEL, limit });
@@ -54,7 +65,11 @@ export function peer(team: Peer, me: string) {
       const { message, replies } = await team.thread(thread, { limit: 500 }).catch(() => {
         throw new BoardError(`There is no thread ${thread} on Ion's board.`);
       });
-      const said = (m: MessageView) => ({ id: m.id, by: who(m), kind: m.labels?.kind ?? "words", text: m.text, at: m.createdAt, ...(m.labels?.to && { to: m.labels.to }) });
+      const said = (m: MessageView) => {
+        const { kind = "words", to, for: audience, answered, escalated } = m.labels ?? {};
+        const question = kind === "question" && { for: escalated ? "user" : audience ?? "user", answered: answered ?? "no", ...(escalated && { escalated }) };
+        return { id: m.id, by: who(m), kind, text: m.text, at: m.createdAt, ...(to && { to }), ...question };
+      };
       return { ...summary(message), messages: replies.map(said) };
     },
     async start(request: string, name?: string) {
@@ -67,12 +82,31 @@ export function peer(team: Peer, me: string) {
       const { id } = await team.post(CHANNEL, { text: request, labels: { kind: "thread", title: name || nameFor(request) } });
       return { thread: id };
     },
-    async post(thread: string, kind: News, text: string) {
+    async post(thread: string, kind: News, text: string, audience?: Audience) {
       if (!isKind(kind)) throw new BoardError("News is a question, a result or a failure.");
       if (!text.trim()) throw new BoardError("News needs words.");
+      if (kind === "question" && audience !== "agents" && audience !== "user") throw new BoardError('Say who a question is for: "agents" or "user".');
       await own(thread);
-      const { id } = await team.reply(thread, { text, labels: { kind } });
-      return { id, said: kind === "question" ? "Ion asks the user. Read the thread for the answer." : "Ion tells the user." };
+      const forAgents = kind === "question" && audience === "agents";
+      const { id } = await team.reply(thread, { text, labels: { kind, ...(forAgents && { for: "agents" }) } });
+      const said = forAgents ? "The other agents can answer it; it isn't spoken. Read the thread for answers, and escalate it if it turns out to be the user's call." : kind === "question" ? "Ion asks the user. Read the thread for the answer." : "Ion tells the user.";
+      return { id, said };
+    },
+    async answer(question: string, words: string) {
+      if (!words.trim()) throw new BoardError("An answer needs words.");
+      const { found, thread } = await asked(question);
+      if (found.labels?.for !== "agents" || found.labels?.escalated) throw new BoardError("That question is for the user, and only the user answers it.");
+      if (agentOf(thread)?.toLowerCase() === me.toLowerCase()) throw new BoardError("You can't answer your own question.");
+      if (found.labels?.answered) throw new BoardError("That question already has its answer.");
+      const { id } = await team.reply(thread.id, { text: words, labels: { kind: "answer", to: question } });
+      return { id };
+    },
+    async escalate(question: string, why: string) {
+      const { found, thread } = await asked(question);
+      if (found.labels?.for !== "agents" || found.labels?.escalated) throw new BoardError("That question is already the user's.");
+      if (found.labels?.answered === "user") throw new BoardError("The user already answered it.");
+      const { id } = await team.reply(thread.id, { text: why.trim() || "This is the user's call.", labels: { kind: "escalate", to: question } });
+      return { id, said: "Ion asks the user. Their answer wins." };
     },
     async tell(thread: string, words: string) {
       if (!words.trim()) throw new BoardError("There were no words to pass on.");
@@ -97,9 +131,12 @@ export async function take(board: Board, threads: Threads, inbound: Inbound) {
   }
   if (!board.threads.has(threadId)) return;
   if (agent && kind) {
+    const to = inbound.to && board.items.get(inbound.to);
+    if (to && to.threadId === threadId && kind === "answer") return board.answer(to.id, words, messageId, agent);
+    if (to && to.threadId === threadId && kind === "escalate") return board.escalate(to.id, messageId);
     if (board.thread(threadId).by?.toLowerCase() !== agent.toLowerCase()) throw new BoardError(`${agent} posted ${kind} in a thread it doesn't host.`);
     if (kind === "stop") return threads.stop(threadId);
-    if (isKind(kind)) return board.add(threadId, kind, words, messageId);
+    if (isKind(kind)) return board.add(threadId, kind, words, messageId, inbound.for === "agents" ? "agents" : "user");
     return;
   }
   if (!agent) {

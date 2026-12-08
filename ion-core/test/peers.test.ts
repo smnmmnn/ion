@@ -37,10 +37,11 @@ test("an agent hosts a thread: its question reaches the user as its own, and onl
   assert.equal(at.board.thread(thread).by, "grok");
   assert.equal(at.runs.length, 0);
 
-  await grok.post(thread, "question", "Roll back the deploy?");
+  await assert.rejects(() => grok.post(thread, "question", "Roll back the deploy?"), /Say who a question is for/);
+  await grok.post(thread, "question", "Roll back the deploy?", "user");
   await at.caughtUp(2);
   const question = at.board.openQuestion(thread)!;
-  assert.equal(spoken(at.board, question), `Question from grok's "deploy check", to ask the user as it is: Roll back the deploy?`);
+  assert.equal(spoken(at.board, question), `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is: Roll back the deploy?`);
 
   await assert.rejects(() => grok.tell(thread, "yes, roll back"), BoardError);
   await at.board.heard([question.id]);
@@ -127,4 +128,143 @@ test("an agent can't take Ion's name on the board", () => {
   const vb = vercelBoard({ backend: local({ memory: true }) });
   assert.throws(() => peer(vb.as("ion"), "Ion"), BoardError);
   assert.throws(() => peer(vb.as("x"), "not a name"), BoardError);
+});
+
+test("agents answer each other's questions, but never their own; those questions are never spoken and don't wait on the user", async () => {
+  const at = await ion();
+  const grokTeam = at.vb.as("grok");
+  const grok = peer(grokTeam, "grok");
+  const codex = peer(at.vb.as("codex"), "codex");
+  const { thread } = await grok.host("site copy", "Rewriting the landing page.");
+  await at.caughtUp(1);
+  const { id: question } = await grok.post(thread, "question", "Which pricing tier is the default now?", "agents");
+  await at.caughtUp(2);
+  assert.equal(at.board.item(question).for, "agents");
+  assert.equal(at.board.thread(thread).state, "working");
+  assert.deepEqual(at.board.unheard(), []);
+  assert.equal(at.board.openQuestion(thread), undefined);
+
+  await assert.rejects(() => grok.answer(question, "Pro"), /your own question/);
+  await grokTeam.reply(thread, { text: "Pro", labels: { kind: "answer", to: question } });
+  await at.caughtUp(3);
+  assert.match(at.failures[0] ?? "", /its own question/);
+  assert.equal(at.board.item(question).answeredAt, undefined);
+
+  await codex.answer(question, "Team, since this morning.");
+  await at.caughtUp(4);
+  assert.equal(at.board.item(question).answer, "Team, since this morning.");
+  assert.equal(at.board.item(question).answeredBy, "codex");
+  await assert.rejects(() => peer(at.vb.as("claude"), "claude").answer(question, "Pro"), /already has its answer/);
+  assert.deepEqual(at.board.unheard(), []);
+
+  const after = await at.reopen();
+  assert.equal(after.item(question).answeredBy, "codex");
+  assert.equal(after.thread(thread).state, "working");
+  assert.deepEqual((await grok.read(thread)).messages.map((m) => [m.by, m.kind]), [["grok", "question"], ["grok", "answer"], ["codex", "answer"]]);
+  at.close();
+});
+
+test("an agents' question escalated to the user is spoken as needing them, and then only the user answers it", async () => {
+  const at = await ion();
+  const grok = peer(at.vb.as("grok"), "grok");
+  const codex = peer(at.vb.as("codex"), "codex");
+  const { thread } = await grok.host("vendor pick", "Choosing a print vendor.");
+  await at.caughtUp(1);
+  const { id: question } = await grok.post(thread, "question", "Order from Vendor A at 400 euros?", "agents");
+  await at.caughtUp(2);
+  await codex.answer(question, "Yes, A.");
+  await at.caughtUp(3);
+  await codex.escalate(question, "This spends the user's money.");
+  await at.caughtUp(4);
+
+  const item = at.board.item(question);
+  assert.equal(item.for, "user");
+  assert.equal(item.answeredAt, undefined);
+  assert.equal(at.board.thread(thread).state, "needs_you");
+  assert.deepEqual(at.board.unheard().map((i) => i.id), [question]);
+  assert.match(spoken(at.board, item), /^NEEDS THE USER: grok's "vendor pick" has a decision the agents handed to the user/);
+  await assert.rejects(() => codex.answer(question, "Yes"), /for the user/);
+  await assert.rejects(() => codex.tell(thread, "Yes"), /only the user answers/);
+
+  await at.board.heard([question]);
+  assert.equal(await at.threads.tell(thread, "No, ask Vendor B for a quote first."), "answered");
+  assert.equal(at.board.item(question).answeredBy, undefined);
+  assert.equal(at.board.thread(thread).state, "working");
+  await assert.rejects(() => grok.escalate(question, "again"), /already the user's/);
+
+  const after = await at.reopen();
+  assert.equal(after.item(question).answer, "No, ask Vendor B for a quote first.");
+  assert.equal(after.item(question).for, "user");
+  assert.equal(after.thread(thread).state, "working");
+  at.close();
+});
+
+test("the user's answer wins over an agent's on an agents' question", async () => {
+  const at = await ion();
+  const grok = peer(at.vb.as("grok"), "grok");
+  const codex = peer(at.vb.as("codex"), "codex");
+  const { thread } = await grok.host("site copy", "Rewriting the landing page.");
+  await at.caughtUp(1);
+  const { id: question } = await grok.post(thread, "question", "Formal or casual tone?", "agents");
+  await at.caughtUp(2);
+  await codex.answer(question, "Formal.");
+  await at.caughtUp(3);
+  await at.vb.reply(thread, { text: "Casual, it's for friends." });
+  await at.caughtUp(4);
+  assert.equal(at.board.item(question).answer, "Casual, it's for friends.");
+  assert.equal(at.board.item(question).answeredBy, undefined);
+  await assert.rejects(() => grok.escalate(question, "?"), /already answered/);
+  await assert.rejects(() => at.board.answer(question, "Formal after all", undefined, "codex"), /already has its answer/);
+  assert.deepEqual(at.board.unheard(), []);
+
+  const after = await at.reopen();
+  assert.equal(after.item(question).answer, "Casual, it's for friends.");
+  assert.equal(after.item(question).answeredBy, undefined);
+  at.close();
+});
+
+test("what is spoken is the same whoever posts it: results, failures and questions for the user; never tells or agents' questions", async () => {
+  const at = await ion();
+  const grok = peer(at.vb.as("grok"), "grok");
+  const codex = peer(at.vb.as("codex"), "codex");
+  const own = await at.threads.start("research", "look into it", "/tmp");
+  const { thread: asked } = await codex.start("Find the release notes", "release notes");
+  const { thread: hosted } = await grok.host("deploy check", "Watching the deploy.");
+  await at.caughtUp(2);
+  at.runs[0]!.finish("Here is what I found.");
+  at.runs[1]!.fail("no access");
+  await new Promise((r) => setTimeout(r, 20));
+  await codex.tell(hosted, "The deploy is from main.");
+  await grok.post(hosted, "question", "Anyone know the rollback command?", "agents");
+  await grok.post(hosted, "question", "Roll back now?", "user");
+  await at.caughtUp(5);
+
+  const said = at.board.unheard().map((i) => spoken(at.board, i));
+  assert.deepEqual(said, [
+    `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is: Roll back now?`,
+    `"release notes" failed: It stopped with an error: no access`,
+    `"research" finished: Here is what I found.`,
+  ]);
+  assert.equal(at.board.thread(own.id).state, "done");
+  at.close();
+});
+
+test("an agents' question nobody answers in time is overdue for the user, and one in a stopped thread is not", async () => {
+  const { clock } = await import("./helpers.js");
+  const { newBoard } = await import("./helpers.js");
+  const c = clock();
+  const board = await newBoard(c.now);
+  const thread = await board.startThread("vendor pick", "Choosing a vendor.", "", undefined, "grok");
+  const gone = await board.startThread("old", "Old work.", "", undefined, "grok");
+  const question = await board.add(thread.id, "question", "Vendor A or B?", undefined, "agents");
+  await board.add(gone.id, "question", "Still needed?", undefined, "agents");
+  await board.stop(gone.id);
+  c.pass(29 * 60_000);
+  assert.deepEqual(board.overdue(30 * 60_000), []);
+  c.pass(2 * 60_000);
+  assert.deepEqual(board.overdue(30 * 60_000).map((i) => i.id), [question.id]);
+  await board.escalate(question.id);
+  assert.deepEqual(board.overdue(30 * 60_000), []);
+  assert.deepEqual(board.unheard().map((i) => i.id), [question.id]);
+  assert.equal(board.thread(thread.id).state, "needs_you");
 });

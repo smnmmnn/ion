@@ -13,7 +13,10 @@ const USAGE = `ion-board: Ion's board for any agent on this Mac.
   peer.ts --as <name> start <request> [--name n]  ask Ion to do something
   peer.ts --as <name> tell <thread> <words>       words for a thread
   peer.ts --as <name> host <name> <request>       open a thread you work on yourself
-  peer.ts --as <name> post <thread> question|result|failure <text>
+  peer.ts --as <name> post <thread> result|failure <text>
+  peer.ts --as <name> post <thread> question <text> --for agents|user
+  peer.ts --as <name> answer <question> <words>   answer another agent's question for agents
+  peer.ts --as <name> escalate <question> <why>   hand a question for agents to the user
   peer.ts --as <name> stop <thread>               close a thread you host
 
 --as (or ION_AS) is who you are on the board, like grok, codex or claude.
@@ -27,6 +30,7 @@ const option = (flag: string) => {
 };
 const me = option("--as") ?? process.env.ION_AS ?? "";
 const name = option("--name");
+const audience = option("--for") as "agents" | "user" | undefined;
 const [command, ...rest] = args;
 if (!me || !command || command === "help") {
   console.log(USAGE);
@@ -62,8 +66,18 @@ if (command === "mcp") {
   );
   server.registerTool(
     "post",
-    { description: "News in a thread you host, which Ion says to the user: a question for them, a result or a failure.", inputSchema: { thread, kind: z.enum(["question", "result", "failure"]), text: z.string().describe("Plain spoken words, the outcome first.") } },
-    safely(({ thread, kind, text }) => ion.post(thread, kind, text)),
+    {
+      description: "News in a thread you host. A result or failure is said to the user. A question is for the agents (any other agent may answer, never spoken) or for the user (spoken, only the user answers).",
+      inputSchema: { thread, kind: z.enum(["question", "result", "failure"]), text: z.string().describe("Plain spoken words, the outcome first."), for: z.enum(["agents", "user"]).optional().describe("Who a question is for. Required for questions.") },
+    },
+    safely(({ thread, kind, text, for: to }) => ion.post(thread, kind, text, to)),
+  );
+  const question = z.string().describe("The question's message id, from read.");
+  server.registerTool("answer", { description: "Answer another agent's question for agents. Not your own, and never one for the user.", inputSchema: { question, words: z.string() } }, safely(({ question, words }) => ion.answer(question, words)));
+  server.registerTool(
+    "escalate",
+    { description: "Hand a question for agents to the user, who then answers it: when it is the user's decision, agents disagree, or nobody answered.", inputSchema: { question, why: z.string().describe("One plain sentence on why the user should decide.") } },
+    safely(({ question, why }) => ion.escalate(question, why)),
   );
   server.registerTool("stop", { description: "Close a thread you host, without news.", inputSchema: { thread } }, safely(({ thread }) => ion.stop(thread)));
   await server.connect(new StdioServerTransport());
@@ -74,7 +88,9 @@ if (command === "mcp") {
     start: () => ion.start(rest.join(" "), name),
     tell: () => ion.tell(rest[0] ?? "", rest.slice(1).join(" ")),
     host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" ")),
-    post: () => ion.post(rest[0] ?? "", rest[1] as "result", rest.slice(2).join(" ")),
+    post: () => ion.post(rest[0] ?? "", rest[1] as "result", rest.slice(2).join(" "), audience),
+    answer: () => ion.answer(rest[0] ?? "", rest.slice(1).join(" ")),
+    escalate: () => ion.escalate(rest[0] ?? "", rest.slice(1).join(" ")),
     stop: () => ion.stop(rest[0] ?? ""),
   };
   const call = calls[command];

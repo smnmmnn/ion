@@ -92,6 +92,8 @@ board.onChange((event) => {
   delivery.tick();
 });
 setInterval(() => delivery.tick(), 1000);
+const escalateAfter = Number(process.env.ION_ESCALATE_MINUTES ?? 30) * 60_000;
+setInterval(() => void Promise.all(board.overdue(escalateAfter).map((i) => board.escalate(i.id).catch(() => undefined))), 60_000);
 
 const cursorFile = join(home, "board.cursor");
 const typed = async (inbound: Inbound, cursor: string) => {

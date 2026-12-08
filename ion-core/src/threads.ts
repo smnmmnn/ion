@@ -70,9 +70,10 @@ export class Threads {
     const question = this.board.openQuestion(threadId);
     if (question && agent) throw new BoardError(`That thread is waiting for the user's answer to its question, and only the user answers it.`);
     if (this.board.thread(threadId).by) {
-      if (question) await this.board.answer(question.id, words, from);
+      const asked = question ?? (agent ? undefined : this.board.agentsQuestion(threadId));
+      if (asked) await this.board.answer(asked.id, words, from);
       else await this.board.told(threadId, words, from);
-      return question ? "answered" : "resumed";
+      return asked ? "answered" : "resumed";
     }
     if (question) {
       await this.board.answer(question.id, words, from);

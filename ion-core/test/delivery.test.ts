@@ -194,5 +194,6 @@ test("a briefing puts questions first and names each thread", async () => {
   await board.add(send.id, "question", "Send it now?");
   quietFor(QUIET_MS);
   const text = (announces()[0] as { text: string }).text;
-  assert.ok(text.indexOf('Question from "Joachim reply"') < text.indexOf('"research" finished'));
+  const question = text.indexOf('NEEDS THE USER: "Joachim reply" has a question');
+  assert.ok(question >= 0 && question < text.indexOf('"research" finished'));
 });

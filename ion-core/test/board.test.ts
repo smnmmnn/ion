@@ -46,6 +46,28 @@ for (const [where, makeStore] of Object.entries(stores)) {
     assert.ok(after.openQuestion(send.id)?.heardAt);
   });
 
+  on("a question for the user takes only the user's answer; one for the agents takes any other agent's, and the user's wins", async (store) => {
+    const board = await Board.open(store());
+    const thread = await board.startThread("vendor pick", "Choosing a vendor.", "", undefined, "grok");
+    const mine = await board.add(thread.id, "question", "Spend 400 euros?");
+    await board.heard([mine.id]);
+    await assert.rejects(() => board.answer(mine.id, "yes", undefined, "codex"), /only the user answers/);
+    const theirs = await board.add(thread.id, "question", "Vendor A or B?", undefined, "agents");
+    await assert.rejects(() => board.answer(theirs.id, "A", undefined, "Grok"), /its own question/);
+    await board.answer(theirs.id, "A", undefined, "codex");
+    await assert.rejects(() => board.answer(theirs.id, "B", undefined, "claude"), /already has its answer/);
+    await board.answer(theirs.id, "B, it's cheaper");
+    await assert.rejects(() => board.answer(theirs.id, "A again", undefined, "codex"), BoardError);
+    await assert.rejects(() => board.escalate(theirs.id), /already answered/);
+
+    const after = await Board.open(store());
+    assert.equal(after.item(theirs.id).answer, "B, it's cheaper");
+    assert.equal(after.item(theirs.id).answeredBy, undefined);
+    assert.equal(after.item(theirs.id).for, "agents");
+    assert.equal(after.item(mine.id).answeredAt, undefined);
+    assert.equal(after.thread(thread.id).state, "needs_you");
+  });
+
   on("an answer is refused until the question was heard in full", async (store) => {
     const board = await Board.open(store());
     const thread = await board.startThread("send", "send it", "/tmp");

@@ -28,7 +28,7 @@ const quiet = (state: VoiceState) => state === "idle" || state === "listening";
 export function spoken(board: Board, item: Item): string {
   const name = title(board.thread(item.threadId));
   const text = item.text.length > SPOKEN_CHARS ? `${item.text.slice(0, SPOKEN_CHARS)} … (there is more; the board tool with this thread's name has all of it)` : item.text;
-  if (item.kind === "question") return `Question from ${name}, to ask the user as it is: ${text}`;
+  if (item.kind === "question") return `NEEDS THE USER: ${name} ${item.escalatedAt ? "has a decision the agents handed to the user" : "has a question for the user"}. Say first that it needs them, then ask it as it is: ${text}`;
   if (item.kind === "failure") return `${name} failed: ${text}`;
   return `${name} finished: ${text}`;
 }
