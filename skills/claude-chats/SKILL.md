@@ -14,7 +14,7 @@ None of these hold the chats, so don't spend time on them:
 - **Claude Docs** can only open a doc from its link. It can't list or search chats.
 - **The Claude app** keeps no copy of the chats on the Mac, has no scripting, and can't be brought to the front without Accessibility access.
 - **`~/.claude/projects`** holds Claude Code sessions, not claude.ai chats. If the user means Claude Code work, that's the work-log skill.
-- **lookup and connectors** have no chat history.
+- **Connectors** have no chat history.
 
 ## Setup (one step)
 
