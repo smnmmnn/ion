@@ -78,7 +78,6 @@ export class Delivery {
         break;
       case "voice_state":
         this.state = message.state;
-        if (message.state === "idle") this.held.clear();
         if (quiet(message.state)) {
           this.quietSince = this.now();
           if (this.flight?.spoke) this.landed();
@@ -96,6 +95,7 @@ export class Delivery {
         break;
       case "event":
         if (message.name === "interrupted") this.cut();
+        else if (message.name === "window_opened" && message.data?.reason !== "announce") this.held.clear();
         else if (NOT_HEARD.has(message.name)) this.notHeard();
         break;
     }
@@ -105,7 +105,6 @@ export class Delivery {
   disconnected() {
     this.connected = false;
     this.state = "idle";
-    this.held.clear();
     this.notHeard();
   }
 

@@ -113,9 +113,12 @@ export class Voice {
     if (name === "board" && args.heard) {
       const got = board.find(args.heard);
       if (!got) return `There is no thread called "${args.heard}". The board:\n${board.digest()}`;
-      await board.heard(board.itemsOf(got.id).filter((i) => i.kind !== "question").map((i) => i.id));
+      const cut = this.cutNews(got.id);
       const question = board.openQuestion(got.id);
-      return `"${got.name}"'s news is marked heard.${question && !question.heardAt ? " Its question still has to be asked in full." : ""}`;
+      const ask = question && !question.heardAt ? " Its question still has to be asked in full." : "";
+      if (!cut.length) return `Nothing of "${got.name}"'s news was cut off, so there is nothing to mark. News counts as heard once it is said to the end.${ask}`;
+      await board.heard(cut);
+      return `"${got.name}"'s news is marked heard.${ask}`;
     }
     if (name === "board" && !args.thread) {
       const unheard = board.unheard();
@@ -141,6 +144,8 @@ export class Voice {
         this.deps.hearing([question.id]);
         return `"${found.name}" has a question the user hasn't heard, so nothing was passed on. Ask it now, as it is, then pass on what they answer: ${question.text}`;
       }
+      const cut = this.cutNews(found.id);
+      if (cut.length) await board.heard(cut);
       const outcome = await threads.tell(found.id, args.words);
       if (outcome === "answered") return `"${found.name}" has the answer and is working again.`;
       if (outcome === "queued") return `"${found.name}" is mid-step. It gets this as soon as the step ends.`;
@@ -157,6 +162,13 @@ export class Voice {
       return `"${found.name}" is stopped.`;
     }
     return `There is no tool called ${name}.`;
+  }
+
+  private cutNews(threadId: string): string[] {
+    return this.deps.board
+      .itemsOf(threadId)
+      .filter((i) => i.kind !== "question" && !i.heardAt && this.deps.talkedOver(i.id))
+      .map((i) => i.id);
   }
 }
 

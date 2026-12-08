@@ -81,6 +81,26 @@ test("news the user cut in on is listed apart, and heard marks it once the voice
   assert.ok(board.item(item.id).heardAt);
 });
 
+test("telling a thread something after cutting in on its news shows the user got that news", async () => {
+  const { board, call, runs, talkedOver } = await setup();
+  await call("start", { name: "Claude chat", request: "post Lenny's episode into my chat" });
+  runs[0].finish("Posted. Claude asks whether to work the Serval point into the essay.");
+  await settle();
+  const item = board.unheard()[0];
+  talkedOver.add(item.id);
+  await call("tell", { thread: "Claude chat", words: "Yes, please." });
+  assert.ok(board.item(item.id).heardAt);
+});
+
+test("heard marks only news the user cut in on, never news that was not said", async () => {
+  const { board, call, runs } = await setup();
+  await call("start", { name: "Grok research", request: "start a Grok bot" });
+  runs[0].finish("Couldn't start the bot.");
+  await settle();
+  assert.match(await call("board", { heard: "Grok research" }), /nothing to mark/);
+  assert.equal(board.unheard().length, 1);
+});
+
 test("heard never counts a question as heard", async () => {
   const { board, call, runs } = await setup();
   await call("start", { name: "Joachim reply", request: "reply" });

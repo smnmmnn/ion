@@ -76,11 +76,29 @@ test("a result the user cut in on is not said again in that conversation: the vo
   assert.equal(announces().length, 1);
 });
 
-test("a result cut in on and never marked heard comes back once the conversation is over", async () => {
+test("a result cut in on and never marked heard does not come back on its own after goodbye, but in the next conversation the user opens", async () => {
   const { board, delivery, item, announces, quietFor } = await cutInOn("result");
   delivery.on({ type: "voice_state", state: "idle" });
+  quietFor(QUIET_MS * 10);
+  delivery.disconnected();
+  delivery.connected = true;
+  quietFor(RETRY_MS * 3);
+  assert.equal(announces().length, 1);
+  const other = await board.startThread("email", "check mail", "/tmp");
+  await board.add(other.id, "result", "Nothing new.");
+  delivery.on({ type: "event", name: "window_opened", data: { reason: "announce" } });
   quietFor(QUIET_MS);
   assert.equal(announces().length, 2);
+  assert.doesNotMatch((announces()[1] as { text: string }).text, /AirPods/);
+  delivery.on({ type: "voice_state", state: "listening" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Email: nothing new.", status: "completed" });
+  await settle();
+  delivery.on({ type: "voice_state", state: "idle" });
+  delivery.on({ type: "event", name: "window_opened", data: { reason: "wake" } });
+  delivery.on({ type: "voice_state", state: "listening" });
+  quietFor(QUIET_MS);
+  assert.equal(announces().length, 3);
+  assert.match((announces()[2] as { text: string }).text, /AirPods/);
   assert.equal(delivery.talkedOver(item.id), false);
   assert.equal(board.item(item.id).heardAt, undefined);
 });

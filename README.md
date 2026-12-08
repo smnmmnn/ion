@@ -14,7 +14,7 @@ This is the second Ion, rebuilt small. The first one is in this repository's his
 ## What the code guarantees
 
 1. A result or question is stored before Ion says a word of it.
-2. Heard means the reply played to the end, or that the voice judged the user got it after they cut in on a result. Nothing is dropped: news cut off, talked over or lost to the headphones comes back, a result the user cut in on at the latest in the next conversation. A question is only heard when it played to the end.
+2. Heard means the reply played to the end, or that the voice judged the user got it after they cut in on a result. Nothing is dropped: news cut off, talked over or lost to the headphones comes back, a result the user cut in on in the next conversation they open, never on its own right after goodbye. Telling a thread something after cutting in on its news counts as having heard it. A question is only heard when it played to the end.
 3. A question is for you or for the agents. One for you is answered only by you, only once you heard it in full, and your own words go to the thread that asked. One for the agents is never spoken and never waits on you: any agent but the one that asked may answer it, once. Any agent can hand it to you, and so does Ion when no agent answered it within 30 minutes; then it is yours like any other. Your answer always wins, even over an agent's.
 4. Whoever posts it, Ion's own threads or another agent's, a finished result, a failure and a question for you are spoken the same way, naming where it came from. A question for you is spoken as needing you, never as news. Nothing else is spoken: not words between threads, not questions for the agents.
 5. Ids never repeat, so a late answer can't reach the wrong question.
