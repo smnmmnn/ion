@@ -32,8 +32,12 @@ export function leavesTheRoom(toolName: string, input: Record<string, unknown>):
   return OUTWARD_TOOL.test(toolName);
 }
 
+const FILLER = new Set("a an and are can check could did do does for have how i if is it me my of on please the they this to what when where which who will would you your".split(" "));
+
 export function nameFor(words: string): string {
-  return words.trim().split(/\s+/).slice(0, 4).join(" ").slice(0, 40) || "untitled";
+  const all = words.replace(/[^\p{L}\p{N}'\s-]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  const kept = all.filter((w) => !FILLER.has(w.toLowerCase()));
+  return (kept.length ? kept.slice(0, 3) : all.slice(0, 4)).join(" ").slice(0, 40) || "untitled";
 }
 
 export function terminalCommand(thread: Thread): string | undefined {
@@ -145,7 +149,7 @@ export class Threads {
   }
 }
 
-export function claudeRunner(model?: string): Runner {
+export function claudeRunner(model?: string, spent?: (thread: Thread, usd: number) => void): Runner {
   return async (run) => {
     const ion = createSdkMcpServer({
       name: "ion",
@@ -180,6 +184,7 @@ export function claudeRunner(model?: string): Runner {
     for await (const message of session) {
       if (message.type === "system" && message.subtype === "init") run.onSession(message.session_id);
       if (message.type === "result") {
+        spent?.(run.thread, message.total_cost_usd);
         if (message.subtype !== "success") throw new Error(message.subtype.replaceAll("_", " "));
         result = message.result;
       }

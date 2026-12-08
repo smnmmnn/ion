@@ -59,7 +59,7 @@ const connect = async () => {
 const team = await connect();
 
 const board = await Board.open(vercelLedger(team));
-const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined), expand(process.env.ION_DEFAULT_CWD ?? "~"));
+const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
 await threads.recover();
 
 let ear: WebSocket | undefined;

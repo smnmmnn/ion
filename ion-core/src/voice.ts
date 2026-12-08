@@ -172,6 +172,8 @@ export class Voice {
   }
 }
 
+export const TRANSCRIBE_HINT = "Someone talking to Ion, their voice assistant, mostly in English, sometimes German or Danish. Words they use: Ion, Claude, Claude Code, Codex, Grok Bot, the board, thread, WhatsApp, LinkedIn, merge, push, GitHub.";
+
 export function sessionUpdate(instructions: string, voice: string) {
   return {
     type: "session.update",
@@ -183,7 +185,7 @@ export function sessionUpdate(instructions: string, voice: string) {
         input: {
           format: { type: "audio/pcm", rate: 24000 },
           turn_detection: { type: "semantic_vad", interrupt_response: true, create_response: true },
-          transcription: { model: "gpt-4o-mini-transcribe" },
+          transcription: { model: "gpt-4o-mini-transcribe", prompt: TRANSCRIBE_HINT },
           noise_reduction: { type: "near_field" },
         },
         output: { format: { type: "audio/pcm", rate: 24000 }, voice },
