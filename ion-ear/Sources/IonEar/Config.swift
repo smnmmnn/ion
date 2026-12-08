@@ -27,6 +27,7 @@ nonisolated enum Config {
     }
 
     static let coreURL = URL(string: value("coreURL", env: "ION_CORE_URL") ?? "http://127.0.0.1:7811")!
+    static let boardURL = URL(string: value("boardURL", env: "ION_BOARD_URL") ?? "http://127.0.0.1:\(value("boardPort", env: "ION_BOARD_PORT") ?? "4100")/c/ion") ?? URL(string: "http://127.0.0.1:4100/c/ion")!
     static let headsetMatch = value("headsetMatch", env: "ION_HEADSET_MATCH") ?? "AirPods"
     static let listenMode = ListenMode(rawValue: value("listenMode", env: "ION_LISTEN") ?? "wake") ?? .wake
     static let wakeLocale = value("wakeLocale", env: "ION_WAKE_LOCALE") ?? "en-US"
