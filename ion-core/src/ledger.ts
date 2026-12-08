@@ -86,7 +86,8 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
           } else if (tags.kind === "told") {
             events.push({ type: "thread.told", id: root.id, words: reply.text, at: time(reply) });
           } else if (tags.kind === "answer" && tags.to) {
-            events.push({ type: "item.answered", id: tags.to, answer: reply.text, at: time(reply), ...(author && author !== PROFILE && { by: author }) });
+            const by = tags.by && tags.by !== "user" ? tags.by : author && author !== PROFILE ? author : undefined;
+            events.push({ type: "item.answered", id: tags.to, answer: reply.text, at: time(reply), ...(by && { by }) });
           } else if (tags.kind === "escalate" && tags.to) {
             events.push({ type: "item.escalated", id: tags.to, at: time(reply) });
           }
@@ -129,7 +130,7 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
           await team.label(draft.id, { set: { heard: "yes" } });
           return draft;
         case "item.answered": {
-          const labels = { kind: "answer", to: draft.id };
+          const labels = { kind: "answer", to: draft.id, ...(draft.by && { by: draft.by }) };
           if (draft.from) await team.label(draft.from, { set: labels });
           else await team.reply(draft.threadId, { text: fit(draft.answer), labels });
           await team.label(draft.id, { set: { answered: draft.by ?? "user" } });
@@ -188,10 +189,12 @@ export async function follow(
         const message = event.message;
         if (event.type === "message.posted" && message && message.text.trim()) {
           const agent = agentOf(message);
-          const { kind, name, title, to, for: audience } = message.labels ?? {};
-          if (!(agent === PROFILE || name || (kind && !agent))) {
+          const { kind, name, title, to, for: audience, by } = message.labels ?? {};
+          const peer = (by && by !== PROFILE ? by : agent) ?? undefined;
+          const spoofed = Boolean(peer && (peer.toLowerCase() === "user" || peer.toLowerCase().startsWith("user/")));
+          if (!spoofed && !(agent === PROFILE || name || (kind && !agent))) {
             await onWords(
-              { messageId: message.id, threadId: message.re ?? undefined, words: message.text, ...(agent && { agent }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }), ...(audience && { for: audience }) },
+              { messageId: message.id, threadId: message.re ?? undefined, words: message.text, ...(peer && { agent: peer }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }), ...(audience && { for: audience }) },
               event.cursor,
             );
           }

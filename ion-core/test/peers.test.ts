@@ -127,7 +127,9 @@ test("an agent tells another agent's thread, and that agent reads it", async () 
 test("an agent can't take Ion's name on the board", () => {
   const vb = vercelBoard({ backend: local({ memory: true }) });
   assert.throws(() => peer(vb.as("ion"), "Ion"), BoardError);
+  assert.throws(() => peer(vb.as("user"), "user"), BoardError);
   assert.throws(() => peer(vb.as("x"), "not a name"), BoardError);
+  assert.doesNotThrow(() => peer(vb.as("grok/summerhouse"), "grok/summerhouse"));
 });
 
 test("agents answer each other's questions, but never their own; those questions are never spoken and don't wait on the user", async () => {
@@ -267,6 +269,40 @@ test("an agents' question nobody answers in time is overdue for the user, and on
   assert.deepEqual(board.overdue(30 * 60_000), []);
   assert.deepEqual(board.unheard().map((i) => i.id), [question.id]);
   assert.equal(board.thread(thread.id).state, "needs_you");
+});
+
+test("handle/instance peers answer each other through the peer gateway without phantom replies", async () => {
+  const { peerGateway, authenticatePeer, principalOf } = await import("../src/peer-api.js");
+  const { newBoard, fakeRunner } = await import("./helpers.js");
+  const board = await newBoard();
+  const { runner } = fakeRunner();
+  const threads = new Threads(board, runner, "/tmp");
+  const api = peerGateway(board, threads);
+  const degusto = principalOf("grok/degusto");
+  const summerhouse = principalOf("grok/summerhouse");
+  const codex = principalOf("codex");
+  const { thread } = await api.host(degusto, "deploy check", "Watching the deploy.");
+  const { id: question } = await api.post(degusto, thread, "question", "Which branch?", "agents");
+
+  await assert.rejects(() => api.answer(degusto, question, "main"), /its own question/);
+  assert.equal(board.item(question).answeredAt, undefined);
+  assert.equal((await api.read(thread)).messages.filter((m) => m.kind === "answer").length, 0);
+
+  const both = await Promise.allSettled([api.answer(codex, question, "A"), api.answer(summerhouse, question, "B")]);
+  assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.ok(board.item(question).answeredBy === "codex" || board.item(question).answeredBy === "grok/summerhouse");
+  assert.equal((await api.read(thread)).messages.filter((m) => m.kind === "answer").length, 1);
+
+  await assert.rejects(() => api.stop(summerhouse, thread), /isn't one you host/);
+  await assert.rejects(() => api.answer(summerhouse, question, "again"), /already has its answer/);
+
+  const tokens = new Map([["tok_ok", principalOf("codex")]]);
+  assert.equal(authenticatePeer(tokens, "Bearer tok_ok").id, "codex");
+  assert.throws(() => authenticatePeer(tokens, undefined), /unauthorized/);
+  assert.throws(() => authenticatePeer(tokens, "Bearer missing"), /unauthorized/);
+  assert.throws(() => principalOf("ion"), BoardError);
+  assert.throws(() => principalOf("user"), BoardError);
+  assert.throws(() => principalOf("user/x"), BoardError);
 });
 
 test("follow reconnects after stream errors and resumes from the last cursor", async () => {
