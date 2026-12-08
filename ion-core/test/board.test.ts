@@ -165,5 +165,20 @@ for (const [where, makeStore] of Object.entries(stores)) {
     assert.equal(board.find("research")?.id, first.id);
     assert.equal(board.find("the research 2 thread")?.id, second.id);
     assert.equal(board.find("payroll"), undefined);
+    assert.equal(board.find(""), undefined);
+    assert.equal(board.find("   "), undefined);
+  });
+
+  on("an escalated question that was heard stays heard across a restart", async (store) => {
+    const before = await Board.open(store());
+    const thread = await before.startThread("vendor pick", "Choosing a vendor.", "", undefined, "grok");
+    const question = await before.add(thread.id, "question", "Spend 400 euros?", undefined, "agents");
+    await before.escalate(question.id);
+    await before.heard([question.id]);
+
+    const after = await Board.open(store());
+    assert.equal(after.item(question.id).for, "user");
+    assert.ok(after.item(question.id).heardAt);
+    assert.deepEqual(after.unheard(), []);
   });
 }

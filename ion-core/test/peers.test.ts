@@ -4,7 +4,7 @@ import { board as vercelBoard } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
 import { Board, BoardError } from "../src/board.js";
 import { spoken } from "../src/ear.js";
-import { PROFILE, follow, vercelLedger } from "../src/ledger.js";
+import { PROFILE, follow, vercelLedger, type Team } from "../src/ledger.js";
 import { peer, take } from "../src/peers.js";
 import { Threads } from "../src/threads.js";
 import { fakeRunner } from "./helpers.js";
@@ -267,4 +267,40 @@ test("an agents' question nobody answers in time is overdue for the user, and on
   assert.deepEqual(board.overdue(30 * 60_000), []);
   assert.deepEqual(board.unheard().map((i) => i.id), [question.id]);
   assert.equal(board.thread(thread.id).state, "needs_you");
+});
+
+test("follow reconnects after stream errors and resumes from the last cursor", async () => {
+  const afters: Array<string | undefined> = [];
+  const received: string[] = [];
+  const errors: unknown[] = [];
+  const stop = new AbortController();
+  let calls = 0;
+  const fakeTeam = {
+    async *events(opts: { channel?: string; after?: string }) {
+      afters.push(opts.after);
+      calls++;
+      if (calls === 1) {
+        yield { type: "message.posted", cursor: "c1", message: { id: "m1", text: "first", by: { actor: "user" }, labels: {}, re: null } };
+        throw new Error("stream dropped");
+      }
+      if (calls === 2) {
+        yield { type: "message.posted", cursor: "c2", message: { id: "m2", text: "second", by: { actor: "user" }, labels: {}, re: null } };
+        stop.abort();
+      }
+    },
+  } as unknown as Team;
+  await follow(
+    fakeTeam,
+    "c0",
+    async (inbound) => {
+      received.push(inbound.words);
+    },
+    stop.signal,
+    undefined,
+    (err) => errors.push(err),
+    1,
+  );
+  assert.deepEqual(afters, ["c0", "c1"]);
+  assert.deepEqual(received, ["first", "second"]);
+  assert.equal(errors.length, 1);
 });

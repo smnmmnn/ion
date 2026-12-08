@@ -1,4 +1,3 @@
-
 export type ThreadState = "working" | "needs_you" | "done" | "failed" | "stopped";
 export type ItemKind = "question" | "result" | "failure";
 export type Audience = "user" | "agents";
@@ -11,6 +10,7 @@ export interface Thread {
   state: ThreadState;
   sessionId?: string;
   by?: string;
+  lastTold?: { words: string; at: number };
   createdAt: number;
   updatedAt: number;
 }
@@ -39,10 +39,8 @@ export type BoardEvent =
   | { type: "item.answered"; id: string; answer: string; at: number; by?: string }
   | { type: "item.escalated"; id: string; at: number };
 
-type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
-
 export type Draft =
-  | Without<Extract<BoardEvent, { type: "thread.started" }>, "id"> & { from?: string }
+  | Omit<Extract<BoardEvent, { type: "thread.started" }>, "id"> & { from?: string }
   | { type: "item.added"; threadId: string; kind: ItemKind; text: string; at: number; from?: string; for?: Audience }
   | Extract<BoardEvent, { type: "thread.told" }> & { from?: string }
   | Extract<BoardEvent, { type: "item.answered" }> & { threadId: string; from?: string; for: Audience }
@@ -57,39 +55,25 @@ export interface Ledger {
 export class BoardError extends Error {}
 
 const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
-
+const isWaiting = (i: Item) => i.for !== "agents" && !i.heardAt && !i.answeredAt;
 const headline = (text: string) => {
   const first = text.split(/(?<=[.!?])\s/)[0] ?? text;
   return first.length > 200 ? `${first.slice(0, 200)}…` : first;
 };
-
 export const title = (thread: Thread) => (thread.by ? `${thread.by}'s "${thread.name}"` : `"${thread.name}"`);
-
 const AFTER_ITEM: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
-const STATE_WORDS: Record<ThreadState, string> = {
-  needs_you: "waiting for the user's answer",
-  working: "working",
-  done: "done",
-  failed: "failed",
-  stopped: "stopped",
-};
 
 export class Board {
   readonly threads = new Map<string, Thread>();
   readonly items = new Map<string, Item>();
   private listeners: Array<(event: BoardEvent) => void> = [];
-
   private writing: Promise<unknown> = Promise.resolve();
 
   private constructor(private readonly ledger: Ledger, private readonly now: () => number) {}
 
   static async open(ledger: Ledger, now: () => number = Date.now): Promise<Board> {
     const board = new Board(ledger, now);
-    for (const event of await ledger.load()) {
-      try {
-        board.apply(event);
-      } catch {}
-    }
+    for (const event of await ledger.load()) try { board.apply(event); } catch {}
     return board;
   }
 
@@ -187,6 +171,7 @@ export class Board {
   find(nameOrId: string): Thread | undefined {
     if (this.threads.has(nameOrId)) return this.threads.get(nameOrId);
     const wanted = nameOrId.trim().toLowerCase();
+    if (!wanted) return undefined;
     const all = [...this.threads.values()].reverse();
     return all.find((t) => t.name.toLowerCase() === wanted) ?? all.find((t) => t.name.toLowerCase().includes(wanted) || wanted.includes(t.name.toLowerCase()));
   }
@@ -200,46 +185,36 @@ export class Board {
   }
 
   unheard(): Item[] {
-    const waiting = [...this.items.values()].filter((i) => i.for !== "agents" && !i.heardAt && !i.answeredAt && this.thread(i.threadId).state !== "stopped");
     const rank = (i: Item) => (i.kind === "question" ? 0 : i.kind === "failure" ? 1 : 2);
-    return waiting.sort((a, b) => rank(a) - rank(b) || a.at - b.at);
-  }
-
-  latest(threadId: string): Item | undefined {
-    return this.itemsOf(threadId).at(-1);
+    return [...this.items.values()].filter((i) => isWaiting(i) && this.thread(i.threadId).state !== "stopped").sort((a, b) => rank(a) - rank(b) || a.at - b.at);
   }
 
   recent(sinceMs = 12 * 60 * 60 * 1000): Thread[] {
     const cutoff = this.now() - sinceMs;
     const order: ThreadState[] = ["needs_you", "failed", "working", "done", "stopped"];
     return [...this.threads.values()]
-      .filter((t) => t.updatedAt >= cutoff || t.state === "needs_you" || t.state === "working" || this.itemsOf(t.id).some((i) => i.for !== "agents" && !i.heardAt && !i.answeredAt && t.state !== "stopped"))
+      .filter((t) => t.updatedAt >= cutoff || t.state === "needs_you" || t.state === "working" || (t.state !== "stopped" && this.itemsOf(t.id).some(isWaiting)))
       .sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || b.updatedAt - a.updatedAt);
   }
 
   describe(thread: Thread): string {
     const question = this.openQuestion(thread.id);
-    const last = this.latest(thread.id);
+    const last = this.itemsOf(thread.id).filter((i) => i.for !== "agents").at(-1);
     const name = title(thread);
-    if (question) return `${name} is ${STATE_WORDS.needs_you}: ${question.text}${question.heardAt ? "" : " (not heard yet)"}`;
+    if (question) return `${name} is waiting for the user's answer: ${question.text}${question.heardAt ? "" : " (not heard yet)"}`;
     if (thread.state === "working") return `${name} is working on: ${thread.request}`;
     if (last && thread.state !== "stopped") return `${name} ${thread.state}${last.heardAt ? "" : " (not heard yet)"}: ${headline(last.text)}`;
-    return `${name} is ${STATE_WORDS[thread.state]}.`;
+    return `${name} is ${thread.state}.`;
   }
 
   digest(): string {
     const threads = this.recent();
-    if (!threads.length) return "The board is empty: nothing is running and nothing is waiting.";
-    return threads.map((t) => this.describe(t)).join("\n");
+    return threads.length ? threads.map((t) => this.describe(t)).join("\n") : "The board is empty: nothing is running and nothing is waiting.";
   }
 
   counts() {
     const threads = [...this.threads.values()];
-    return {
-      working: threads.filter((t) => t.state === "working").length,
-      needsYou: threads.filter((t) => t.state === "needs_you").length,
-      unheard: this.unheard().length,
-    };
+    return { working: threads.filter((t) => t.state === "working").length, needsYou: threads.filter((t) => t.state === "needs_you").length, unheard: this.unheard().length };
   }
 
   private freeName(name: string): string {
@@ -270,7 +245,7 @@ export class Board {
         this.touch(event.id, event.at).sessionId = event.sessionId;
         return;
       case "thread.told":
-        this.touch(event.id, event.at).state = "working";
+        Object.assign(this.touch(event.id, event.at), { state: "working", lastTold: { words: event.words, at: event.at } });
         return;
       case "thread.stopped":
         this.touch(event.id, event.at).state = "stopped";
@@ -287,18 +262,14 @@ export class Board {
       case "item.answered": {
         const item = this.item(event.id);
         if (event.by) this.answerable(event.id, event.answer, event.by);
-        item.answer = event.answer;
-        item.answeredAt = event.at;
-        item.answeredBy = event.by;
-        const thread = this.touch(item.threadId, event.at);
-        if (item.for !== "agents") thread.state = "working";
+        Object.assign(item, { answer: event.answer, answeredAt: event.at, answeredBy: event.by });
+        if (item.for !== "agents") this.touch(item.threadId, event.at).state = "working";
+        else this.touch(item.threadId, event.at);
         return;
       }
       case "item.escalated": {
         const item = this.item(event.id);
-        item.for = "user";
-        item.escalatedAt = event.at;
-        item.heardAt = item.answer = item.answeredAt = item.answeredBy = undefined;
+        Object.assign(item, { for: "user", escalatedAt: event.at, heardAt: undefined, answer: undefined, answeredAt: undefined, answeredBy: undefined });
         this.touch(item.threadId, event.at).state = "needs_you";
         return;
       }
@@ -306,8 +277,6 @@ export class Board {
   }
 
   private touch(threadId: string, at: number): Thread {
-    const thread = this.thread(threadId);
-    thread.updatedAt = at;
-    return thread;
+    return Object.assign(this.thread(threadId), { updatedAt: at });
   }
 }

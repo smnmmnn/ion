@@ -37,10 +37,22 @@ const boardUrl = `http://127.0.0.1:${boardPort}`;
 const serveArgs = ["serve", "--dir", join(home, "board"), "--port", String(boardPort), "--no-open"];
 if (process.env.ION_TAILSCALE_HOST) serveArgs.push("--tailscale", process.env.ION_TAILSCALE_HOST);
 const served = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.resolve("@vercel/board"))), "cli.mjs"), ...serveArgs], { stdio: "inherit" });
+let stopping = false;
+let cleanup: (() => void) | undefined;
+const shutdown = () => {
+  if (stopping) return;
+  stopping = true;
+  cleanup?.();
+  served.kill();
+  process.exit(0);
+};
 served.on("exit", (code) => {
+  if (stopping) return;
   console.error(`the board stopped (${code}); ion-core stops with it`);
   process.exit(1);
 });
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
 process.on("exit", () => served.kill());
 
 process.env.BOARD_URL = `${boardUrl}/api/board`;
@@ -84,7 +96,10 @@ const voice = new Voice({
   hearing: (ids) => delivery.begin(ids),
   talkedOver: (id) => delivery.talkedOver(id),
   show,
-  bye: () => toEar({ type: "end_conversation" }),
+  bye: () => {
+    delivery.bye();
+    toEar({ type: "end_conversation" });
+  },
 });
 
 board.onChange((event) => {
@@ -105,7 +120,15 @@ const typed = async (inbound: Inbound, cursor: string) => {
   }
   writeFileSync(cursorFile, cursor);
 };
-void follow(team, existsSync(cursorFile) ? readFileSync(cursorFile, "utf8").trim() : undefined, typed);
+const followStop = new AbortController();
+void follow(
+  team,
+  existsSync(cursorFile) ? readFileSync(cursorFile, "utf8").trim() : undefined,
+  typed,
+  followStop.signal,
+  undefined,
+  (err) => record("board.follow_error", { error: String(err) }),
+);
 
 const authorized = (req: IncomingMessage) => {
   const given = Buffer.from(req.headers.authorization?.replace(/^Bearer /, "") ?? "");
@@ -165,5 +188,12 @@ server.on("upgrade", (req, socket, head) => {
     });
   });
 });
+
+cleanup = () => {
+  followStop.abort();
+  threads.abortAll();
+  sockets.close();
+  server.close();
+};
 
 server.listen(port, "127.0.0.1", () => console.log(`ion-core on 127.0.0.1:${port}, board at ${boardUrl}`));

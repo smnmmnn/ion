@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileLedger } from "../src/ledger.js";
-import { Threads, leavesTheRoom, nameFor } from "../src/threads.js";
+import { Threads, leavesTheRoom, nameFor, threadPrompt } from "../src/threads.js";
 import { fakeRunner, newBoard, settle, tempFile } from "./helpers.js";
 
 async function setup(ledger = fileLedger(tempFile())) {
@@ -127,6 +127,38 @@ test("nothing leaves the room until the user answered a question in this run", a
   await board.heard([board.openQuestion(thread.id)!.id]);
   await threads.tell(thread.id, "yes");
   assert.equal(runs[0].mayAct(), true);
+});
+
+test("an agent's answer never unlocks leaving the room", async () => {
+  const { board, threads, runs } = await setup();
+  const thread = await threads.start("vendor pick", "choose a vendor");
+  const question = await board.add(thread.id, "question", "Vendor A or B?", undefined, "agents");
+  await board.answer(question.id, "Vendor A", undefined, "codex");
+  assert.equal(runs[0].mayAct(), false);
+});
+
+test("abortAll stops active sessions without marking threads stopped", async () => {
+  const { board, threads, runs } = await setup();
+  const working = await threads.start("research", "look into it");
+  const asking = await threads.start("Joachim reply", "reply");
+  void runs[1].ask("Send it now?");
+  await settle();
+  threads.abortAll();
+  assert.equal(runs[0].abort.signal.aborted, true);
+  assert.equal(runs[1].abort.signal.aborted, true);
+  runs[0].finish("Should not land.");
+  await settle();
+  assert.equal(board.thread(working.id).state, "working");
+  assert.equal(board.thread(asking.id).state, "needs_you");
+  assert.equal(board.unheard().length, 1);
+});
+
+test("new sessions see the thread name in their prompt; resumed sessions get the follow-up alone", async () => {
+  const { board } = await setup();
+  const thread = await board.startThread("Microblink research", "what kind of company is this?", "/tmp");
+  assert.equal(threadPrompt(thread, thread.request), "Thread: Microblink research\n\nwhat kind of company is this?");
+  await board.setSession(thread.id, "sess-1");
+  assert.equal(threadPrompt(board.thread(thread.id), "also check pricing"), "also check pricing");
 });
 
 test("sending, pushing and deleting count as leaving the room; local work doesn't", async () => {
