@@ -49,6 +49,10 @@ export function resumePrompt(question: Item, answer: string): string {
   return `Ion restarted while you were waiting for an answer. You had asked: "${question.text}"\nThe user answered: "${answer}"\nCarry on from there.`;
 }
 
+export function threadPrompt(thread: Thread, prompt: string): string {
+  return thread.sessionId ? prompt : `Thread: ${thread.name}\n\n${prompt}`;
+}
+
 export class Threads {
   private running = new Map<string, AbortController>();
   private waiting = new Map<string, (answer: string) => void>();
@@ -106,6 +110,13 @@ export class Threads {
     await this.board.stop(threadId);
   }
 
+  abortAll() {
+    this.queued.clear();
+    this.waiting.clear();
+    for (const abort of this.running.values()) abort.abort();
+    this.running.clear();
+  }
+
   isRunning(threadId: string): boolean {
     return this.running.has(threadId);
   }
@@ -121,7 +132,7 @@ export class Threads {
         prompt,
         abort,
         ask: (question) => this.ask(threadId, question, abort),
-        mayAct: () => cleared || this.board.itemsOf(threadId).some((i) => (i.answeredAt ?? 0) >= startedAt),
+        mayAct: () => cleared || this.board.itemsOf(threadId).some((i) => (i.answeredAt ?? 0) >= startedAt && !i.answeredBy),
         onSession: (sessionId) => void this.board.setSession(threadId, sessionId),
       });
       outcome = { kind: "result", text: text.trim() || "Finished, with nothing to report." };
@@ -164,7 +175,7 @@ export function claudeRunner(model?: string, spent?: (thread: Thread, usd: numbe
       ],
     });
     const session = query({
-      prompt: run.prompt,
+      prompt: threadPrompt(run.thread, run.prompt),
       options: {
         cwd: run.thread.cwd,
         abortController: run.abort,

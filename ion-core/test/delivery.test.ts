@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Delivery, QUIET_MS, RETRY_MS, GIVE_UP_MS, type CoreMessage } from "../src/ear.js";
+import { BYE_MS, Delivery, QUIET_MS, RETRY_MS, GIVE_UP_MS, type CoreMessage } from "../src/ear.js";
 import { clock, newBoard, settle } from "./helpers.js";
 
 async function setup() {
@@ -205,7 +205,7 @@ test("nothing is said into a call, with the headphones out, or to an ear that is
   assert.equal(announces().length, 1);
 });
 
-test("a question goes out first and on its own, then the results, each thread named", async () => {
+test("a question goes out first, then results one at a time, each thread named", async () => {
   const { board, delivery, thread, announces, quietFor } = await setup();
   await board.add(thread.id, "result", "Found three options.");
   const mail = await board.startThread("email", "check mail", "/tmp");
@@ -222,7 +222,104 @@ test("a question goes out first and on its own, then the results, each thread na
   await settle();
   quietFor(QUIET_MS);
   const second = (announces()[1] as { text: string }).text;
-  assert.match(second, /"research" finished: Found three options\.[\s\S]*"email" finished: Nothing new\./);
+  assert.match(second, /"research" finished: Found three options\./);
+  assert.doesNotMatch(second, /"email"/);
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Research found three options.", status: "completed" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  quietFor(QUIET_MS);
+  const third = (announces()[2] as { text: string }).text;
+  assert.match(third, /"email" finished: Nothing new\./);
+});
+
+test("stopping playback by stem press does not mark a question or result as heard", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  const question = await board.add(thread.id, "question", "Send it to Joachim now?");
+  quietFor(QUIET_MS);
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Research needs you: send it to Joachim now?", status: "completed" });
+  delivery.on({ type: "event", name: "stopped_by_press" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  assert.equal(board.item(question.id).heardAt, undefined);
+  assert.equal(delivery.talkedOver(question.id), false);
+  quietFor(RETRY_MS);
+  assert.equal(announces().length, 2);
+
+  const other = await board.startThread("email", "check mail", "/tmp");
+  const result = await board.add(other.id, "result", "Three unread emails.");
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Research needs you: send it to Joachim now?", status: "completed" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  quietFor(QUIET_MS);
+  assert.equal(announces().length, 3);
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Email: three unread emails.", status: "completed" });
+  delivery.on({ type: "event", name: "stopped_by_press" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  assert.equal(board.item(result.id).heardAt, undefined);
+  assert.equal(delivery.talkedOver(result.id), true);
+  quietFor(RETRY_MS * 2);
+  assert.equal(announces().length, 3);
+});
+
+test("user speaking before playback starts does not hold a result or drop it", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  const item = await board.add(thread.id, "result", "Found three options.");
+  quietFor(QUIET_MS);
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "voice_state", state: "user_speaking" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  assert.equal(board.item(item.id).heardAt, undefined);
+  assert.equal(delivery.talkedOver(item.id), false);
+  quietFor(RETRY_MS - 1);
+  assert.equal(announces().length, 1);
+  quietFor(1);
+  assert.equal(announces().length, 2);
+});
+
+test("a cancelled or failed assistant transcript does not hold a result or mark it heard", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  const item = await board.add(thread.id, "result", "Found three options.");
+  quietFor(QUIET_MS);
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Research:", status: "cancelled" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  assert.equal(board.item(item.id).heardAt, undefined);
+  assert.equal(delivery.talkedOver(item.id), false);
+  quietFor(RETRY_MS);
+  assert.equal(announces().length, 2);
+});
+
+test("after bye, news waits for the cooldown unless the user opens a new conversation", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  await board.add(thread.id, "result", "Found three options.");
+  delivery.bye();
+  delivery.on({ type: "voice_state", state: "idle" });
+  quietFor(BYE_MS - 1);
+  assert.equal(announces().length, 0);
+  quietFor(1);
+  assert.equal(announces().length, 1);
+
+  const other = await board.startThread("email", "check mail", "/tmp");
+  await board.add(other.id, "result", "Nothing new.");
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Research found three options.", status: "completed" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  delivery.bye();
+  delivery.on({ type: "voice_state", state: "idle" });
+  quietFor(QUIET_MS * 2);
+  assert.equal(announces().length, 1);
+  delivery.on({ type: "event", name: "window_opened", data: { reason: "wake" } });
+  delivery.on({ type: "voice_state", state: "listening" });
+  quietFor(QUIET_MS);
+  assert.equal(announces().length, 2);
 });
 
 test("a long result is cut for the ear and points to the rest; a question never is", async () => {

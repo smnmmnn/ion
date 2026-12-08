@@ -75,13 +75,14 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
         events.push({ type: "thread.started", id: root.id, name: labels.name, request: root.text, cwd: labels.cwd ?? "", at: time(root), ...(labels.by && { by: labels.by }) });
         if (labels.session) events.push({ type: "thread.session", id: root.id, sessionId: labels.session, at: time(root) });
         const { replies } = await team.thread(root.id, { limit: 500 });
+        const heard: BoardEvent[] = [];
         for (const reply of replies) {
           const tags = reply.labels ?? {};
           const author = agentOf(reply);
           if (isKind(tags.kind) && (author === PROFILE || same(author, labels.by))) {
             const item: Item = { id: reply.id, threadId: root.id, kind: tags.kind, text: reply.text, at: time(reply), ...(tags.kind === "question" && tags.for === "agents" && { for: "agents" as const }) };
             events.push({ type: "item.added", item, at: item.at });
-            if (tags.heard) events.push({ type: "item.heard", id: reply.id, at: item.at });
+            if (tags.heard) heard.push({ type: "item.heard", id: reply.id, at: item.at });
           } else if (tags.kind === "told") {
             events.push({ type: "thread.told", id: root.id, words: reply.text, at: time(reply) });
           } else if (tags.kind === "answer" && tags.to) {
@@ -90,7 +91,8 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
             events.push({ type: "item.escalated", id: tags.to, at: time(reply) });
           }
         }
-        if (labels.state === "stopped") events.push({ type: "thread.stopped", id: root.id, at: time(root) });
+        events.push(...heard);
+        if (labels.state === "stopped") events.push({ type: "thread.stopped", id: root.id, at: time(replies.at(-1) ?? root) });
       }
       return events;
     },
@@ -158,13 +160,50 @@ export interface Inbound {
   for?: string;
 }
 
-export async function follow(team: Team, after: string | undefined, onWords: (inbound: Inbound, cursor: string) => Promise<void>, signal?: AbortSignal, channel = CHANNEL) {
-  for await (const event of team.events({ channel, after }, { signal })) {
-    const message = event.message;
-    if (event.type !== "message.posted" || !message || !message.text.trim()) continue;
-    const agent = agentOf(message);
-    const { kind, name, title, to, for: audience } = message.labels ?? {};
-    if (agent === PROFILE || name || (kind && !agent)) continue;
-    await onWords({ messageId: message.id, threadId: message.re ?? undefined, words: message.text, ...(agent && { agent }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }), ...(audience && { for: audience }) }, event.cursor);
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+
+export async function follow(
+  team: Team,
+  after: string | undefined,
+  onWords: (inbound: Inbound, cursor: string) => Promise<void>,
+  signal?: AbortSignal,
+  channel = CHANNEL,
+  onError?: (err: unknown) => void,
+  retryMs = 1000,
+) {
+  let cursor = after;
+  let delay = retryMs;
+  while (!signal?.aborted) {
+    try {
+      for await (const event of team.events({ channel, after: cursor }, { signal })) {
+        delay = retryMs;
+        const message = event.message;
+        if (event.type === "message.posted" && message && message.text.trim()) {
+          const agent = agentOf(message);
+          const { kind, name, title, to, for: audience } = message.labels ?? {};
+          if (!(agent === PROFILE || name || (kind && !agent))) {
+            await onWords(
+              { messageId: message.id, threadId: message.re ?? undefined, words: message.text, ...(agent && { agent }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }), ...(audience && { for: audience }) },
+              event.cursor,
+            );
+          }
+        }
+        cursor = event.cursor;
+      }
+    } catch (err) {
+      if (signal?.aborted) return;
+      onError?.(err);
+    }
+    if (signal?.aborted) return;
+    await pause(delay, signal);
+    delay = Math.min(delay * 2, 10_000);
   }
 }

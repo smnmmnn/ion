@@ -60,6 +60,8 @@ If the user asked to open or show the chat, leave your tab on it and say it's op
 
 Reading is fine. Anything that changes the account or speaks for the user is asked by voice first, one action at a time, named plainly: sending a message in a chat, starting a new chat, renaming, starring, moving, sharing or deleting a chat, or changing settings. Don't do any of it unless the user asked for it. Don't open the share or export menus while just reading.
 
+When typing a message with `computer` `type`, never include `\n` in the text — each newline presses Enter and sends a separate message. Keep it on one line, or use `Shift+Return` between paragraphs.
+
 Acting on a follow-up somewhere else (sending an email, booking, buying) is a separate task with its own yes, not part of this skill.
 
 ## Be a careful person
