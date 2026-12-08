@@ -58,6 +58,11 @@ export class BoardError extends Error {}
 
 const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
 
+const headline = (text: string) => {
+  const first = text.split(/(?<=[.!?])\s/)[0] ?? text;
+  return first.length > 200 ? `${first.slice(0, 200)}…` : first;
+};
+
 export const title = (thread: Thread) => (thread.by ? `${thread.by}'s "${thread.name}"` : `"${thread.name}"`);
 
 const AFTER_ITEM: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
@@ -218,7 +223,7 @@ export class Board {
     const name = title(thread);
     if (question) return `${name} is ${STATE_WORDS.needs_you}: ${question.text}${question.heardAt ? "" : " (not heard yet)"}`;
     if (thread.state === "working") return `${name} is working on: ${thread.request}`;
-    if (last && thread.state !== "stopped") return `${name} ${thread.state}${last.heardAt ? "" : " (not heard yet)"}: ${last.text}`;
+    if (last && thread.state !== "stopped") return `${name} ${thread.state}${last.heardAt ? "" : " (not heard yet)"}: ${headline(last.text)}`;
     return `${name} is ${STATE_WORDS[thread.state]}.`;
   }
 

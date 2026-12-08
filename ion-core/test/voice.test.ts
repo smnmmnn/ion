@@ -63,7 +63,7 @@ test("board gives the overview and counts as saying what wasn't heard", async ()
   await settle();
   const out = await call("board");
   assert.match(out, /"email" is working on: check mail/);
-  assert.match(out, /Not heard yet, say these in full:\n- "research" finished: Found three options\./);
+  assert.match(out, /Not heard yet, say these, one at a time:\n- "research" finished: Found three options\./);
   assert.deepEqual(hearing.at(-1), board.unheard().map((i) => i.id));
 });
 

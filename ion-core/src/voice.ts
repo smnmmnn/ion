@@ -125,7 +125,7 @@ export class Voice {
       this.deps.hearing(unheard.map((i) => i.id));
       const fresh = unheard.filter((i) => !this.deps.talkedOver(i.id));
       const cut = unheard.filter((i) => this.deps.talkedOver(i.id));
-      const news = fresh.length ? `\n\nNot heard yet, say these in full:\n${fresh.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
+      const news = fresh.length ? `\n\nNot heard yet, say these, one at a time:\n${fresh.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
       const over = cut.length ? `\n\nThe user cut in on these. If what they said showed they got it, mark it with heard; if not, say it again:\n${cut.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
       return `${board.digest()}${news}${over}`;
     }

@@ -148,6 +148,15 @@ for (const [where, makeStore] of Object.entries(stores)) {
     assert.ok(digest.indexOf("Joachim reply") < digest.indexOf("research"));
   });
 
+  on("the digest gives a finished thread's first sentence, not all of it", async (store) => {
+    const board = await Board.open(store());
+    const done = await board.startThread("Serval", "what is Serval", "/tmp");
+    const item = await board.add(done.id, "result", "Serval automates IT help desks. It raised 150 million dollars in October.");
+    assert.match(board.digest(), /"Serval" done \(not heard yet\): Serval automates IT help desks\.$/);
+    await board.heard([item.id]);
+    assert.match(board.digest(), /"Serval" done: Serval automates IT help desks\.$/);
+  });
+
   on("two live threads never share a name, and a thread is found by what the user calls it", async (store) => {
     const board = await Board.open(store());
     const first = await board.startThread("research", "one", "/tmp");
