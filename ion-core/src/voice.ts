@@ -15,7 +15,7 @@ All work happens in threads. A thread is a Claude Code session on the Mac with t
 - When you are given news from the board, name the thread, then what happened, in a sentence or two; they ask for more. Several things at once: one at a time, questions first. If they react to a result, pass their words to that thread with tell; don't make up questions of your own. News marked NEEDS THE USER is a question or decision waiting for them: say plainly that it needs them before you ask it, so it is never mistaken for something finished.
 - If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", "we solved that", a question about it), call board with heard set to that thread and don't say it again. If not, say it again. Until you do one or the other, it comes back the next time you talk.
 
-Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call the tool without a word (never "let me check"), then say one short thing. Read things out rather than putting them on the screen; use show only when they ask to see it. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
+Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call a tool silently with no words before it, and never narrate what you are about to do or say (no "let me check", "let me read", "let me think") — start straight with the thread name or answer. Read things out rather than putting them on the screen; use show only when they ask to see it. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
 
 const text = (description: string) => ({ type: "string", description });
 const thread = text("The thread's name, as the board gives it.");
@@ -79,6 +79,7 @@ export interface VoiceDeps {
   talkedOver(itemId: string): boolean;
   show(thread: Thread, session: boolean): Promise<void>;
   bye(): void;
+  peerOnline?(peerId: string): boolean;
 }
 
 export class Voice {
@@ -121,20 +122,26 @@ export class Voice {
       return `"${got.name}"'s news is marked heard.${ask}`;
     }
     if (name === "board" && !args.thread) {
-      const unheard = board.unheard();
-      this.deps.hearing(unheard.map((i) => i.id));
-      const fresh = unheard.filter((i) => !this.deps.talkedOver(i.id));
-      const cut = unheard.filter((i) => this.deps.talkedOver(i.id));
-      const news = fresh.length ? `\n\nNot heard yet, say these, one at a time:\n${fresh.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
+      const cut = board.unheard().filter((i) => this.deps.talkedOver(i.id));
       const over = cut.length ? `\n\nThe user cut in on these. If what they said showed they got it, mark it with heard; if not, say it again:\n${cut.map((i) => `- ${spoken(board, i)}`).join("\n")}` : "";
-      return `${board.digest()}${news}${over}`;
+      return `${board.digest()}${over}`;
     }
     const found = board.find(args.thread ?? "");
     if (!found) return `There is no thread called "${args.thread}". The board:\n${board.digest()}`;
     if (name === "board") {
-      const items = board.itemsOf(found.id);
-      this.deps.hearing(items.filter((i) => !i.heardAt && !i.answeredAt).map((i) => i.id));
+      const items = board.itemsOf(found.id).filter((i) => i.for !== "agents");
       const last = items.at(-1);
+      if (found.state === "working") {
+        const parts = [board.describe(found)];
+        if (last?.kind === "question" && last.answeredAt) parts.push(`Previous question (already answered): ${last.text}\nUser answered: ${last.answer}`);
+        else if (last) parts.push(`Previous ${last.kind}: ${last.text}`);
+        if (found.lastTold && found.lastTold.at >= (last?.answeredAt ?? last?.at ?? 0)) parts.push(`Latest follow-up: ${found.lastTold.words}`);
+        return parts.join("\n");
+      }
+      if (board.openQuestion(found.id)) return `${board.describe(found)}\nIt was asked: ${found.request}`;
+      if (last && found.state !== "stopped" && last.kind !== "question" && !last.heardAt && !last.answeredAt && !this.deps.talkedOver(last.id)) {
+        this.deps.hearing([last.id]);
+      }
       return `${board.describe(found)}\nIt was asked: ${found.request}${last ? `\nLatest in full: ${last.text}` : ""}`;
     }
     if (name === "tell") {
@@ -147,6 +154,12 @@ export class Voice {
       const cut = this.cutNews(found.id);
       if (cut.length) await board.heard(cut);
       const outcome = await threads.tell(found.id, args.words);
+      if (found.by) {
+        const listening = this.deps.peerOnline?.(found.by);
+        return listening
+          ? `Posted to ${found.by}'s "${found.name}".`
+          : `Posted to ${found.by}'s "${found.name}". They aren't listening right now.`;
+      }
       if (outcome === "answered") return `"${found.name}" has the answer and is working again.`;
       if (outcome === "queued") return `"${found.name}" is mid-step. It gets this as soon as the step ends.`;
       return `"${found.name}" picked it up and is working.`;
@@ -172,7 +185,7 @@ export class Voice {
   }
 }
 
-export const TRANSCRIBE_HINT = "Someone talking to Ion, their voice assistant, mostly in English, sometimes German or Danish. Words they use: Ion, Claude, Claude Code, Codex, Grok Bot, the board, thread, WhatsApp, LinkedIn, merge, push, GitHub.";
+export const TRANSCRIBE_HINT = "Someone talking to Ion, their voice assistant, mostly in English, sometimes German or Danish. Words they use: Ion, Claude, Claude Code, Codex, Grok Bot, the board, thread, task, tasks, skill, FDE, WhatsApp, LinkedIn, merge, push, GitHub.";
 
 export function sessionUpdate(instructions: string, voice: string) {
   return {

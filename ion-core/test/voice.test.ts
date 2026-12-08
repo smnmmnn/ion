@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Delivery, type CoreMessage } from "../src/ear.js";
 import { Threads } from "../src/threads.js";
 import { TOOLS, Voice } from "../src/voice.js";
-import { fakeRunner, newBoard, settle } from "./helpers.js";
+import { clock, fakeRunner, newBoard, settle } from "./helpers.js";
 
 async function setup() {
   const board = await newBoard();
@@ -55,16 +56,63 @@ test("go ahead does not answer a question the user never heard: the voice is tol
   assert.equal(answered, true);
 });
 
-test("board gives the overview and counts as saying what wasn't heard", async () => {
-  const { board, call, runs, hearing } = await setup();
+test("board gives the overview without marking unspoken or talked-over items heard", async () => {
+  const { board, call, runs, hearing, talkedOver } = await setup();
   await call("start", { name: "research", request: "look into it" });
   await call("start", { name: "email", request: "check mail" });
+  await call("start", { name: "Joachim reply", request: "reply" });
   runs[0].finish("Found three options.");
+  void runs[2].ask("Send it now?");
   await settle();
+  const result = board.unheard().find((i) => i.kind === "result")!;
+  talkedOver.add(result.id);
   const out = await call("board");
   assert.match(out, /"email" is working on: check mail/);
-  assert.match(out, /Not heard yet, say these, one at a time:\n- "research" finished: Found three options\./);
-  assert.deepEqual(hearing.at(-1), board.unheard().map((i) => i.id));
+  assert.match(out, /"Joachim reply" is waiting for the user's answer: Send it now\? \(not heard yet\)/);
+  assert.match(out, /cut in on these[\s\S]*"research" finished: Found three options\./);
+  assert.deepEqual(hearing, []);
+});
+
+test("calling board during a short reply does not mark unasked questions or cut-in results heard", async () => {
+  const time = clock();
+  const board = await newBoard(time.now);
+  const fake = fakeRunner();
+  const threads = new Threads(board, fake.runner, "/tmp");
+  const sent: CoreMessage[] = [];
+  const delivery = new Delivery(board, (m) => sent.push(m), time.now);
+  delivery.connected = true;
+  delivery.on({ type: "headset", connected: true });
+  delivery.on({ type: "voice_state", state: "listening" });
+  const voice = new Voice({
+    board,
+    threads,
+    projectsRoot: "/nonexistent",
+    hearing: (ids) => delivery.begin(ids),
+    talkedOver: (id) => delivery.talkedOver(id),
+    show: async () => undefined,
+    bye: () => delivery.bye(),
+  });
+  const t1 = await threads.start("Connect AirPods", "connect my AirPods");
+  const t2 = await threads.start("Joachim reply", "reply");
+  fake.runs[0].finish("Your AirPods are connected.");
+  await settle();
+  const cutItem = board.unheard()[0];
+  time.pass(1500);
+  delivery.tick();
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "event", name: "interrupted" });
+  delivery.on({ type: "voice_state", state: "user_speaking" });
+  void fake.runs[1].ask("Send it now?");
+  await settle();
+  const question = board.openQuestion(t2.id)!;
+  await voice.call("board", "{}");
+  delivery.on({ type: "voice_state", state: "agent_speaking" });
+  delivery.on({ type: "transcript", role: "assistant", text: "Joachim reply is waiting on you.", status: "completed" });
+  delivery.on({ type: "voice_state", state: "listening" });
+  await settle();
+  assert.equal(board.item(cutItem.id).heardAt, undefined);
+  assert.equal(board.item(question.id).heardAt, undefined);
+  assert.equal(board.thread(t1.id).state, "done");
 });
 
 test("news the user cut in on is listed apart, and heard marks it once the voice judges they got it", async () => {
@@ -118,6 +166,49 @@ test("board with a thread name gives that thread's latest news in full", async (
   assert.match(await call("board", { thread: "the research" }), /Latest in full: Found three options: A, B and C/);
 });
 
+test("board with a thread name ignores agents-only questions and never marks them heard", async () => {
+  const { board, call, hearing } = await setup();
+  const hosted = await board.startThread("vendor pick", "Choosing a vendor.", "", undefined, "grok");
+  const agentsQ = await board.add(hosted.id, "question", "Vendor A or B?", undefined, "agents");
+  const out = await call("board", { thread: "vendor pick" });
+  assert.doesNotMatch(out, /Vendor A or B/);
+  assert.deepEqual(hearing, []);
+  assert.equal(board.item(agentsQ.id).heardAt, undefined);
+});
+
+test("board with a thread name on a working thread shows answered questions as answered, not pending", async () => {
+  const { board, call, runs, hearing } = await setup();
+  await call("start", { name: "Grok integration", request: "build the integration" });
+  void runs[0].ask("Which board do you mean?");
+  await settle();
+  const q = board.openQuestion(board.find("Grok integration")!.id)!;
+  await board.heard([q.id]);
+  await call("tell", { thread: "Grok integration", words: "The Ion board" });
+  const out = await call("board", { thread: "Grok integration" });
+  assert.match(out, /"Grok integration" is working on: build the integration/);
+  assert.match(out, /Previous question \(already answered\): Which board do you mean\?/);
+  assert.match(out, /User answered: The Ion board/);
+  assert.doesNotMatch(out, /Latest in full/);
+  assert.deepEqual(hearing, []);
+});
+
+test("board with a thread name does not mark a talked-over result or open question as in-flight", async () => {
+  const { board, call, runs, hearing, talkedOver } = await setup();
+  await call("start", { name: "research", request: "look into it" });
+  runs[0].finish("Done.");
+  await settle();
+  const item = board.unheard()[0];
+  talkedOver.add(item.id);
+  await call("board", { thread: "research" });
+  assert.deepEqual(hearing, []);
+
+  await call("start", { name: "Joachim reply", request: "reply" });
+  void runs[1].ask("Send it now?");
+  await settle();
+  await call("board", { thread: "Joachim reply" });
+  assert.deepEqual(hearing, []);
+});
+
 test("an unknown thread name gets the board back instead of a guess", async () => {
   const { call, board } = await setup();
   await call("start", { name: "research", request: "look into it" });
@@ -141,4 +232,30 @@ test("the conversation opens with the board already in the voice's head", async 
   const { voice, call } = await setup();
   await call("start", { name: "research", request: "look into screenless work" });
   assert.match(voice.opening(), /"research" is working on: look into screenless work/);
+});
+
+test("tell on a peer-hosted thread reports posted and whether the peer is listening", async () => {
+  const board = await newBoard();
+  const fake = fakeRunner();
+  const threads = new Threads(board, fake.runner, "/tmp");
+  let online = false;
+  const voice = new Voice({
+    board,
+    threads,
+    projectsRoot: "/nonexistent",
+    hearing: () => undefined,
+    talkedOver: () => false,
+    show: async () => undefined,
+    bye: () => undefined,
+    peerOnline: () => online,
+  });
+  const hosted = await board.startThread("deploy check", "Watching the deploy.", "", undefined, "grok");
+  const offline = await voice.call("tell", JSON.stringify({ thread: "deploy check", words: "Ship from main." }));
+  assert.match(offline, /Posted to grok's "deploy check"/);
+  assert.match(offline, /aren't listening/);
+  assert.doesNotMatch(offline, /picked it up and is working/);
+  online = true;
+  const listening = await voice.call("tell", JSON.stringify({ thread: hosted.name, words: "And tag it." }));
+  assert.equal(listening, `Posted to grok's "deploy check".`);
+  assert.doesNotMatch(listening, /aren't listening|picked it up/);
 });

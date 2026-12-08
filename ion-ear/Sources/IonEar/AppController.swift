@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import CoreMotion
 import os
 import Speech
 
@@ -12,15 +11,12 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let core = CoreLink()
     private let wake = WakeWordDetector()
     private let stem = StemControls()
-    private let gestures = HeadGestures()
 
     private var statusItem: NSStatusItem!
     private var notch: NotchOverlay?
-    private lazy var taskWindow = TaskOverviewWindow()
     private var hotkey: GlobalHotkey?
     private var headset: Headset?
     private var paused = false
-    private var standingBy = false
     private var micTakenBy: [String] = []
     private var micUse = MicUseDebounce()
     private var micWatch: Timer?
@@ -28,13 +24,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var silentPresses = SilentPressWindows()
     private var gateOpenedBy = ""
     private var spokeInGate = false
-    private var mayListen: Bool { headset != nil && !paused && !standingBy && micTakenBy.isEmpty }
+    private var mayListen: Bool { headset != nil && !paused && micTakenBy.isEmpty }
 
     private var gateOpen = false { didSet { updateMicRoute() } }
     private var preRoll = PreRoll(seconds: 2.5)
     private var closeTimer: Timer?
     private var userSpeaking = false
     private var currentItemId = ""
+    private var cancelledItemId = ""
     private var fetchingSession = false
     private var awaitingReply = false
 
@@ -46,9 +43,6 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private var afterReply = AfterReply()
     private var failedReplies = FailedReplyRetry()
-
-    private var decisionGestures = DecisionGestures()
-    private var gestureHold: Timer?
 
     private var speechStoppedAt: Date?
     private var announcedAt: Date?
@@ -99,11 +93,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         AVCaptureDevice.requestAccess(for: .audio) { @Sendable granted in
             Log.info("permission: microphone \(granted ? "granted" : "denied")")
         }
-        if CommandLine.arguments.contains("--ask-permissions") {
-            let motion = CMHeadphoneMotionManager()
-            motion.startDeviceMotionUpdates(to: .main) { _, _ in }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { motion.stopDeviceMotionUpdates() }
-        }
         SFSpeechRecognizer.requestAuthorization { @Sendable status in
             Log.info("permission: speech recognition \(status == .authorized ? "granted" : "status \(status.rawValue)")")
         }
@@ -124,20 +113,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         wake.onWake = { [weak self] in self?.openGate(reason: "wake") }
         stem.onPress = { [weak self] in self?.stemPressed() }
         mic.onStarted = { [stem] in stem.inputStarted() }
-        gestures.onGesture = { [weak self] gesture in
-            guard let self else { return }
-            self.gestureHold?.invalidate()
-            self.decisionGestures.detected(gesture)
-            self.gestureHold = Timer.onMain(after: self.decisionGestures.holdFor) { [weak self] _ in
-                guard let self, let gesture = self.decisionGestures.holdEnded() else { return }
-                Earcon.attention.play()
-                self.core.send(["type": "gesture", "gesture": gesture.rawValue])
-            }
-        }
         player.onIdle = { [weak self] in
-            if let seconds = self?.decisionGestures.playbackEnded() {
-                self?.gestures.arm(seconds: seconds)
-            }
             self?.reportVoiceState()
             self?.runAfterReplyIfDone()
             self?.scheduleClose()
@@ -146,7 +122,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         realtime.onAudio = { [weak self] pcm, itemId in
             guard let self else { return }
+            if !itemId.isEmpty && itemId == self.cancelledItemId { return }
             if itemId != self.currentItemId {
+                self.cancelledItemId = ""
                 self.currentItemId = itemId
                 self.player.beginItem()
                 self.recordFirstAudio()
@@ -162,16 +140,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.userSpeaking = true
             self.spokeInGate = true
             self.awaitingReply = false
-            if let dropped = self.decisionGestures.userStartedSpeaking() {
-                self.gestureHold?.invalidate()
-                Log.info("gesture: \(dropped.rawValue) dropped, the user started speaking")
-                self.core.event("gesture_dropped", ["gesture": dropped.rawValue])
-            }
-            self.gestures.disarm()
             self.speechStoppedAt = nil
             if self.player.isPlaying {
                 let played = self.player.playedMsOfItem()
                 if !self.currentItemId.isEmpty {
+                    self.cancelledItemId = self.currentItemId
                     self.realtime.truncate(itemId: self.currentItemId, audioEndMs: played)
                 }
                 self.player.flush()
@@ -188,6 +161,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         realtime.onResponseDone = { [weak self] calls, status, reason in
             guard let self else { return }
+            self.cancelledItemId = ""
             if status != "completed" {
                 var data: [String: Any] = ["status": status]
                 if !reason.isEmpty { data["error"] = reason }
@@ -222,16 +196,25 @@ final class AppController: NSObject, NSApplicationDelegate {
             Log.info("announce: not spoken, Ion was already replying; handed back to ion-core")
             self.core.event("announce_failed", ["id": announce.id])
         }
-        realtime.onClosed = { [weak self] in
+        realtime.onClosed = { [weak self] wasOpen, unexpected in
             guard let self else { return }
             self.pendingCalls.removeAll()
             self.finishedCalls.removeAll()
             self.callStarted.removeAll()
+            self.cancelledItemId = ""
             self.stopWorkingSound()
             self.stopRecording()
             self.awaitingReply = false
             self.reportVoiceState()
             self.core.event("realtime_closed")
+            if unexpected && self.gateOpen {
+                if wasOpen {
+                    self.ensureRealtime()
+                } else {
+                    Earcon.error.play()
+                    self.closeGate(reason: "realtime_error", silent: true)
+                }
+            }
         }
 
         core.onConnectionChange = { [weak self] connected in
@@ -265,7 +248,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         if let headset {
             silentPresses.reset()
             stem.ignoreMediaKeys = false
-            Log.info("headset: \(headset.name) connected\(standingBy ? " (standing by for the phone)" : micTakenBy.isEmpty ? "" : " (mic in use by \(micTakenBy.joined(separator: ", ")))")")
+            Log.info("headset: \(headset.name) connected\(micTakenBy.isEmpty ? "" : " (mic in use by \(micTakenBy.joined(separator: ", ")))")")
             if Config.takeOverDefaults && mayListen { headsetMonitor.makeDefault(headset) }
             core.send(["type": "headset", "connected": true, "name": headset.name])
         } else {
@@ -327,13 +310,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         wake.stop()
         mic.stop()
         stem.deactivate()
-        gestures.disarm()
         player.release()
         realtime.close()
     }
 
     private func openGate(reason: String) {
-        guard !paused, !standingBy, micTakenBy.isEmpty, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
+        guard !paused, micTakenBy.isEmpty, headset != nil || ["menu", "hotkey", "notch"].contains(reason) else { return }
         if !gateOpen {
             gateOpen = true
             gateOpenedBy = reason
@@ -367,6 +349,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             core.event("stem_media_off")
         }
         userSpeaking = false
+        if awaitingReply { realtime.cancelResponse() }
         awaitingReply = false
         afterReply.clear()
         realtime.clearInputBuffer()
@@ -485,9 +468,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func talkKeyPressed(source: String) {
         if source != "press" { Log.info("\(source): press") }
         if player.isPlaying {
+            let played = player.playedMsOfItem()
             realtime.cancelResponse()
+            if !currentItemId.isEmpty {
+                cancelledItemId = currentItemId
+                realtime.truncate(itemId: currentItemId, audioEndMs: played)
+            }
             player.flush()
-            core.event("stopped_by_press")
+            afterReply.clear()
+            core.event("stopped_by_press", ["playedMs": played])
             reportVoiceState()
             scheduleClose()
         } else if gateOpen {
@@ -522,32 +511,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             awaitingReply = true
             reportVoiceState()
             realtime.inject(text)
-            decisionGestures.announced(decision: msg["decisionId"] is String)
-        case "decision_closed":
-            gestures.disarm()
         case "end_conversation":
             afterReply.requested(.endConversation)
-        case "reset_session":
-            afterReply.requested(.resetSession)
-        case "standby":
-            setStandby(msg["on"] as? Bool ?? false)
-        case "earcon":
-            switch msg["sound"] as? String {
-            case "done": Earcon.done.play()
-            case "error": Earcon.error.play()
-            default: Earcon.attention.play()
-            }
         default:
             break
         }
-    }
-
-    private func setStandby(_ on: Bool) {
-        guard on != standingBy else { return }
-        standingBy = on
-        Log.info(on ? "standby: Ion is on the phone, mic released" : "standby: over")
-        refreshListening(reason: "phone")
-        refreshMenu()
     }
 
     private func reportVoiceState() {
@@ -572,10 +540,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func refreshMenu() {
-        let symbol = paused ? "pause.circle" : standingBy ? "iphone" : !micTakenBy.isEmpty ? "mic.slash" : gateOpen ? "waveform.circle.fill" : headset != nil ? "waveform" : "waveform.slash"
+        let symbol = paused ? "pause.circle" : !micTakenBy.isEmpty ? "mic.slash" : gateOpen ? "waveform.circle.fill" : headset != nil ? "waveform" : "waveform.slash"
         statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Ion")
         notch?.model.detail = [
-            paused ? "Paused" : standingBy ? "On the phone" : micTakenBy.isEmpty ? nil : "Mic in use",
+            paused ? "Paused" : micTakenBy.isEmpty ? nil : "Mic in use",
             headset?.name ?? "Mac microphone",
             core.connected ? nil : "ion-core not running",
         ].compactMap { $0 }.joined(separator: " · ")
@@ -583,7 +551,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Headset: \(headset?.name ?? "not connected")", action: nil, keyEquivalent: "")
         menu.addItem(withTitle: "Core: \(core.connected ? "connected" : "not running")", action: nil, keyEquivalent: "")
-        if standingBy { menu.addItem(withTitle: "Standing by: Ion is on the phone", action: nil, keyEquivalent: "") }
         if !micTakenBy.isEmpty { menu.addItem(withTitle: "Standing aside: mic in use by \(micTakenBy.joined(separator: ", "))", action: nil, keyEquivalent: "") }
         menu.addItem(withTitle: "Listening: \(Config.listenMode == .wake ? "wake phrase" : "stem press")", action: nil, keyEquivalent: "")
         if let hotkey { menu.addItem(withTitle: "Talk shortcut: \(hotkey.display)", action: nil, keyEquivalent: "") }
@@ -591,7 +558,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(item(gateOpen ? "End conversation" : "Talk now", #selector(toggleTalk)))
         menu.addItem(item(paused ? "Resume Ion" : "Pause Ion", #selector(togglePause)))
-        menu.addItem(item("Show Tasks…", #selector(showTasks), key: "t"))
+        menu.addItem(item("Open Board", #selector(openBoard), key: "b"))
         menu.addItem(item("Open logs", #selector(openLogs)))
         menu.addItem(.separator())
         menu.addItem(item("Quit Ion", #selector(quit), key: "q"))
@@ -619,8 +586,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         refreshMenu()
     }
 
-    @objc private func showTasks() {
-        taskWindow.show()
+    @objc private func openBoard() {
+        NSWorkspace.shared.open(Config.boardURL)
     }
 
     @objc private func openLogs() {

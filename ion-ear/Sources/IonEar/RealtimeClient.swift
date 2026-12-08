@@ -16,13 +16,13 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
     var onSpeechStopped: (() -> Void)?
     var onResponseDone: (([FunctionCall], String, [String: String]) -> Void)?
     var onTranscript: ((String, String, String) -> Void)?
-    var onClosed: (() -> Void)?
+    var onClosed: ((Bool, Bool) -> Void)?
     var onActiveResponseConflict: (() -> Void)?
 
     private var session: URLSession!
     private var task: URLSessionWebSocketTask?
     private var outbox: [String] = []
-    private var reportedItems = Set<String>()
+    private var pendingTranscripts: [(id: String, text: String)] = []
     private var sessionUpdate = ""
 
     override init() {
@@ -46,7 +46,7 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
 
     func close() {
         task?.cancel(with: .goingAway, reason: nil)
-        markClosed()
+        markClosed(unexpected: false)
     }
 
     func appendAudio(_ pcm: Data) {
@@ -107,13 +107,13 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
                     self.receive(task)
                 case .failure(let error):
                     Log.info("realtime: receive ended: \(error.localizedDescription)")
-                    self.markClosed()
+                    self.markClosed(unexpected: true)
                 }
             }
         }
     }
 
-    private func handle(_ text: String) {
+    func handle(_ text: String) {
         guard let data = text.data(using: .utf8),
               let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = event["type"] as? String else { return }
@@ -130,13 +130,23 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
             let response = event["response"] as? [String: Any]
             let status = response?["status"] as? String ?? "completed"
             let output = response?["output"] as? [[String: Any]] ?? []
+            var seen = Set<String>()
             for item in output where item["type"] as? String == "message" {
                 let id = item["id"] as? String ?? ""
-                guard !reportedItems.contains(id) else { continue }
                 let parts = (item["content"] as? [[String: Any]] ?? []).compactMap { $0["transcript"] as? String ?? $0["text"] as? String }
-                let text = parts.joined(separator: " ")
-                if !text.isEmpty { onTranscript?("assistant", text, status) }
+                var text = parts.joined(separator: " ")
+                if text.isEmpty && !id.isEmpty {
+                    text = pendingTranscripts.filter { $0.id == id }.map(\.text).joined(separator: " ")
+                }
+                if !id.isEmpty { seen.insert(id) }
+                let rawItemStatus = item["status"] as? String
+                let itemStatus = status != "completed" ? status : (rawItemStatus?.isEmpty == false ? rawItemStatus! : status)
+                if !text.isEmpty { onTranscript?("assistant", text, itemStatus) }
             }
+            for entry in pendingTranscripts where entry.id.isEmpty || !seen.contains(entry.id) {
+                if !entry.text.isEmpty { onTranscript?("assistant", entry.text, status) }
+            }
+            pendingTranscripts.removeAll()
             let calls = output.compactMap { item -> FunctionCall? in
                 guard item["type"] as? String == "function_call",
                       let callId = item["call_id"] as? String,
@@ -155,9 +165,8 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
             }
             onResponseDone?(calls, status, reason)
         case "response.output_audio_transcript.done", "response.audio_transcript.done":
-            if let t = event["transcript"] as? String {
-                reportedItems.insert(event["item_id"] as? String ?? "")
-                onTranscript?("assistant", t, "completed")
+            if let t = event["transcript"] as? String, !t.isEmpty {
+                pendingTranscripts.append((event["item_id"] as? String ?? "", t))
             }
         case "conversation.item.input_audio_transcription.completed":
             if let t = event["transcript"] as? String { onTranscript?("user", t, "completed") }
@@ -190,16 +199,17 @@ final class RealtimeClient: NSObject, URLSessionWebSocketDelegate {
         MainActor.assumeIsolated {
             guard webSocketTask === task else { return }
             Log.info("realtime: closed (\(closeCode.rawValue)) \(reason.flatMap { String(data: $0, encoding: .utf8) } ?? "")")
-            markClosed()
+            markClosed(unexpected: true)
         }
     }
 
-    private func markClosed() {
+    private func markClosed(unexpected: Bool) {
         guard state != .closed else { return }
+        let wasOpen = state == .open
         state = .closed
         task = nil
         outbox.removeAll()
-        reportedItems.removeAll()
-        onClosed?()
+        pendingTranscripts.removeAll()
+        onClosed?(wasOpen, unexpected)
     }
 }

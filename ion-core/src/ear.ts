@@ -18,8 +18,8 @@ export type CoreMessage =
 
 export const QUIET_MS = 1500;
 export const RETRY_MS = 8000;
+export const BYE_MS = 30_000;
 export const GIVE_UP_MS = 90_000;
-export const BATCH = 3;
 export const SPOKEN_CHARS = 2000;
 export const RESULT_CHARS = 800;
 
@@ -35,8 +35,8 @@ export function spoken(board: Board, item: Item): string {
   return `${name} finished: ${text}`;
 }
 
-export function briefing(board: Board, items: Item[]): string {
-  return `From the board, for the user now. Name each thread, then its news in a sentence or two; a question is asked in full:\n${items.map((i) => `- ${spoken(board, i)}`).join("\n")}`;
+export function briefing(board: Board, item: Item): string {
+  return `From the board, for the user now. Name the thread, then its news in a sentence or two; a question is asked in full:\n- ${spoken(board, item)}`;
 }
 
 interface Flight {
@@ -81,7 +81,11 @@ export class Delivery {
   }
 
   begin(ids: string[]) {
-    if (ids.length) this.flight = { ids, spoke: false, at: this.now() };
+    if (ids.length && !this.flight) this.flight = { ids, spoke: false, at: this.now() };
+  }
+
+  bye() {
+    this.notBefore = Math.max(this.notBefore, this.now() + BYE_MS);
   }
 
   on(message: EarMessage) {
@@ -100,21 +104,24 @@ export class Delivery {
           this.quietSince = this.now();
           if (this.flight?.spoke) this.landed();
         } else if (message.state === "user_speaking") {
-          this.cut();
+          if (this.flight?.spoke) this.cut();
+          else this.notHeard();
         }
         break;
       case "transcript":
         if (message.role !== "assistant" || !this.flight) break;
-        if (message.status && message.status !== "completed") this.cut();
+        if (message.status && message.status !== "completed") this.notHeard();
         else {
           this.flight.spoke = true;
           if (quiet(this.state)) this.landed();
         }
         break;
       case "event":
-        if (message.name === "interrupted") this.cut();
-        else if (message.name === "window_opened" && message.data?.reason !== "announce") this.held.clear();
-        else if (NOT_HEARD.has(message.name)) this.notHeard();
+        if (message.name === "interrupted" || message.name === "stopped_by_press") this.cut();
+        else if (message.name === "window_opened" && message.data?.reason !== "announce") {
+          this.held.clear();
+          this.notBefore = 0;
+        } else if (NOT_HEARD.has(message.name)) this.notHeard();
         break;
     }
     this.tick();
@@ -131,11 +138,10 @@ export class Delivery {
     if (this.flight && now - this.flight.at > GIVE_UP_MS) this.notHeard();
     if (!this.reachable || this.flight || now < this.notBefore || !this.mayAnnounce(this)) return;
     if (now - this.quietSince < QUIET_MS) return;
-    const waiting = this.board.unheard().filter((i) => !this.held.has(i.id));
-    const items = waiting[0]?.kind === "question" ? waiting.slice(0, 1) : waiting.slice(0, BATCH);
-    if (!items.length) return;
-    this.flight = { ids: items.map((i) => i.id), spoke: false, at: now };
-    this.send({ type: "announce", id: items[0].id, text: briefing(this.board, items) });
+    const item = this.board.unheard().find((i) => !this.held.has(i.id));
+    if (!item) return;
+    this.flight = { ids: [item.id], spoke: false, at: now };
+    this.send({ type: "announce", id: item.id, text: briefing(this.board, item) });
   }
 
   private landed() {
@@ -152,7 +158,7 @@ export class Delivery {
   private notHeard() {
     if (!this.flight) return;
     this.flight = undefined;
-    this.notBefore = this.now() + RETRY_MS;
+    this.notBefore = Math.max(this.notBefore, this.now() + RETRY_MS);
   }
 }
 

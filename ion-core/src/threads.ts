@@ -1,12 +1,12 @@
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { Board, BoardError, type Item, type Thread } from "./board.js";
+import { Board, BoardError, type Audience, type Item, type Thread } from "./board.js";
 
 export interface Run {
   thread: Thread;
   prompt: string;
   abort: AbortController;
-  ask(question: string): Promise<string>;
+  ask(question: string, audience?: Audience): Promise<string>;
   mayAct(): boolean;
   onSession(sessionId: string): void;
 }
@@ -49,12 +49,24 @@ export function resumePrompt(question: Item, answer: string): string {
   return `Ion restarted while you were waiting for an answer. You had asked: "${question.text}"\nThe user answered: "${answer}"\nCarry on from there.`;
 }
 
+export function threadPrompt(thread: Thread, prompt: string): string {
+  return thread.sessionId ? prompt : `Thread: ${thread.name}\n\n${prompt}`;
+}
+
 export class Threads {
   private running = new Map<string, AbortController>();
   private waiting = new Map<string, (answer: string) => void>();
   private queued = new Map<string, string[]>();
 
-  constructor(private readonly board: Board, private readonly runner: Runner, private readonly defaultCwd: string) {}
+  constructor(private readonly board: Board, private readonly runner: Runner, private readonly defaultCwd: string) {
+    this.board.onChange((event) => {
+      if (event.type !== "item.answered") return;
+      const resolve = this.waiting.get(event.id);
+      if (!resolve) return;
+      this.waiting.delete(event.id);
+      resolve(event.answer);
+    });
+  }
 
   async recover() {
     for (const thread of [...this.board.threads.values()]) {
@@ -84,9 +96,17 @@ export class Threads {
     if (question) {
       await this.board.answer(question.id, words, from);
       const resolve = this.waiting.get(question.id);
-      this.waiting.delete(question.id);
-      if (resolve) resolve(words);
-      else void this.run(threadId, resumePrompt(question, words), true);
+      if (resolve) {
+        this.waiting.delete(question.id);
+        resolve(words);
+      } else if (!this.running.has(threadId)) {
+        void this.run(threadId, resumePrompt(question, words), true);
+      }
+      return "answered";
+    }
+    const agentsQ = agent ? undefined : this.board.agentsQuestion(threadId);
+    if (agentsQ) {
+      await this.board.answer(agentsQ.id, words, from);
       return "answered";
     }
     if (this.running.has(threadId)) {
@@ -106,6 +126,13 @@ export class Threads {
     await this.board.stop(threadId);
   }
 
+  abortAll() {
+    this.queued.clear();
+    this.waiting.clear();
+    for (const abort of this.running.values()) abort.abort();
+    this.running.clear();
+  }
+
   isRunning(threadId: string): boolean {
     return this.running.has(threadId);
   }
@@ -120,8 +147,8 @@ export class Threads {
         thread: this.board.thread(threadId),
         prompt,
         abort,
-        ask: (question) => this.ask(threadId, question, abort),
-        mayAct: () => cleared || this.board.itemsOf(threadId).some((i) => (i.answeredAt ?? 0) >= startedAt),
+        ask: (question, audience) => this.ask(threadId, question, abort, audience),
+        mayAct: () => cleared || this.board.itemsOf(threadId).some((i) => (i.answeredAt ?? 0) >= startedAt && !i.answeredBy),
         onSession: (sessionId) => void this.board.setSession(threadId, sessionId),
       });
       outcome = { kind: "result", text: text.trim() || "Finished, with nothing to report." };
@@ -142,9 +169,9 @@ export class Threads {
     void this.run(threadId, words);
   }
 
-  private async ask(threadId: string, question: string, abort: AbortController): Promise<string> {
+  private async ask(threadId: string, question: string, abort: AbortController, audience: Audience = "user"): Promise<string> {
     if (abort.signal.aborted) throw new Error("stopped");
-    const item = await this.board.add(threadId, "question", question);
+    const item = await this.board.add(threadId, "question", question, undefined, audience);
     return new Promise((resolve) => this.waiting.set(item.id, resolve));
   }
 }
@@ -156,15 +183,22 @@ export function claudeRunner(model?: string, spent?: (thread: Thread, usd: numbe
       tools: [
         tool(
           "ask",
-          "Ask the user one question by voice and wait for their answer in their own words. Use it before anything that leaves the Mac or can't be undone, and when the way forward is their call.",
-          { question: z.string().describe("The question, in plain spoken words, about the outcome.") },
-          async ({ question }) => ({ content: [{ type: "text" as const, text: `The user answered: "${await run.ask(question)}"` }] }),
+          "Ask one question and wait for the answer. Default for is the user (by voice). Use for agents when another agent on the board should answer; that is never spoken and never unlocks leaving the Mac.",
+          {
+            question: z.string().describe("The question, in plain spoken words, about the outcome."),
+            for: z.enum(["user", "agents"]).optional().describe('Who should answer: "user" (default) or "agents".'),
+          },
+          async ({ question, for: audience }) => {
+            const answer = await run.ask(question, audience ?? "user");
+            const who = (audience ?? "user") === "agents" ? "An agent" : "The user";
+            return { content: [{ type: "text" as const, text: `${who} answered: "${answer}"` }] };
+          },
           { alwaysLoad: true },
         ),
       ],
     });
     const session = query({
-      prompt: run.prompt,
+      prompt: threadPrompt(run.thread, run.prompt),
       options: {
         cwd: run.thread.cwd,
         abortController: run.abort,

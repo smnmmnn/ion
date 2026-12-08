@@ -55,8 +55,10 @@ for (const [where, makeStore] of Object.entries(stores)) {
     const theirs = await board.add(thread.id, "question", "Vendor A or B?", undefined, "agents");
     await assert.rejects(() => board.answer(theirs.id, "A", undefined, "Grok"), /its own question/);
     await board.answer(theirs.id, "A", undefined, "codex");
+    const agentAt = board.item(theirs.id).answeredAt!;
     await assert.rejects(() => board.answer(theirs.id, "B", undefined, "claude"), /already has its answer/);
     await board.answer(theirs.id, "B, it's cheaper");
+    assert.deepEqual(board.item(theirs.id).superseded, { answer: "A", by: "codex", at: agentAt });
     await assert.rejects(() => board.answer(theirs.id, "A again", undefined, "codex"), BoardError);
     await assert.rejects(() => board.escalate(theirs.id), /already answered/);
 
@@ -66,6 +68,20 @@ for (const [where, makeStore] of Object.entries(stores)) {
     assert.equal(after.item(theirs.id).for, "agents");
     assert.equal(after.item(mine.id).answeredAt, undefined);
     assert.equal(after.thread(thread.id).state, "needs_you");
+  });
+
+  on("agentsQuestion finds an agents question even when another item followed it", async (store) => {
+    const board = await Board.open(store());
+    const thread = await board.startThread("vendor pick", "Choosing a vendor.", "", undefined, "grok/degusto");
+    const question = await board.add(thread.id, "question", "Vendor A or B?", undefined, "agents");
+    await board.answer(question.id, "A", undefined, "grok/summerhouse");
+    await board.add(thread.id, "result", "Still drafting.");
+    assert.equal(board.agentsQuestion(thread.id)?.id, question.id);
+    await board.answer(question.id, "B from the user");
+    assert.equal(board.item(question.id).answer, "B from the user");
+    assert.equal(board.item(question.id).answeredBy, undefined);
+    assert.equal(board.item(question.id).superseded?.by, "grok/summerhouse");
+    assert.equal(board.agentsQuestion(thread.id), undefined);
   });
 
   on("an answer is refused until the question was heard in full", async (store) => {
@@ -165,5 +181,20 @@ for (const [where, makeStore] of Object.entries(stores)) {
     assert.equal(board.find("research")?.id, first.id);
     assert.equal(board.find("the research 2 thread")?.id, second.id);
     assert.equal(board.find("payroll"), undefined);
+    assert.equal(board.find(""), undefined);
+    assert.equal(board.find("   "), undefined);
+  });
+
+  on("an escalated question that was heard stays heard across a restart", async (store) => {
+    const before = await Board.open(store());
+    const thread = await before.startThread("vendor pick", "Choosing a vendor.", "", undefined, "grok");
+    const question = await before.add(thread.id, "question", "Spend 400 euros?", undefined, "agents");
+    await before.escalate(question.id);
+    await before.heard([question.id]);
+
+    const after = await Board.open(store());
+    assert.equal(after.item(question.id).for, "user");
+    assert.ok(after.item(question.id).heardAt);
+    assert.deepEqual(after.unheard(), []);
   });
 }

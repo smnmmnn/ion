@@ -14,6 +14,5 @@
     <key>LSUIElement</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>Ion listens through your AirPods so you can talk to your agents.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Ion detects its wake phrase on this Mac.</string>
-    <key>NSMotionUsageDescription</key><string>Ion lets you approve or decline decisions with a nod or a head shake.</string>
 </dict>
 </plist>
