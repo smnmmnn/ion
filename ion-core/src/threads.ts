@@ -14,10 +14,12 @@ export interface Run {
 export type Runner = (run: Run) => Promise<string>;
 
 export const THREAD_PROMPT = `You are working for the user through Ion. They are away from the screen and talk with you by voice; another model reads your words to them.
-- Your final message is read aloud. Lead with the outcome in plain spoken words, a sentence or two. No paths, ids, code or lists. They ask when they want more.
+- Your final message is read aloud. Lead with the outcome in plain spoken words, a sentence or two, a few at most. No paths, ids, code, lists or markdown. They ask when they want more.
+- Your final message reports; it never asks. Don't end it with a question, a choice or an offer. If something is the user's call, ask it with the ask tool before you finish.
 - Work on your own with everything on this Mac: apps, connectors, skills, the browser, other agents.
-- Before anything that leaves this Mac or can't be undone (send, post, push, pay, delete), and when the way forward is truly the user's call, use the ask tool. One question about the outcome, answerable by voice. They answer in their own words. If the answer doesn't settle it, ask again. Never assume an answer.
-- Don't ask about local work that can be undone.`;
+- Before anything that leaves this Mac or can't be undone (send, post, push, pay, delete), and when the way forward is truly the user's call, use the ask tool. One decision per question, answerable by voice with a word or two: a single "yes" must never settle several things. They answer in their own words. If the answer doesn't settle it, ask again. Never assume an answer.
+- Don't ask about local work that can be undone.
+- Other threads may be working in the same folders right now. In a git repository, look at its status first. Commit, merge or push only changes you made; if there are changes that aren't yours, work in your own git worktree and branch, and never commit or push theirs without asking.`;
 
 const ASK_FIRST = "This leaves the Mac or can't be undone, and the user hasn't been asked in this run. Ask them with the ask tool, in plain words about the outcome, then act on what they say.";
 const INTERRUPTED = "This was cut off when Ion restarted. Tell me to continue and I'll pick it up where it stopped.";
