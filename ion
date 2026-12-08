@@ -116,7 +116,7 @@ status() {
   local h
   if h="$(health)"; then
     echo "ion-core: up on 127.0.0.1:$PORT $(launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 && echo '(launchd)' || echo '(started by hand)')"
-    echo "$h" | grep -q '"ear":true' && echo "ion-ear: connected" || echo "ion-ear: not connected"
+    echo "$h" | grep -q '"ears":\["' && echo "ion-ear: connected" || echo "ion-ear: not connected"
     echo "activity: $(api /status || echo unknown)"
   else
     echo "ion-core: down"
@@ -146,7 +146,7 @@ case "$CMD" in
       say "ion-ear: restarting"
       pkill -x IonEar 2>/dev/null && sleep 1 || true
       open "$APP"
-      for _ in $(seq 30); do health | grep -q '"ear":true' && break; sleep 0.5; done
+      for _ in $(seq 30); do health | grep -q '"ears":\["' && break; sleep 0.5; done
     fi
     status
     ;;

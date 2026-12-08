@@ -118,7 +118,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
   if (url.pathname === "/status") {
     const counts = board.counts();
-    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, unheard: counts.unheard, conversation: ears.conversation, ears: ears.kinds });
+    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: ears.conversation, unheard: counts.unheard, ears: ears.kinds });
   }
   if (url.pathname === "/realtime/session") {
     const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(opening.opening(), voiceName));
