@@ -47,7 +47,7 @@ export function openAgentQuestions(board: Board, threadId: string) {
     : board.itemsOf(threadId).filter((i) => i.kind === "question" && i.for === "agents" && !i.answeredAt).length;
 }
 
-export function peerWatch(board: Board) {
+export function peerWatch(board: Board, onEvent?: (e: PeerEvent) => void) {
   let seq = 0;
   const ring: PeerEvent[] = [];
   const waiters = new Set<(e: PeerEvent) => void>();
@@ -58,6 +58,7 @@ export function peerWatch(board: Board) {
     ring.push(peer);
     if (ring.length > RING) ring.shift();
     for (const wait of waiters) wait(peer);
+    onEvent?.(peer);
   });
   const touch = (me: PresenceId, delta: number) => {
     const key = me.id.toLowerCase();

@@ -1,9 +1,8 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
 import { BoardError } from "./board.js";
+import { createPeerMcp } from "./mcp.js";
 import { loadPeerTokens, tokenFor } from "./peer-api.js";
 import { GUIDE, peerId, remotePeer, type WatchTopic } from "./peers.js";
 
@@ -61,64 +60,9 @@ if (!token) {
 }
 const port = process.env.ION_PORT ?? "7811";
 const ion = remotePeer(`http://127.0.0.1:${port}`, token);
-const text = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 1) }] });
-const safely = <A,>(run: (a: A) => Promise<unknown>) => async (a: A) => {
-  try {
-    return text(await run(a));
-  } catch (err) {
-    return { ...text({ error: err instanceof Error ? err.message : String(err) }), isError: true };
-  }
-};
-
-const watchArgs = {
-  after: z.string().optional(),
-  thread: z.string().optional(),
-  only: z.array(z.enum(["answers", "tells", "questions", "ready"])).optional(),
-  timeoutMs: z.number().optional(),
-};
 
 if (command === "mcp") {
-  const server = new McpServer({ name: "ion-board", version: "0.1.0" }, { instructions: GUIDE });
-  const thread = z.string().describe("The thread's id, from board.");
-  server.registerTool(
-    "board",
-    { description: "The latest threads on Ion's board, each with openAgentQuestions. Set openQuestions to list unanswered agent questions.", inputSchema: { openQuestions: z.boolean().optional() } },
-    safely(({ openQuestions }) => ion.board(20, { openQuestions })),
-  );
-  server.registerTool("read", { description: "One thread with every message in it: news, the user's answers and words from other agents.", inputSchema: { thread } }, safely(({ thread }) => ion.read(thread)));
-  server.registerTool(
-    "watch",
-    { description: "Wait for board events: answers, tells, agent questions. Prefer this over polling read.", inputSchema: watchArgs },
-    safely((opts) => ion.watch({ ...opts, timeoutMs: Math.min(opts.timeoutMs ?? 25_000, 30_000) })),
-  );
-  server.registerTool(
-    "start",
-    { description: "Ask Ion to do something. It runs as a Claude Code thread on the Mac; read the thread later for its result.", inputSchema: { request: z.string().describe("What you want done, with everything needed."), name: z.string().optional().describe("Two to four words to know it by.") } },
-    safely(({ request, name }) => ion.start(request, name)),
-  );
-  server.registerTool("tell", { description: "Pass words to an existing thread, Ion's or another agent's.", inputSchema: { thread, words: z.string() } }, safely(({ thread, words }) => ion.tell(thread, words)));
-  server.registerTool(
-    "host",
-    { description: "Open a thread on the board for work you do yourself, to post its news in.", inputSchema: { name: z.string().describe("Two to four words to know it by."), request: z.string().describe("What the thread is about.") } },
-    safely(({ name, request }) => ion.host(name, request)),
-  );
-  server.registerTool(
-    "post",
-    {
-      description: "News in a thread you host. A result or failure is said to the user. A question is for the agents (any other agent may answer, never spoken) or for the user (spoken, only the user answers).",
-      inputSchema: { thread, kind: z.enum(["question", "result", "failure"]), text: z.string().describe("Plain spoken words, the outcome first."), for: z.enum(["agents", "user"]).optional().describe("Who a question is for. Required for questions.") },
-    },
-    safely(({ thread, kind, text, for: to }) => ion.post(thread, kind, text, to)),
-  );
-  const question = z.string().describe("The question's message id, from read.");
-  server.registerTool("answer", { description: "Answer another agent's question for agents. Not your own, and never one for the user.", inputSchema: { question, words: z.string() } }, safely(({ question, words }) => ion.answer(question, words)));
-  server.registerTool(
-    "escalate",
-    { description: "Hand a question for agents to the user, who then answers it: when it is the user's decision, agents disagree, or nobody answered.", inputSchema: { question, why: z.string().describe("One plain sentence on why the user should decide.") } },
-    safely(({ question, why }) => ion.escalate(question, why)),
-  );
-  server.registerTool("stop", { description: "Close a thread you host, without news.", inputSchema: { thread } }, safely(({ thread }) => ion.stop(thread)));
-  await server.connect(new StdioServerTransport());
+  await createPeerMcp(ion).connect(new StdioServerTransport());
 } else {
   const calls: Record<string, () => Promise<unknown>> = {
     board: () => ion.board(20, { openQuestions }),

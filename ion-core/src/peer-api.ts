@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { BoardError, same, type Audience, type Board } from "./board.js";
 import { isKind } from "./ledger.js";
 import { openAgentQuestions, peerWatch } from "./peer-watch.js";
+import { wakePeers, type PeerHook } from "./peer-wake.js";
 import { peerId, type News, type WatchOptions, type WatchTopic } from "./peers.js";
 import type { Threads } from "./threads.js";
 
@@ -63,8 +64,8 @@ export function authenticatePeer(tokens: Map<string, PeerPrincipal>, header?: st
   throw Object.assign(new BoardError("unauthorized"), { status: 401 });
 }
 
-export function peerGateway(board: Board, threads: Threads) {
-  const bus = peerWatch(board);
+export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = []) {
+  const bus = peerWatch(board, (event) => wakePeers(hooks, event));
   const own = (me: PeerPrincipal, thread: string) => {
     if (!same(board.thread(thread).by, me.id)) throw new BoardError(`Thread ${thread} isn't one you host. Open one with host first.`);
   };

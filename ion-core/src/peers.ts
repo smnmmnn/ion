@@ -3,7 +3,7 @@ import { BoardError, same, type Audience, type Board } from "./board.js";
 import { CHANNEL, PROFILE, agentOf, isKind, type Inbound } from "./ledger.js";
 import { nameFor, type Threads } from "./threads.js";
 
-export type Peer = Pick<VercelBoard, "post" | "reply" | "threads" | "thread">;
+export type Peer = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread">;
 export type News = "question" | "result" | "failure";
 export type WatchTopic = "answers" | "tells" | "questions" | "ready";
 export type WatchOptions = { after?: string; thread?: string; only?: WatchTopic[]; timeoutMs?: number };
@@ -151,6 +151,11 @@ export function peer(team: Peer, me: string) {
       if (found.labels?.for !== "agents" || found.labels?.escalated) throw new BoardError("That question is for the user, and only the user answers it.");
       if (same(hostOf(thread), me)) throw new BoardError("You can't answer your own question.");
       if (found.labels?.answered) throw new BoardError("That question already has its answer.");
+      try {
+        await team.label(found.id, { set: { answered: me }, if: { answered: null } });
+      } catch {
+        throw new BoardError("That question already has its answer.");
+      }
       const { id } = await team.reply(thread.id, { text: words, labels: { kind: "answer", to: question } });
       return { id };
     },
