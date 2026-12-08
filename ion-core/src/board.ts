@@ -9,6 +9,7 @@ export interface Thread {
   cwd: string;
   state: ThreadState;
   sessionId?: string;
+  by?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -25,7 +26,7 @@ export interface Item {
 }
 
 export type BoardEvent =
-  | { type: "thread.started"; id: string; name: string; request: string; cwd: string; at: number }
+  | { type: "thread.started"; id: string; name: string; request: string; cwd: string; at: number; by?: string }
   | { type: "thread.session"; id: string; sessionId: string; at: number }
   | { type: "thread.told"; id: string; words: string; at: number }
   | { type: "thread.stopped"; id: string; at: number }
@@ -37,7 +38,7 @@ type Without<T, K extends string> = T extends unknown ? Omit<T, K> : never;
 
 export type Draft =
   | Without<Extract<BoardEvent, { type: "thread.started" }>, "id"> & { from?: string }
-  | { type: "item.added"; threadId: string; kind: ItemKind; text: string; at: number }
+  | { type: "item.added"; threadId: string; kind: ItemKind; text: string; at: number; from?: string }
   | Extract<BoardEvent, { type: "thread.told" }> & { from?: string }
   | Extract<BoardEvent, { type: "item.answered" }> & { threadId: string; from?: string }
   | Extract<BoardEvent, { type: "thread.session" | "thread.stopped" | "item.heard" }>;
@@ -48,6 +49,8 @@ export interface Ledger {
 }
 
 export class BoardError extends Error {}
+
+export const title = (thread: Thread) => (thread.by ? `${thread.by}'s "${thread.name}"` : `"${thread.name}"`);
 
 const AFTER_ITEM: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
 const STATE_WORDS: Record<ThreadState, string> = {
@@ -81,8 +84,8 @@ export class Board {
     this.listeners.push(listener);
   }
 
-  async startThread(name: string, request: string, cwd: string, from?: string): Promise<Thread> {
-    const event = await this.record({ type: "thread.started", name: this.freeName(name), request, cwd, at: this.now(), from });
+  async startThread(name: string, request: string, cwd: string, from?: string, by?: string): Promise<Thread> {
+    const event = await this.record({ type: "thread.started", name: this.freeName(name), request, cwd, at: this.now(), from, ...(by && { by }) });
     return this.thread((event as { id: string }).id);
   }
 
@@ -101,9 +104,9 @@ export class Board {
     await this.record({ type: "thread.stopped", id: threadId, at: this.now() });
   }
 
-  async add(threadId: string, kind: ItemKind, text: string): Promise<Item> {
+  async add(threadId: string, kind: ItemKind, text: string, from?: string): Promise<Item> {
     this.thread(threadId);
-    const event = await this.record({ type: "item.added", threadId, kind, text, at: this.now() });
+    const event = await this.record({ type: "item.added", threadId, kind, text, at: this.now(), from });
     return this.item((event as { item: Item }).item.id);
   }
 
@@ -176,10 +179,11 @@ export class Board {
   describe(thread: Thread): string {
     const question = this.openQuestion(thread.id);
     const last = this.latest(thread.id);
-    if (question) return `"${thread.name}" is ${STATE_WORDS.needs_you}: ${question.text}${question.heardAt ? "" : " (not heard yet)"}`;
-    if (thread.state === "working") return `"${thread.name}" is working on: ${thread.request}`;
-    if (last && thread.state !== "stopped") return `"${thread.name}" ${thread.state}${last.heardAt ? "" : " (not heard yet)"}: ${last.text}`;
-    return `"${thread.name}" is ${STATE_WORDS[thread.state]}.`;
+    const name = title(thread);
+    if (question) return `${name} is ${STATE_WORDS.needs_you}: ${question.text}${question.heardAt ? "" : " (not heard yet)"}`;
+    if (thread.state === "working") return `${name} is working on: ${thread.request}`;
+    if (last && thread.state !== "stopped") return `${name} ${thread.state}${last.heardAt ? "" : " (not heard yet)"}: ${last.text}`;
+    return `${name} is ${STATE_WORDS[thread.state]}.`;
   }
 
   digest(): string {
@@ -219,7 +223,7 @@ export class Board {
   private apply(event: BoardEvent) {
     switch (event.type) {
       case "thread.started":
-        this.threads.set(event.id, { id: event.id, name: event.name, request: event.request, cwd: event.cwd, state: "working", createdAt: event.at, updatedAt: event.at });
+        this.threads.set(event.id, { id: event.id, name: event.name, request: event.request, cwd: event.cwd, state: "working", createdAt: event.at, updatedAt: event.at, ...(event.by && { by: event.by }) });
         return;
       case "thread.session":
         this.touch(event.id, event.at).sessionId = event.sessionId;

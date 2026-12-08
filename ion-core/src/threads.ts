@@ -1,6 +1,6 @@
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { Board, type Item, type Thread } from "./board.js";
+import { Board, BoardError, type Item, type Thread } from "./board.js";
 
 export interface Run {
   thread: Thread;
@@ -52,7 +52,7 @@ export class Threads {
 
   async recover() {
     for (const thread of [...this.board.threads.values()]) {
-      if (thread.state === "working") await this.board.add(thread.id, "failure", INTERRUPTED);
+      if (thread.state === "working" && !thread.by) await this.board.add(thread.id, "failure", INTERRUPTED);
     }
   }
 
@@ -62,8 +62,18 @@ export class Threads {
     return thread;
   }
 
-  async tell(threadId: string, words: string, from?: string): Promise<"answered" | "queued" | "resumed"> {
+  host(name: string, request: string, by: string, from?: string): Promise<Thread> {
+    return this.board.startThread(name, request, "", from, by);
+  }
+
+  async tell(threadId: string, words: string, from?: string, agent?: string): Promise<"answered" | "queued" | "resumed"> {
     const question = this.board.openQuestion(threadId);
+    if (question && agent) throw new BoardError(`That thread is waiting for the user's answer to its question, and only the user answers it.`);
+    if (this.board.thread(threadId).by) {
+      if (question) await this.board.answer(question.id, words, from);
+      else await this.board.told(threadId, words, from);
+      return question ? "answered" : "resumed";
+    }
     if (question) {
       await this.board.answer(question.id, words, from);
       const resolve = this.waiting.get(question.id);

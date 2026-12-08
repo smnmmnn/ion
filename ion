@@ -22,6 +22,7 @@ One command to build and (re)start Ion.
   ./ion status           is ion-core up, is the ear connected, is anything running
   ./ion board            open the board in the browser
   ./ion logs             follow ion-core's and the ear's logs
+  ./ion peer --as <name> ...   Ion's board for another agent: board, read, start, tell, host, post, stop, or mcp
   ./ion stop             stop Ion
 
 ion-core runs as a launchd agent (dev.ion.core): it starts at login and comes back if it dies.
@@ -124,6 +125,7 @@ status() {
 }
 
 CMD="${1:-restart}"; shift || true
+[ "$CMD" = peer ] && cd "$CORE" && exec node --import tsx src/peer.ts "$@"
 NOW=0; WHAT=all
 for a in "$@"; do
   case "$a" in

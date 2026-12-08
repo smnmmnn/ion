@@ -1,0 +1,91 @@
+import { board as vercelBoard } from "@vercel/board";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { BoardError } from "./board.js";
+import { GUIDE, peer } from "./peers.js";
+
+const USAGE = `ion-board: Ion's board for any agent on this Mac.
+
+  peer.ts --as <name> mcp                         an MCP server on stdio
+  peer.ts --as <name> board                       the latest threads
+  peer.ts --as <name> read <thread>               one thread, every message
+  peer.ts --as <name> start <request> [--name n]  ask Ion to do something
+  peer.ts --as <name> tell <thread> <words>       words for a thread
+  peer.ts --as <name> host <name> <request>       open a thread you work on yourself
+  peer.ts --as <name> post <thread> question|result|failure <text>
+  peer.ts --as <name> stop <thread>               close a thread you host
+
+--as (or ION_AS) is who you are on the board, like grok, codex or claude.
+
+${GUIDE}`;
+
+const args = process.argv.slice(2);
+const option = (flag: string) => {
+  const at = args.indexOf(flag);
+  return at < 0 ? undefined : args.splice(at, 2)[1];
+};
+const me = option("--as") ?? process.env.ION_AS ?? "";
+const name = option("--name");
+const [command, ...rest] = args;
+if (!me || !command || command === "help") {
+  console.log(USAGE);
+  process.exit(me && command ? 0 : 1);
+}
+
+process.env.BOARD_URL ??= `http://127.0.0.1:${process.env.ION_BOARD_PORT ?? 4100}/api/board`;
+const ion = peer(vercelBoard().as(me), me);
+const text = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 1) }] });
+const safely = <A,>(run: (a: A) => Promise<unknown>) => async (a: A) => {
+  try {
+    return text(await run(a));
+  } catch (err) {
+    return { ...text({ error: err instanceof Error ? err.message : String(err) }), isError: true };
+  }
+};
+
+if (command === "mcp") {
+  const server = new McpServer({ name: "ion-board", version: "0.1.0" }, { instructions: GUIDE });
+  const thread = z.string().describe("The thread's id, from board.");
+  server.registerTool("board", { description: "The latest threads on Ion's board: who hosts each, its state and what it is about.", inputSchema: {} }, safely(() => ion.board()));
+  server.registerTool("read", { description: "One thread with every message in it: news, the user's answers and words from other agents.", inputSchema: { thread } }, safely(({ thread }) => ion.read(thread)));
+  server.registerTool(
+    "start",
+    { description: "Ask Ion to do something. It runs as a Claude Code thread on the Mac; read the thread later for its result.", inputSchema: { request: z.string().describe("What you want done, with everything needed."), name: z.string().optional().describe("Two to four words to know it by.") } },
+    safely(({ request, name }) => ion.start(request, name)),
+  );
+  server.registerTool("tell", { description: "Pass words to an existing thread, Ion's or another agent's.", inputSchema: { thread, words: z.string() } }, safely(({ thread, words }) => ion.tell(thread, words)));
+  server.registerTool(
+    "host",
+    { description: "Open a thread on the board for work you do yourself, to post its news in.", inputSchema: { name: z.string().describe("Two to four words to know it by."), request: z.string().describe("What the thread is about.") } },
+    safely(({ name, request }) => ion.host(name, request)),
+  );
+  server.registerTool(
+    "post",
+    { description: "News in a thread you host, which Ion says to the user: a question for them, a result or a failure.", inputSchema: { thread, kind: z.enum(["question", "result", "failure"]), text: z.string().describe("Plain spoken words, the outcome first.") } },
+    safely(({ thread, kind, text }) => ion.post(thread, kind, text)),
+  );
+  server.registerTool("stop", { description: "Close a thread you host, without news.", inputSchema: { thread } }, safely(({ thread }) => ion.stop(thread)));
+  await server.connect(new StdioServerTransport());
+} else {
+  const calls: Record<string, () => Promise<unknown>> = {
+    board: () => ion.board(),
+    read: () => ion.read(rest[0] ?? ""),
+    start: () => ion.start(rest.join(" "), name),
+    tell: () => ion.tell(rest[0] ?? "", rest.slice(1).join(" ")),
+    host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" ")),
+    post: () => ion.post(rest[0] ?? "", rest[1] as "result", rest.slice(2).join(" ")),
+    stop: () => ion.stop(rest[0] ?? ""),
+  };
+  const call = calls[command];
+  if (!call) {
+    console.error(USAGE);
+    process.exit(1);
+  }
+  try {
+    console.log(JSON.stringify(await call(), null, 1));
+  } catch (err) {
+    console.error(err instanceof BoardError ? err.message : err);
+    process.exit(1);
+  }
+}

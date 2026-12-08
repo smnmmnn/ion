@@ -1,4 +1,4 @@
-import type { Board, Item } from "./board.js";
+import { title, type Board, type Item } from "./board.js";
 
 export type VoiceState = "idle" | "listening" | "user_speaking" | "agent_speaking";
 
@@ -26,11 +26,11 @@ const NOT_HEARD = new Set(["announce_failed", "response_status", "realtime_close
 const quiet = (state: VoiceState) => state === "idle" || state === "listening";
 
 export function spoken(board: Board, item: Item): string {
-  const name = board.thread(item.threadId).name;
+  const name = title(board.thread(item.threadId));
   const text = item.text.length > SPOKEN_CHARS ? `${item.text.slice(0, SPOKEN_CHARS)} … (there is more; the board tool with this thread's name has all of it)` : item.text;
-  if (item.kind === "question") return `Question from "${name}", to ask the user as it is: ${text}`;
-  if (item.kind === "failure") return `"${name}" failed: ${text}`;
-  return `"${name}" finished: ${text}`;
+  if (item.kind === "question") return `Question from ${name}, to ask the user as it is: ${text}`;
+  if (item.kind === "failure") return `${name} failed: ${text}`;
+  return `${name} finished: ${text}`;
 }
 
 export function briefing(board: Board, items: Item[]): string {

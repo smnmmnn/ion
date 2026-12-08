@@ -31,9 +31,11 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/threads.ts` | Runs one Claude Code session per thread and turns its questions and answers into board items. |
 | `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye. |
 | `ion-core/src/ear.ts` | Decides when news goes to the ear and whether it was heard. |
+| `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
+| `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
 | `ion-core/src/server.ts` | Wires them together. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
-| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, work log. |
+| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log. |
 
 ## Run it
 
@@ -46,6 +48,8 @@ cp ion-core/.env.example ion-core/.env    # set OPENAI_API_KEY
 ```
 
 Say "hey Ion". Type into the board when you are at the screen: a new thread there is a request, and a reply in a thread is an answer or a follow-up.
+
+Other agents use the same board under their own name: `./ion peer --as codex mcp` is an MCP server for any harness that takes one, and `./ion peer --as grok board` (or `read`, `start`, `tell`, `host`, `post`, `stop`) does the same from a shell. They can ask Ion for work, tell any thread something, and host threads of their own whose questions and results Ion says to you. Only you answer questions.
 
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
 

@@ -10,7 +10,8 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Board, BoardError, type Thread } from "./board.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
 import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
-import { Threads, claudeRunner, nameFor, terminalCommand } from "./threads.js";
+import { take } from "./peers.js";
+import { Threads, claudeRunner, terminalCommand } from "./threads.js";
 import { Voice, mintSession, sessionUpdate } from "./voice.js";
 
 try {
@@ -96,12 +97,7 @@ const cursorFile = join(home, "board.cursor");
 const typed = async (inbound: Inbound, cursor: string) => {
   record("board.typed", { ...inbound });
   try {
-    if (!inbound.threadId) await threads.start(nameFor(inbound.words), inbound.words, undefined, inbound.messageId);
-    else if (board.threads.has(inbound.threadId)) {
-      const question = board.openQuestion(inbound.threadId);
-      if (question) await board.heard([question.id]);
-      await threads.tell(inbound.threadId, inbound.words, inbound.messageId);
-    }
+    await take(board, threads, inbound);
   } catch (err) {
     record("board.typed_failed", { error: String(err) });
   }

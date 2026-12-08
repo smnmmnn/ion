@@ -50,7 +50,12 @@ const MAX_TEXT = 9800;
 const STATE_AFTER: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
 const fit = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}\n\n(cut here: the rest is in the Claude Code session)` : text);
 const time = (message: MessageView) => Date.parse(message.createdAt);
-const isKind = (kind: string | undefined): kind is ItemKind => kind === "question" || kind === "result" || kind === "failure";
+export const isKind = (kind: string | undefined): kind is ItemKind => kind === "question" || kind === "result" || kind === "failure";
+export const agentOf = (message: MessageView): string | undefined => {
+  const profile = message.by.profile ?? /^board:client:(.+)$/.exec(message.by.actor)?.[1];
+  return profile?.toLowerCase() === PROFILE ? PROFILE : profile;
+};
+const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
 
 export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
   const state = (threadId: string, value: ThreadState) => team.label(threadId, { set: { state: value } });
@@ -66,18 +71,19 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
       for (const root of roots) {
         const labels = root.labels ?? {};
         if (!labels.name) continue;
-        events.push({ type: "thread.started", id: root.id, name: labels.name, request: root.text, cwd: labels.cwd ?? "", at: time(root) });
+        events.push({ type: "thread.started", id: root.id, name: labels.name, request: root.text, cwd: labels.cwd ?? "", at: time(root), ...(labels.by && { by: labels.by }) });
         if (labels.session) events.push({ type: "thread.session", id: root.id, sessionId: labels.session, at: time(root) });
         const { replies } = await team.thread(root.id, { limit: 500 });
         for (const reply of replies) {
           const tags = reply.labels ?? {};
-          if (isKind(tags.kind)) {
+          const author = agentOf(reply);
+          if (isKind(tags.kind) && (author === PROFILE || same(author, labels.by))) {
             const item: Item = { id: reply.id, threadId: root.id, kind: tags.kind, text: reply.text, at: time(reply) };
             events.push({ type: "item.added", item, at: item.at });
             if (tags.heard) events.push({ type: "item.heard", id: reply.id, at: item.at });
           } else if (tags.kind === "told") {
             events.push({ type: "thread.told", id: root.id, words: reply.text, at: time(reply) });
-          } else if (tags.kind === "answer" && tags.to) {
+          } else if (tags.kind === "answer" && tags.to && (author === PROFILE || !author)) {
             events.push({ type: "item.answered", id: tags.to, answer: reply.text, at: time(reply) });
           }
         }
@@ -88,7 +94,7 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
     async write(draft) {
       switch (draft.type) {
         case "thread.started": {
-          const labels = { name: draft.name, state: "working", cwd: draft.cwd };
+          const labels = { name: draft.name, state: "working", cwd: draft.cwd, ...(draft.by && { by: draft.by }) };
           const { from, ...rest } = draft;
           if (from) await team.label(from, { set: labels });
           const id = from ?? (await team.post(channel, { text: fit(draft.request), labels })).id;
@@ -108,9 +114,11 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
           await state(draft.id, "stopped");
           return draft;
         case "item.added": {
-          const reply = await team.reply(draft.threadId, { text: fit(draft.text), labels: { kind: draft.kind } });
+          const labels = { kind: draft.kind };
+          const id = draft.from ?? (await team.reply(draft.threadId, { text: fit(draft.text), labels })).id;
+          if (draft.from) await team.label(draft.from, { set: labels });
           await state(draft.threadId, STATE_AFTER[draft.kind]);
-          return { type: "item.added", at: draft.at, item: { id: reply.id, threadId: draft.threadId, kind: draft.kind, text: draft.text, at: draft.at } };
+          return { type: "item.added", at: draft.at, item: { id, threadId: draft.threadId, kind: draft.kind, text: draft.text, at: draft.at } };
         }
         case "item.heard":
           await team.label(draft.id, { set: { heard: "yes" } });
@@ -132,12 +140,18 @@ export interface Inbound {
   messageId: string;
   threadId?: string;
   words: string;
+  agent?: string;
+  kind?: string;
+  title?: string;
 }
 
 export async function follow(team: Team, after: string | undefined, onWords: (inbound: Inbound, cursor: string) => Promise<void>, signal?: AbortSignal, channel = CHANNEL) {
   for await (const event of team.events({ channel, after }, { signal })) {
     const message = event.message;
-    const typed = event.type === "message.posted" && message && message.by.profile !== PROFILE && !message.labels?.kind && !message.labels?.name && message.text.trim();
-    if (typed) await onWords({ messageId: message.id, threadId: message.re ?? undefined, words: message.text }, event.cursor);
+    if (event.type !== "message.posted" || !message || !message.text.trim()) continue;
+    const agent = agentOf(message);
+    const { kind, name, title } = message.labels ?? {};
+    if (agent === PROFILE || name || (kind && !agent)) continue;
+    await onWords({ messageId: message.id, threadId: message.re ?? undefined, words: message.text, ...(agent && { agent }), ...(kind && { kind }), ...(title && { title }) }, event.cursor);
   }
 }
