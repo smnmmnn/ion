@@ -305,6 +305,87 @@ test("handle/instance peers answer each other through the peer gateway without p
   assert.throws(() => principalOf("user/x"), BoardError);
 });
 
+test("board reports openAgentQuestions and drops them on answer, escalate, or stop", async () => {
+  const { peerGateway, principalOf } = await import("../src/peer-api.js");
+  const { newBoard, fakeRunner } = await import("./helpers.js");
+  const board = await newBoard();
+  const { runner } = fakeRunner();
+  const threads = new Threads(board, runner, "/tmp");
+  const api = peerGateway(board, threads);
+  const grok = principalOf("grok");
+  const codex = principalOf("codex");
+  const { thread } = await api.host(grok, "site copy", "Rewriting the landing page.");
+  assert.equal((await api.board())[0]?.openAgentQuestions, 0);
+  const { id: question } = await api.post(grok, thread, "question", "Which pricing tier?", "agents");
+  await api.post(grok, thread, "question", "Roll back?", "user");
+  const listed = await api.board(20, { openQuestions: true } as const);
+  assert.ok(!Array.isArray(listed));
+  assert.equal(listed.threads[0]?.openAgentQuestions, 1);
+  assert.deepEqual(
+    listed.openQuestions.map((q) => [q.id, q.thread, q.text]),
+    [[question, thread, "Which pricing tier?"]],
+  );
+  await api.answer(codex, question, "Team");
+  assert.equal((await api.board())[0]?.openAgentQuestions, 0);
+
+  const { thread: other } = await api.host(grok, "vendor", "Choosing a vendor.");
+  const { id: q2 } = await api.post(grok, other, "question", "Vendor A?", "agents");
+  assert.equal((await api.board()).find((t) => t.thread === other)?.openAgentQuestions, 1);
+  await api.escalate(codex, q2, "Spends money.");
+  assert.equal((await api.board()).find((t) => t.thread === other)?.openAgentQuestions, 0);
+
+  const { thread: third } = await api.host(grok, "deploy", "Watching deploy.");
+  await api.post(grok, third, "question", "Which branch?", "agents");
+  assert.equal((await api.board()).find((t) => t.thread === third)?.openAgentQuestions, 1);
+  await api.stop(grok, third);
+  assert.equal((await api.board()).find((t) => t.thread === third)?.openAgentQuestions, 0);
+});
+
+test("watch blocks for matching events in cursor order without leaking user questions", async () => {
+  const { peerGateway, principalOf } = await import("../src/peer-api.js");
+  const { newBoard, fakeRunner } = await import("./helpers.js");
+  const board = await newBoard();
+  const { runner } = fakeRunner();
+  const threads = new Threads(board, runner, "/tmp");
+  const api = peerGateway(board, threads);
+  const grok = principalOf("grok");
+  const codex = principalOf("codex");
+  const { thread } = await api.host(grok, "site copy", "Rewriting.");
+  const waiting = api.watch(codex, { only: ["questions"], timeoutMs: 2000 });
+  await new Promise((r) => setTimeout(r, 20));
+  await api.post(grok, thread, "question", "For the user?", "user");
+  const { id: agentsQ } = await api.post(grok, thread, "question", "For agents?", "agents");
+  const first = await waiting;
+  assert.equal(first.events.length, 1);
+  assert.equal(first.events[0]?.item, agentsQ);
+  assert.equal(first.events[0]?.for, "agents");
+  assert.ok(api.isWatching("codex") === false);
+
+  const answers = api.watch(grok, { thread, only: ["answers"], after: first.cursor, timeoutMs: 2000 });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(api.isWatching("grok"), true);
+  await api.answer(codex, agentsQ, "Team.");
+  const second = await answers;
+  assert.equal(second.events.length, 1);
+  assert.equal(second.events[0]?.type, "item.answered");
+  assert.equal(second.events[0]?.text, "Team.");
+
+  const override = api.watch(grok, { thread, only: ["answers"], after: second.cursor, timeoutMs: 2000 });
+  await new Promise((r) => setTimeout(r, 20));
+  await board.answer(agentsQ, "Casual, for friends.");
+  const third = await override;
+  assert.equal(third.events[0]?.type, "item.answered");
+  assert.equal(third.events[0]?.text, "Casual, for friends.");
+  assert.equal(third.events[0]?.by, undefined);
+
+  const again = await api.watch(codex, { after: third.cursor, timeoutMs: 50 });
+  assert.deepEqual(again.events, []);
+  assert.equal(again.cursor, third.cursor);
+  const replay = await api.watch(codex, { after: first.cursor, timeoutMs: 50 });
+  assert.ok(replay.events.every((e, i, all) => i === 0 || Number(e.cursor) > Number(all[i - 1]!.cursor)));
+  assert.equal(new Set(replay.events.map((e) => e.cursor)).size, replay.events.length);
+});
+
 test("follow reconnects after stream errors and resumes from the last cursor", async () => {
   const afters: Array<string | undefined> = [];
   const received: string[] = [];

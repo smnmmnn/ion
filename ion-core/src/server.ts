@@ -76,6 +76,7 @@ const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || 
 await threads.recover();
 const peers = loadPeerTokens(home);
 const gateway = peerGateway(board, threads);
+const peerOnline = (peerId: string) => gateway.isWatching(peerId);
 
 let ear: WebSocket | undefined;
 const toEar = (message: CoreMessage) => {
@@ -99,6 +100,7 @@ const voice = new Voice({
   hearing: (ids) => delivery.begin(ids),
   talkedOver: (id) => delivery.talkedOver(id),
   show,
+  peerOnline,
   bye: () => {
     delivery.bye();
     toEar({ type: "end_conversation" });
