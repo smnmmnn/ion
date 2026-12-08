@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { z } from "zod";
 import { BoardError } from "./board.js";
 import { loadPeerTokens, tokenFor } from "./peer-api.js";
-import { GUIDE, peerId, remotePeer } from "./peers.js";
+import { GUIDE, peerId, remotePeer, type WatchTopic } from "./peers.js";
 
 const USAGE = `ion-board: Ion's board for any agent on this Mac.
 
   peer.ts --as <name> mcp                         an MCP server on stdio
-  peer.ts --as <name> board                       the latest threads
+  peer.ts --as <name> board [--open-questions]    the latest threads
   peer.ts --as <name> read <thread>               one thread, every message
+  peer.ts --as <name> watch [--after c] [--thread id] [--only answers,tells,questions] [--timeout 25]
   peer.ts --as <name> start <request> [--name n]  ask Ion to do something
   peer.ts --as <name> tell <thread> <words>       words for a thread
   peer.ts --as <name> host <name> <request>       open a thread you work on yourself
@@ -30,9 +31,20 @@ const option = (flag: string) => {
   const at = args.indexOf(flag);
   return at < 0 ? undefined : args.splice(at, 2)[1];
 };
+const flag = (name: string) => {
+  const at = args.indexOf(name);
+  if (at < 0) return false;
+  args.splice(at, 1);
+  return true;
+};
 const as = option("--as") ?? process.env.ION_AS ?? "";
 const name = option("--name");
 const audience = option("--for") as "agents" | "user" | undefined;
+const after = option("--after");
+const threadOpt = option("--thread");
+const only = option("--only");
+const timeout = option("--timeout");
+const openQuestions = flag("--open-questions");
 const [command, ...rest] = args;
 if (!as || !command || command === "help") {
   console.log(USAGE);
@@ -58,11 +70,27 @@ const safely = <A,>(run: (a: A) => Promise<unknown>) => async (a: A) => {
   }
 };
 
+const watchArgs = {
+  after: z.string().optional(),
+  thread: z.string().optional(),
+  only: z.array(z.enum(["answers", "tells", "questions", "ready"])).optional(),
+  timeoutMs: z.number().optional(),
+};
+
 if (command === "mcp") {
   const server = new McpServer({ name: "ion-board", version: "0.1.0" }, { instructions: GUIDE });
   const thread = z.string().describe("The thread's id, from board.");
-  server.registerTool("board", { description: "The latest threads on Ion's board: who hosts each, its state and what it is about.", inputSchema: {} }, safely(() => ion.board()));
+  server.registerTool(
+    "board",
+    { description: "The latest threads on Ion's board, each with openAgentQuestions. Set openQuestions to list unanswered agent questions.", inputSchema: { openQuestions: z.boolean().optional() } },
+    safely(({ openQuestions }) => ion.board(20, { openQuestions })),
+  );
   server.registerTool("read", { description: "One thread with every message in it: news, the user's answers and words from other agents.", inputSchema: { thread } }, safely(({ thread }) => ion.read(thread)));
+  server.registerTool(
+    "watch",
+    { description: "Wait for board events: answers, tells, agent questions. Prefer this over polling read.", inputSchema: watchArgs },
+    safely((opts) => ion.watch({ ...opts, timeoutMs: Math.min(opts.timeoutMs ?? 25_000, 30_000) })),
+  );
   server.registerTool(
     "start",
     { description: "Ask Ion to do something. It runs as a Claude Code thread on the Mac; read the thread later for its result.", inputSchema: { request: z.string().describe("What you want done, with everything needed."), name: z.string().optional().describe("Two to four words to know it by.") } },
@@ -93,8 +121,15 @@ if (command === "mcp") {
   await server.connect(new StdioServerTransport());
 } else {
   const calls: Record<string, () => Promise<unknown>> = {
-    board: () => ion.board(),
+    board: () => ion.board(20, { openQuestions }),
     read: () => ion.read(rest[0] ?? ""),
+    watch: () =>
+      ion.watch({
+        after,
+        thread: threadOpt,
+        only: only?.split(",").filter(Boolean) as WatchTopic[] | undefined,
+        timeoutMs: timeout ? Math.min(Number(timeout) * 1000, 30_000) : 25_000,
+      }),
     start: () => ion.start(rest.join(" "), name),
     tell: () => ion.tell(rest[0] ?? "", rest.slice(1).join(" ")),
     host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" ")),

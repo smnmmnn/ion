@@ -5,7 +5,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { BoardError, same, type Audience, type Board } from "./board.js";
 import { isKind } from "./ledger.js";
-import { peerId, type News } from "./peers.js";
+import { openAgentQuestions, peerWatch } from "./peer-watch.js";
+import { peerId, type News, type WatchOptions, type WatchTopic } from "./peers.js";
 import type { Threads } from "./threads.js";
 
 export interface PeerPrincipal {
@@ -63,19 +64,44 @@ export function authenticatePeer(tokens: Map<string, PeerPrincipal>, header?: st
 }
 
 export function peerGateway(board: Board, threads: Threads) {
+  const bus = peerWatch(board);
   const own = (me: PeerPrincipal, thread: string) => {
     if (!same(board.thread(thread).by, me.id)) throw new BoardError(`Thread ${thread} isn't one you host. Open one with host first.`);
   };
   return {
-    board: (limit = 20) =>
-      board.recent().slice(0, limit).map((t) => ({
+    isWatching: bus.isWatching,
+    watch: bus.watch,
+    board: ((limit = 20, opts?: { openQuestions?: boolean }) => {
+      const list = board.recent().slice(0, limit).map((t) => ({
         thread: t.id,
         name: t.name,
         state: t.state,
         host: t.by ?? "ion",
         request: t.request.length > 300 ? `${t.request.slice(0, 300)}…` : t.request,
         at: t.updatedAt,
-      })),
+        openAgentQuestions: openAgentQuestions(board, t.id),
+      }));
+      if (!opts?.openQuestions) return list;
+      const openQuestions = [...board.items.values()]
+        .filter((i) => i.kind === "question" && i.for === "agents" && !i.answeredAt && board.thread(i.threadId).state !== "stopped")
+        .map((i) => {
+          const t = board.thread(i.threadId);
+          return { id: i.id, thread: t.id, threadName: t.name, by: t.by ?? "ion", text: i.text, at: i.at };
+        });
+      return { threads: list, openQuestions };
+    }) as {
+      (limit?: number): Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>;
+      (limit: number, opts: { openQuestions: true }): {
+        threads: Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>;
+        openQuestions: Array<{ id: string; thread: string; threadName: string; by: string; text: string; at: number }>;
+      };
+      (limit?: number, opts?: { openQuestions?: boolean }):
+        | Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>
+        | {
+            threads: Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>;
+            openQuestions: Array<{ id: string; thread: string; threadName: string; by: string; text: string; at: number }>;
+          };
+    },
     read: (thread: string) => {
       const t = board.thread(thread);
       const messages = board.itemsOf(thread).flatMap((i) => {
@@ -144,6 +170,13 @@ const body = async (req: IncomingMessage) => {
 const send = (res: ServerResponse, status: number, value: unknown) =>
   res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
 
+const watchOpts = (url: URL): WatchOptions => ({
+  after: url.searchParams.get("after") ?? undefined,
+  thread: url.searchParams.get("thread") ?? undefined,
+  only: url.searchParams.get("only")?.split(",").filter(Boolean) as WatchTopic[] | undefined,
+  timeoutMs: url.searchParams.has("timeoutMs") ? Number(url.searchParams.get("timeoutMs")) : undefined,
+});
+
 export async function routePeer(
   req: IncomingMessage,
   res: ServerResponse,
@@ -155,9 +188,20 @@ export async function routePeer(
   try {
     const me = authenticatePeer(tokens, req.headers.authorization);
     if (req.method === "GET" && url.pathname === "/peer/board") {
-      send(res, 200, await gateway.board(Number(url.searchParams.get("limit") ?? 20)));
+      send(res, 200, await gateway.board(Number(url.searchParams.get("limit") ?? 20), { openQuestions: url.searchParams.get("openQuestions") === "1" }));
     } else if (req.method === "GET" && url.pathname.startsWith("/peer/read/")) {
       send(res, 200, await gateway.read(decodeURIComponent(url.pathname.slice("/peer/read/".length))));
+    } else if (req.method === "GET" && url.pathname === "/peer/watch") {
+      const opts = watchOpts(url);
+      if (req.headers.accept?.includes("text/event-stream")) {
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+        const result = await gateway.watch(me, opts);
+        for (const event of result.events) res.write(`data: ${JSON.stringify(event)}\n\n`);
+        res.write(`data: ${JSON.stringify({ cursor: result.cursor, events: [] })}\n\n`);
+        res.end();
+      } else {
+        send(res, 200, await gateway.watch(me, opts));
+      }
     } else if (req.method !== "POST") {
       send(res, 404, { error: "not found" });
     } else {

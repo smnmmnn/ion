@@ -233,3 +233,29 @@ test("the conversation opens with the board already in the voice's head", async 
   await call("start", { name: "research", request: "look into screenless work" });
   assert.match(voice.opening(), /"research" is working on: look into screenless work/);
 });
+
+test("tell on a peer-hosted thread reports posted and whether the peer is listening", async () => {
+  const board = await newBoard();
+  const fake = fakeRunner();
+  const threads = new Threads(board, fake.runner, "/tmp");
+  let online = false;
+  const voice = new Voice({
+    board,
+    threads,
+    projectsRoot: "/nonexistent",
+    hearing: () => undefined,
+    talkedOver: () => false,
+    show: async () => undefined,
+    bye: () => undefined,
+    peerOnline: () => online,
+  });
+  const hosted = await board.startThread("deploy check", "Watching the deploy.", "", undefined, "grok");
+  const offline = await voice.call("tell", JSON.stringify({ thread: "deploy check", words: "Ship from main." }));
+  assert.match(offline, /Posted to grok's "deploy check"/);
+  assert.match(offline, /aren't listening/);
+  assert.doesNotMatch(offline, /picked it up and is working/);
+  online = true;
+  const listening = await voice.call("tell", JSON.stringify({ thread: hosted.name, words: "And tag it." }));
+  assert.equal(listening, `Posted to grok's "deploy check".`);
+  assert.doesNotMatch(listening, /aren't listening|picked it up/);
+});

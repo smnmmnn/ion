@@ -79,6 +79,7 @@ export interface VoiceDeps {
   talkedOver(itemId: string): boolean;
   show(thread: Thread, session: boolean): Promise<void>;
   bye(): void;
+  peerOnline?(peerId: string): boolean;
 }
 
 export class Voice {
@@ -153,6 +154,12 @@ export class Voice {
       const cut = this.cutNews(found.id);
       if (cut.length) await board.heard(cut);
       const outcome = await threads.tell(found.id, args.words);
+      if (found.by) {
+        const listening = this.deps.peerOnline?.(found.by);
+        return listening
+          ? `Posted to ${found.by}'s "${found.name}".`
+          : `Posted to ${found.by}'s "${found.name}". They aren't listening right now.`;
+      }
       if (outcome === "answered") return `"${found.name}" has the answer and is working again.`;
       if (outcome === "queued") return `"${found.name}" is mid-step. It gets this as soon as the step ends.`;
       return `"${found.name}" picked it up and is working.`;
