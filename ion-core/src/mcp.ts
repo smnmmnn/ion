@@ -9,9 +9,11 @@ export type PeerTools = {
   board: (limit?: number, opts?: { openQuestions?: boolean }) => Promise<unknown>;
   read: (thread: string) => Promise<unknown>;
   watch: (opts?: WatchOptions) => Promise<unknown>;
-  start: (request: string, name?: string) => Promise<unknown>;
+  start: (request: string, name?: string, assignee?: string) => Promise<unknown>;
   tell: (thread: string, words: string) => Promise<unknown>;
-  host: (name: string, request: string) => Promise<unknown>;
+  host: (name: string, request: string, open?: string) => Promise<unknown>;
+  claim: (thread: string) => Promise<unknown>;
+  release: (thread: string, reason?: string) => Promise<unknown>;
   post: (thread: string, kind: News, text: string, audience?: "agents" | "user") => Promise<unknown>;
   answer: (question: string, words: string) => Promise<unknown>;
   escalate: (question: string, why: string) => Promise<unknown>;
@@ -52,14 +54,34 @@ export function createPeerMcp(ion: PeerTools) {
   );
   server.registerTool(
     "start",
-    { description: "Ask Ion to do something. It runs as a Claude Code thread on the Mac; read the thread later for its result.", inputSchema: { request: z.string().describe("What you want done, with everything needed."), name: z.string().optional().describe("Two to four words to know it by.") } },
-    safely(({ request, name }) => ion.start(request, name)),
+    {
+      description: "Ask for work on the board. Default runs as Ion on the Mac. Set assignee to leave it ready for that agent (or any) to claim.",
+      inputSchema: {
+        request: z.string().describe("What you want done, with everything needed."),
+        name: z.string().optional().describe("Two to four words to know it by."),
+        assignee: z.string().optional().describe('Who should do it: "ion" (default), a peer handle, or "any".'),
+      },
+    },
+    safely(({ request, name, assignee }) => ion.start(request, name, assignee)),
   );
   server.registerTool("tell", { description: "Pass words to an existing thread, Ion's or another agent's.", inputSchema: { thread, words: z.string() } }, safely(({ thread, words }) => ion.tell(thread, words)));
   server.registerTool(
     "host",
-    { description: "Open a thread on the board for work you do yourself, to post its news in.", inputSchema: { name: z.string().describe("Two to four words to know it by."), request: z.string().describe("What the thread is about.") } },
-    safely(({ name, request }) => ion.host(name, request)),
+    {
+      description: "Open a thread on the board for work you do yourself, to post its news in.",
+      inputSchema: {
+        name: z.string().describe("Two to four words to know it by."),
+        request: z.string().describe("What the thread is about."),
+        open: z.string().optional().describe("Optional URL or app link show can open for this thread."),
+      },
+    },
+    safely(({ name, request, open }) => ion.host(name, request, open)),
+  );
+  server.registerTool("claim", { description: "Claim a ready thread to work it. You become its host.", inputSchema: { thread } }, safely(({ thread }) => ion.claim(thread)));
+  server.registerTool(
+    "release",
+    { description: "Give a claimed thread back as ready for another agent.", inputSchema: { thread, reason: z.string().optional() } },
+    safely(({ thread, reason }) => ion.release(thread, reason)),
   );
   server.registerTool(
     "post",

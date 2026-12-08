@@ -452,8 +452,10 @@ test("Streamable HTTP /mcp roundtrip binds identity to the peer token", async ()
     board: (limit?: number, opts?: { openQuestions?: boolean }) => Promise.resolve(api.board(limit, opts)),
     read: (thread: string) => Promise.resolve(api.read(thread)),
     watch: (opts?: import("../src/peers.js").WatchOptions) => api.watch(me, opts),
-    start: (request: string, name?: string) => api.start(me, request, name),
-    host: (name: string, request: string) => api.host(me, name, request),
+    start: (request: string, name?: string, assignee?: string) => api.start(me, request, name, assignee),
+    host: (name: string, request: string, open?: string) => api.host(me, name, request, open),
+    claim: (thread: string) => api.claim(me, thread),
+    release: (thread: string, reason?: string) => api.release(me, thread, reason),
     post: (thread: string, kind: import("../src/peers.js").News, text: string, audience?: "agents" | "user") => api.post(me, thread, kind, text, audience),
     answer: (question: string, words: string) => api.answer(me, question, words),
     escalate: (question: string, why: string) => api.escalate(me, question, why),
@@ -583,4 +585,30 @@ test("direct peer answer uses CAS so concurrent writers leave one answer", async
   assert.ok(at.board.item(question).answeredBy === "codex" || at.board.item(question).answeredBy === "claude");
   assert.equal(at.board.item(question).answeredAt !== undefined, true);
   at.close();
+});
+
+test("start with assignee becomes a Board Task, watch wakes the assignee, and claim posts as that host", async () => {
+  const { peerGateway, principalOf } = await import("../src/peer-api.js");
+  const { newBoard, fakeRunner } = await import("./helpers.js");
+  const { spoken } = await import("../src/ear.js");
+  const board = await newBoard();
+  const { runner } = fakeRunner();
+  const threads = new Threads(board, runner, "/tmp");
+  const api = peerGateway(board, threads);
+  const grok = principalOf("grok");
+  const codex = principalOf("codex");
+  const watching = api.watch(codex, { only: ["ready"], timeoutMs: 2000 });
+  await new Promise((r) => setTimeout(r, 20));
+  const started = await api.start(grok, "Fix CI", "Fix CI", "codex");
+  assert.equal(started.state, "ready");
+  const ready = await watching;
+  assert.equal(ready.events[0]?.type, "thread.ready");
+  assert.equal(ready.events[0]?.thread, started.thread);
+  await assert.rejects(() => api.claim(grok, started.thread), /for codex/);
+  const claimed = await api.claim(codex, started.thread);
+  assert.equal(claimed.host, "codex");
+  assert.equal(board.thread(started.thread).state, "working");
+  assert.equal(board.thread(started.thread).by, "codex");
+  await api.post(codex, started.thread, "result", "CI is green.");
+  assert.match(spoken(board, board.unheard()[0]!), /codex's "Fix CI"/);
 });
