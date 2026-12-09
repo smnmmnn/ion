@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BoardError, type Board, type Thread } from "./board.js";
 import { spoken } from "./ear.js";
+import type { Effect } from "./light.js";
 import type { Threads } from "./threads.js";
 
 export const INSTRUCTIONS = `You are Ion, the voice of the user's Mac. They are away from the screen, often walking, and get work done by talking with you.
@@ -72,6 +73,21 @@ export const TOOLS = [
   },
 ];
 
+export const LIGHT_TOOL = {
+  type: "function",
+  name: "light",
+  description: "Put a small picture on the user's desk light, a 5x5 grid of LEDs, for a few seconds. Yours to use or not, for instance as you give news. Afterwards it goes back to showing the threads.",
+  parameters: {
+    type: "object",
+    properties: {
+      rows: { type: "array", items: { type: "string" }, description: "Five rows of five letters, top to bottom. r red, o orange, y yellow, g green, c cyan, b blue, p purple, m pink, w white, . off." },
+      effect: { type: "string", enum: ["steady", "breathe", "flash"] },
+      seconds: { type: "number", description: "How long it stays, 2 to 30. Default 8." },
+    },
+    required: ["rows"],
+  },
+};
+
 export interface VoiceDeps {
   board: Board;
   threads: Threads;
@@ -81,6 +97,7 @@ export interface VoiceDeps {
   show(thread: Thread, session: boolean): Promise<void>;
   bye(): void;
   peerOnline?(peerId: string): boolean;
+  light?(rows: string[], effect: Effect, seconds: number): void;
 }
 
 export class Voice {
@@ -93,6 +110,7 @@ export class Voice {
   async call(name: string, rawArguments: string): Promise<string> {
     try {
       const args = JSON.parse(rawArguments || "{}") as Record<string, string | undefined>;
+      if (name === "light") return this.light(args as unknown as { rows?: string[]; effect?: Effect; seconds?: number });
       return await this.run(name, args);
     } catch (err) {
       if (err instanceof BoardError) return err.message;
@@ -193,6 +211,13 @@ export class Voice {
     return `There is no tool called ${name}.`;
   }
 
+  private light({ rows, effect, seconds }: { rows?: string[]; effect?: Effect; seconds?: number }): string {
+    if (!this.deps.light) return "There is no desk light connected.";
+    if (!Array.isArray(rows) || !rows.length) return "A picture needs rows.";
+    this.deps.light(rows.map(String), effect ?? "steady", Number(seconds ?? 8));
+    return "It's on the light.";
+  }
+
   private cutNews(threadId: string): string[] {
     return this.deps.board
       .itemsOf(threadId)
@@ -203,7 +228,7 @@ export class Voice {
 
 export const TRANSCRIBE_HINT = "Someone talking to Ion, their voice assistant, mostly in English, sometimes German or Danish. Words they use: Ion, Claude, Claude Code, Codex, Grok Bot, the board, thread, task, tasks, skill, FDE, WhatsApp, LinkedIn, merge, push, GitHub.";
 
-export function sessionUpdate(instructions: string, voice: string) {
+export function sessionUpdate(instructions: string, voice: string, tools: unknown[] = TOOLS) {
   return {
     type: "session.update",
     session: {
@@ -219,7 +244,7 @@ export function sessionUpdate(instructions: string, voice: string) {
         },
         output: { format: { type: "audio/pcm", rate: 24000 }, voice },
       },
-      tools: TOOLS,
+      tools,
       tool_choice: "auto",
     },
   };

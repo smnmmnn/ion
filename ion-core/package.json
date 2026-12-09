@@ -8,7 +8,8 @@
   "scripts": {
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "light:demo": "tsx src/light-demo.ts"
   },
   "engines": {
     "node": ">=22.18"
