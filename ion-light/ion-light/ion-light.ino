@@ -48,6 +48,7 @@ int byteAt(const char* p) {
 }
 
 void join(const String& network, const String& password) {
+  WiFi.disconnect();
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(NAME);
   WiFi.setSleep(false);
@@ -152,7 +153,13 @@ void wifi(unsigned long now) {
     joinedAt = now;
   }
   if (!online && joinedAt && now - joinedAt > JOIN_MS) {
-    WiFi.reconnect();
+    WiFi.disconnect();
+    int found = WiFi.scanNetworks();
+    Serial.printf("Could not join \"%s\". It can see:", saved.getString("network").c_str());
+    for (int i = 0; i < found; i++) Serial.printf(" \"%s\"", WiFi.SSID(i).c_str());
+    Serial.println();
+    WiFi.scanDelete();
+    WiFi.begin(saved.getString("network").c_str(), saved.getString("password").c_str());
     joinedAt = now;
   }
   if (!listening) return;

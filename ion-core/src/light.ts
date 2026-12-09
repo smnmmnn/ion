@@ -80,7 +80,7 @@ export const address = (target: string) => {
 };
 
 const network = (host: string, port: number, lost: () => void): Wire => {
-  const socket: Socket = connect({ host, port, noDelay: true, keepAlive: true });
+  const socket: Socket = connect({ host, port, family: 4, noDelay: true, keepAlive: true });
   socket.setTimeout(10_000, () => socket.destroy());
   socket.on("error", () => undefined);
   socket.on("close", lost);
