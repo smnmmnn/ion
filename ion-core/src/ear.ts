@@ -31,7 +31,7 @@ export function spoken(board: Board, item: Item): string {
   const name = title(board.thread(item.threadId));
   const most = item.kind === "question" ? SPOKEN_CHARS : RESULT_CHARS;
   const text = item.text.length > most ? `${item.text.slice(0, most)} … (there is more; the board tool with this thread's name has all of it)` : item.text;
-  if (item.kind === "question") return `NEEDS THE USER: ${name} ${item.escalatedAt ? "has a decision the agents handed to the user" : "has a question for the user"}. Say first that it needs them, then ask it as it is: ${text}`;
+  if (item.kind === "question") return `NEEDS THE USER: ${name} ${item.escalatedAt ? "has a decision the agents handed to the user" : "has a question for the user"}. Say first that it needs them, then ask it as it is and stop there: ${text}`;
   if (item.kind === "failure") return `${name} failed: ${text}`;
   return `${name} finished: ${text}`;
 }
@@ -108,7 +108,7 @@ export class Delivery {
         else if (message.name === "window_opened" && message.data?.reason !== "announce") {
           this.held.clear();
           this.notBefore = 0;
-        } else if (NOT_HEARD.has(message.name)) this.notHeard();
+        } else if (NOT_HEARD.has(message.name)) this.dropped();
         break;
     }
     this.tick();
@@ -148,8 +148,13 @@ export class Delivery {
   }
 
   private away() {
+    this.dropped();
     this.awaySince ??= this.now();
-    this.notHeard();
+  }
+
+  private dropped() {
+    if (this.flight?.spoke && this.flight.ids.every((id) => this.board.item(id).kind !== "question")) this.landed();
+    else this.notHeard();
   }
 
   private notHeard() {

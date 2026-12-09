@@ -24,6 +24,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var silentPresses = SilentPressWindows()
     private var gateOpenedBy = ""
     private var spokeInGate = false
+    private var newsInGate = false
     private var mayListen: Bool { headset != nil && !paused && micTakenBy.isEmpty }
 
     private var gateOpen = false { didSet { updateMicRoute() } }
@@ -187,8 +188,19 @@ final class AppController: NSObject, NSApplicationDelegate {
             self.reportVoiceState()
         }
         realtime.onTranscript = { [weak self] role, text, status in
-            self?.notch?.setTranscript(role: role, text: text)
-            self?.core.send(["type": "transcript", "role": role, "text": text, "status": status])
+            guard let self else { return }
+            if role == "user" && HintEcho.matches(text) {
+                Log.info("transcript: dropped an echo of the transcription hint")
+                self.core.event("hint_echo")
+                if self.awaitingReply && !self.player.isPlaying {
+                    self.realtime.cancelResponse()
+                    self.awaitingReply = false
+                    self.reportVoiceState()
+                }
+                return
+            }
+            self.notch?.setTranscript(role: role, text: text)
+            self.core.send(["type": "transcript", "role": role, "text": text, "status": status])
         }
         realtime.onActiveResponseConflict = { [weak self] in
             guard let self, let announce = self.lastAnnounce, Date().timeIntervalSince(announce.at) < 10 else { return }
@@ -320,6 +332,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             gateOpen = true
             gateOpenedBy = reason
             spokeInGate = false
+            newsInGate = false
             wake.stop()
             if !mic.running { mic.start() }
             ensureRealtime()
@@ -369,7 +382,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func scheduleClose() {
         closeTimer?.invalidate()
         guard gateOpen else { return }
-        closeTimer = Timer.onMain(after: Config.windowSeconds) { [weak self] _ in
+        closeTimer = Timer.onMain(after: newsInGate ? Config.newsWindowSeconds : Config.windowSeconds) { [weak self] _ in
             guard let self else { return }
             if self.userSpeaking || self.player.isPlaying || !self.pendingCalls.isEmpty {
                 self.scheduleClose()
@@ -505,6 +518,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             Log.info("announce: \(text)")
             Earcon.attention.play()
             openGate(reason: "announce")
+            newsInGate = true
             announcedAt = Date()
             if let id = msg["id"] as? String { lastAnnounce = (id, Date()) }
             speechStoppedAt = nil

@@ -13,7 +13,7 @@ Work happens in threads on the board. Ion's own threads run as Claude Code on th
 - A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, and spell out what "it", "they" or "that company" means from this conversation, because the thread can't hear it. When the new work replaces a thread that waits for an answer, stop that thread. Only set agent when the user names a specific agent like "codex" or "grok", or says "any agent"; omit it for Ion on this Mac. Grok Build, xAI's coding agent on this Mac, is "grok-build"; plain "grok" is the Grok bot.
 - Anything about an existing thread, whether a follow-up, a correction, a request for more detail or the answer to its question: tell, with the user's own words. Continue a thread rather than start a new one when it is the same piece of work.
 - Where things stand: board. Call it when they ask what is running, finished, ready or waiting, or when you aren't sure. For work in progress it says how long it has run and its last step; when they ask whether something is still going, say that.
-- A thread's question for the user is theirs to answer. Ask it as it is, wait, and pass on their words as they said them: a one-word yes stays one word, and never add a choice they didn't make. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask.
+- A thread's question for the user is theirs to answer. Ask it as it is, wait, and pass on their words as they said them: a one-word yes stays one word, and never add a choice they didn't make. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask. After a question, stop talking: no advice, example or explanation after it, because they answer straight away and an answer over your words doesn't count.
 - When you are given news from the board, name the thread, then what happened, in a sentence or two; they ask for more. Several things at once: one at a time, questions first. If they react to a result, pass their words to that thread with tell; don't make up questions of your own. News marked NEEDS THE USER is a question or decision waiting for them: say plainly that it needs them before you ask it, so it is never mistaken for something finished.
 - If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", "we solved that", a question about it), call board with heard set to that thread and don't say it again. If not, say it again. Until you do one or the other, it comes back the next time you talk.
 
@@ -102,7 +102,11 @@ export interface VoiceDeps {
   light?(rows: string[], effect: Effect, seconds: number): void;
 }
 
+export const SAME_START_MS = 10_000;
+
 export class Voice {
+  private lastStart?: { request: string; name: string; at: number };
+
   constructor(private readonly deps: VoiceDeps) {}
 
   opening(): string {
@@ -126,6 +130,9 @@ export class Voice {
       if (!args.request?.trim()) return "There was no request to start. Ask the user what they want.";
       const folder = args.project ? join(this.deps.projectsRoot, args.project) : undefined;
       const agent = args.agent?.trim();
+      const request = args.request.trim().toLowerCase();
+      const last = this.lastStart;
+      if (last && last.request === request && board.now() - last.at < SAME_START_MS) return `"${last.name}" was started with this same request a moment ago, so nothing new was started.`;
       const started = await threads.start(
         args.name ?? "untitled",
         args.request,
@@ -133,6 +140,7 @@ export class Voice {
         undefined,
         { ...(agent && { assignee: agent === "any agent" ? "any" : agent }), ...(topicName(args.channel) && { topic: topicName(args.channel) }) },
       );
+      this.lastStart = { request, name: started.name, at: board.now() };
       if (started.assignee) return `Handed "${started.name}" to ${started.assignee === "any" ? "any agent" : started.assignee}. Its outcome will come from the board; if nobody takes it within a few minutes, that comes back to the user too.`;
       return `Started "${started.name}". Its outcome will come from the board.`;
     }

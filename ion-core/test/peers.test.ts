@@ -42,7 +42,7 @@ test("an agent hosts a thread: its question reaches the user as its own, and onl
   await grok.post(thread, "question", "Roll back the deploy?", "user");
   await at.caughtUp(2);
   const question = at.board.openQuestion(thread)!;
-  assert.equal(spoken(at.board, question), `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is: Roll back the deploy?`);
+  assert.equal(spoken(at.board, question), `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is and stop there: Roll back the deploy?`);
 
   await assert.rejects(() => grok.tell(thread, "yes, roll back"), BoardError);
   await at.board.heard([question.id]);
@@ -244,7 +244,7 @@ test("what is spoken is the same whoever posts it: results, failures and questio
 
   const said = at.board.unheard().map((i) => spoken(at.board, i));
   assert.deepEqual(said, [
-    `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is: Roll back now?`,
+    `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is and stop there: Roll back now?`,
     `"release notes" failed: It stopped with an error: no access`,
     `"research" finished: Here is what I found.`,
   ]);
