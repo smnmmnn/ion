@@ -97,11 +97,14 @@ const team = await connect();
 
 const board = await Board.open(vercelLedger(team, taskMirror(team, readFileSync(claimFile, "utf8").trim(), (err) => record("tasks.error", { error: String(err) }))));
 const defaultCwd = expand(process.env.ION_DEFAULT_CWD ?? "~");
-const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), defaultCwd);
-await threads.recover();
 const peers = loadPeerTokens(home);
-const installed = (bin: string) => new Promise<boolean>((resolve) => execFile(bin, ["--version"], { timeout: 10_000 }, (err) => resolve(!err)));
 const peerCli = `${fileURLToPath(new URL("../../ion", import.meta.url))} peer`;
+const claudeToken = randomBytes(24).toString("hex");
+peers.set(claudeToken, principalOf("claude"));
+const claudeBoard = { peer: peerCli, env: { ...process.env, ION_AS: "claude", ION_PEER_TOKEN: claudeToken, ION_PORT: String(port) } };
+const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd }), claudeBoard), defaultCwd);
+await threads.recover();
+const installed = (bin: string) => new Promise<boolean>((resolve) => execFile(bin, ["--version"], { timeout: 10_000 }, (err) => resolve(!err)));
 const grokBin = process.env.ION_GROK_BIN || "grok";
 const runners = [
   { handle: GROK, bin: grokBin, make: grokBuild, model: process.env.ION_GROK_MODEL },
@@ -120,7 +123,7 @@ for (const runner of runners) {
   await dispatch.recover();
   dispatches.push(dispatch);
 }
-threads.agents = () => [...new Set([...peers.values()].map((p) => p.handle))];
+threads.agents = () => [...new Set([...peers.values()].map((p) => p.handle))].filter((h) => h !== "claude");
 const hooks = loadPeerHooks(home);
 const gateway = peerGateway(board, threads, hooks);
 const peerOnline = (peerId: string) => gateway.isWatching(peerId);

@@ -10,7 +10,16 @@ export function stepOf(tool: string, input: Record<string, unknown>): string {
   return text.length > 160 ? `${text.slice(0, 160)}…` : text;
 }
 
-export function claudeRunner(model?: string, spent?: (thread: Thread, usd: number) => void): Runner {
+export type BoardAccess = { peer: string; env: Record<string, string | undefined> };
+
+export function boardPrompt(peer: string): string {
+  return `
+- You share Ion's board with the user's other agents. Reach it with Shell: \`${peer} <command>\`, which prints JSON. \`board\` shows what everyone is working on; \`read <thread>\` shows one thread. Look before you start something another agent may already be doing.
+- Hand coding work to another agent when it fits: \`start "<request>" --name "<2-4 words>" --to grok-build|codex\`, then \`watch --thread <id>\` until its result, and answer its questions for agents with \`answer <question id> "<words>"\`. Pass a running thread information with \`tell <thread> "<words>"\`.
+- When a question is for the agents rather than the user, ask it with the ask tool for agents, and answer other agents' open questions (\`board --open-questions\`) when you know the answer.`;
+}
+
+export function claudeRunner(model?: string, spent?: (thread: Thread, usd: number) => void, board?: BoardAccess): Runner {
   return async (run) => {
     const ion = createSdkMcpServer({
       name: "ion",
@@ -40,8 +49,9 @@ export function claudeRunner(model?: string, spent?: (thread: Thread, usd: numbe
         permissionMode: "default",
         canUseTool: async (toolName, input) =>
           leavesTheRoom(toolName, input) && !run.mayAct() ? { behavior: "deny", message: ASK_FIRST } : { behavior: "allow", updatedInput: input },
-        systemPrompt: { type: "preset", preset: "claude_code", append: THREAD_PROMPT },
+        systemPrompt: { type: "preset", preset: "claude_code", append: board ? THREAD_PROMPT + boardPrompt(board.peer) : THREAD_PROMPT },
         model,
+        ...(board && { env: board.env }),
         mcpServers: { ion },
         disallowedTools: ["AskUserQuestion"],
         extraArgs: { chrome: null },

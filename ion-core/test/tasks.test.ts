@@ -6,7 +6,8 @@ import { Board } from "../src/board.js";
 import { describe } from "../src/format.js";
 import { PROFILE, vercelLedger } from "../src/ledger.js";
 import { taskMirror } from "../src/tasks.js";
-import { stepOf } from "../src/claude.js";
+import { boardPrompt, stepOf } from "../src/claude.js";
+import { readFileSync } from "node:fs";
 import { RESUMED, Threads } from "../src/threads.js";
 import { clock, fakeRunner, settle } from "./helpers.js";
 
@@ -140,4 +141,12 @@ test("a step names the tool and what it was doing, in one short line", () => {
   assert.equal(stepOf("mcp__Gmail__search_threads", { query: "from:joachim" }), "Gmail search threads: from:joachim");
   assert.equal(stepOf("TodoWrite", {}), "TodoWrite");
   assert.ok(stepOf("Read", { file_path: "x".repeat(400) }).length <= 161);
+});
+
+test("Claude threads are only told board commands the peer CLI has", () => {
+  const usage = readFileSync(new URL("../src/peer.ts", import.meta.url), "utf8");
+  const said = [...boardPrompt("PEER").matchAll(/`(?:PEER )?([a-z]+)[ `"]/g)].map((m) => m[1]!);
+  assert.ok(said.length >= 5);
+  for (const command of said) assert.match(usage, new RegExp(`--as <name> ${command}\\b`), command);
+  for (const agent of ["grok-build", "codex"]) assert.ok(boardPrompt("PEER").includes(agent));
 });
