@@ -4,7 +4,8 @@ import { board as vercelBoard } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
 import { Board, BoardError } from "../src/board.js";
 import { spoken } from "../src/ear.js";
-import { PROFILE, follow, vercelLedger, type Team } from "../src/ledger.js";
+import { PROFILE, vercelLedger, type Team } from "../src/ledger.js";
+import { follow } from "../src/feed.js";
 import { peer, take } from "../src/peers.js";
 import { Threads } from "../src/threads.js";
 import { fakeRunner } from "./helpers.js";
@@ -41,7 +42,7 @@ test("an agent hosts a thread: its question reaches the user as its own, and onl
   await grok.post(thread, "question", "Roll back the deploy?", "user");
   await at.caughtUp(2);
   const question = at.board.openQuestion(thread)!;
-  assert.equal(spoken(at.board, question), `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is: Roll back the deploy?`);
+  assert.equal(spoken(at.board, question), `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is and stop there: Roll back the deploy?`);
 
   await assert.rejects(() => grok.tell(thread, "yes, roll back"), BoardError);
   await at.board.heard([question.id]);
@@ -243,7 +244,7 @@ test("what is spoken is the same whoever posts it: results, failures and questio
 
   const said = at.board.unheard().map((i) => spoken(at.board, i));
   assert.deepEqual(said, [
-    `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is: Roll back now?`,
+    `NEEDS THE USER: grok's "deploy check" has a question for the user. Say first that it needs them, then ask it as it is and stop there: Roll back now?`,
     `"release notes" failed: It stopped with an error: no access`,
     `"research" finished: Here is what I found.`,
   ]);
@@ -397,11 +398,11 @@ test("follow reconnects after stream errors and resumes from the last cursor", a
       afters.push(opts.after);
       calls++;
       if (calls === 1) {
-        yield { type: "message.posted", cursor: "c1", message: { id: "m1", text: "first", by: { actor: "user" }, labels: {}, re: null } };
+        yield { type: "message.posted", cursor: "c1", message: { id: "m1", channel: "ion", text: "first", by: { actor: "user" }, labels: {}, re: null } };
         throw new Error("stream dropped");
       }
       if (calls === 2) {
-        yield { type: "message.posted", cursor: "c2", message: { id: "m2", text: "second", by: { actor: "user" }, labels: {}, re: null } };
+        yield { type: "message.posted", cursor: "c2", message: { id: "m2", channel: "ion", text: "second", by: { actor: "user" }, labels: {}, re: null } };
         stop.abort();
       }
     },
@@ -413,7 +414,6 @@ test("follow reconnects after stream errors and resumes from the last cursor", a
       received.push(inbound.words);
     },
     stop.signal,
-    undefined,
     (err) => errors.push(err),
     1,
   );
@@ -611,4 +611,25 @@ test("start with assignee becomes a Board Task, watch wakes the assignee, and cl
   assert.equal(board.thread(started.thread).by, "codex");
   await api.post(codex, started.thread, "result", "CI is green.");
   assert.match(spoken(board, board.unheard()[0]!), /codex's "Fix CI"/);
+});
+
+test("threads go to topic channels: Ion's own, an agent's, and they come back on reopen", async () => {
+  const at = await ion();
+  const mine = await at.threads.start("job leads", "Find three leads.", "/tmp", undefined, { topic: "job-search" });
+  assert.equal((await at.team.thread(mine.id)).message.channel, "ion/job-search");
+  const grok = peer(at.vb.as("grok"), "grok");
+  const { thread } = await grok.host("deploy check", "Watching the deploy.", undefined, "Ion Dev");
+  await at.caughtUp(1);
+  assert.equal((await at.team.thread(thread)).message.channel, "ion/ion-dev");
+  assert.equal(at.board.thread(thread).topic, "ion-dev");
+  await grok.post(thread, "result", "The deploy is live.");
+  await at.caughtUp(2);
+  assert.equal(at.board.thread(thread).state, "done");
+  const again = await at.reopen();
+  assert.equal(again.thread(mine.id).topic, "job-search");
+  assert.equal(again.thread(thread).topic, "ion-dev");
+  assert.match(again.digest(), /Channels: .*job-search/);
+  const rows = (await grok.board()) as Array<{ thread: string; channel: string }>;
+  assert.equal(rows.find((r) => r.thread === thread)?.channel, "ion-dev");
+  at.close();
 });

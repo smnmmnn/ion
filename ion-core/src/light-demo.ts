@@ -7,7 +7,7 @@ import { Light, statusFrame } from "./light.js";
 
 const path = process.argv[2] ?? process.env.ION_LIGHT;
 if (!path) {
-  console.error("Usage: npm run light:demo -- /dev/cu.usbserial-XXXXXXXX");
+  console.error("Usage: npm run light:demo -- /dev/cu.usbserial-XXXXXXXX or ion-light.local");
   process.exit(1);
 }
 

@@ -7,16 +7,20 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { board as vercelBoard } from "@vercel/board";
 import { WebSocketServer, type WebSocket } from "ws";
-import { Board, BoardError, type Thread } from "./board.js";
+import { Board, BoardError, same, type Thread } from "./board.js";
 import { boardTarget } from "./board-url.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
-import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
+import { PROFILE, vercelLedger } from "./ledger.js";
+import { follow, type Inbound } from "./feed.js";
+import { taskMirror } from "./tasks.js";
 import { Light, statusFrame } from "./light.js";
 import { handleMcpHttp, type PeerTools } from "./mcp.js";
-import { loadPeerTokens, peerGateway, routePeer, type PeerPrincipal } from "./peer-api.js";
+import { CODEX, GROK, Dispatch, codex, grokBuild } from "./agents.js";
+import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
-import { Threads, claudeRunner, openLink, terminalCommand } from "./threads.js";
+import { claudeRunner } from "./claude.js";
+import { Threads, openLink, terminalCommand } from "./threads.js";
 import { LIGHT_TOOL, TOOLS, Voice, mintSession, sessionUpdate } from "./voice.js";
 
 try {
@@ -34,6 +38,8 @@ mkdirSync(home, { recursive: true });
 const tokenFile = join(home, "token");
 if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(24).toString("hex") + "\n", { mode: 0o600 });
 const token = readFileSync(tokenFile, "utf8").trim();
+const claimFile = join(home, "claim-secret");
+if (!existsSync(claimFile)) writeFileSync(claimFile, randomBytes(32).toString("hex") + "\n", { mode: 0o600 });
 
 const record = (event: string, data: Record<string, unknown> = {}) =>
   appendFileSync(join(home, "record.jsonl"), JSON.stringify({ t: new Date().toISOString(), event, ...data }) + "\n", { mode: 0o600 });
@@ -89,10 +95,35 @@ const connect = async () => {
 };
 const team = await connect();
 
-const board = await Board.open(vercelLedger(team));
-const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
-await threads.recover();
+const board = await Board.open(vercelLedger(team, taskMirror(team, readFileSync(claimFile, "utf8").trim(), (err) => record("tasks.error", { error: String(err) }))));
+const defaultCwd = expand(process.env.ION_DEFAULT_CWD ?? "~");
 const peers = loadPeerTokens(home);
+const peerCli = `${fileURLToPath(new URL("../../ion", import.meta.url))} peer`;
+const claudeToken = randomBytes(24).toString("hex");
+peers.set(claudeToken, principalOf("claude"));
+const claudeBoard = { peer: peerCli, env: { ...process.env, ION_AS: "claude", ION_PEER_TOKEN: claudeToken, ION_PORT: String(port) } };
+const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd }), claudeBoard), defaultCwd);
+await threads.recover();
+const installed = (bin: string) => new Promise<boolean>((resolve) => execFile(bin, ["--version"], { timeout: 10_000 }, (err) => resolve(!err)));
+const grokBin = process.env.ION_GROK_BIN || "grok";
+const runners = [
+  { handle: GROK, bin: grokBin, make: grokBuild, model: process.env.ION_GROK_MODEL },
+  { handle: CODEX, bin: process.env.ION_CODEX_BIN || "codex", make: codex, model: process.env.ION_CODEX_MODEL },
+];
+const dispatches: Dispatch[] = [];
+for (const runner of runners) {
+  if (!(await installed(runner.bin))) {
+    record("agent.missing", { handle: runner.handle, bin: runner.bin });
+    continue;
+  }
+  const peerToken = randomBytes(24).toString("hex");
+  peers.set(peerToken, principalOf(runner.handle));
+  const env = { ...process.env, ION_AS: runner.handle, ION_PEER_TOKEN: peerToken, ION_PORT: String(port) };
+  const dispatch = new Dispatch(board, runner.handle, runner.make({ bin: runner.bin, peer: peerCli, env, cwd: defaultCwd, model: runner.model || undefined }));
+  await dispatch.recover();
+  dispatches.push(dispatch);
+}
+threads.agents = () => [...new Set([...peers.values()].map((p) => p.handle))].filter((h) => h !== "claude");
 const hooks = loadPeerHooks(home);
 const gateway = peerGateway(board, threads, hooks);
 const peerOnline = (peerId: string) => gateway.isWatching(peerId);
@@ -100,8 +131,8 @@ const toolsFor = (me: PeerPrincipal): PeerTools => ({
   board: (limit, opts) => Promise.resolve(gateway.board(limit, opts)),
   read: (thread) => Promise.resolve(gateway.read(thread)),
   watch: (opts) => gateway.watch(me, opts),
-  start: (request, name, assignee) => gateway.start(me, request, name, assignee),
-  host: (name, request, open) => gateway.host(me, name, request, open),
+  start: (request, name, assignee, channel) => gateway.start(me, request, name, assignee, channel),
+  host: (name, request, open, channel) => gateway.host(me, name, request, open, channel),
   claim: (thread) => gateway.claim(me, thread),
   release: (thread, reason) => gateway.release(me, thread, reason),
   post: (thread, kind, text, audience) => gateway.post(me, thread, kind, text, audience),
@@ -121,10 +152,10 @@ const light = process.env.ION_LIGHT ? new Light(expand(process.env.ION_LIGHT), (
 
 const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
 const show = (thread: Thread, session: boolean) => {
-  if (!session) return run("open", [`${target.open}?thread=${thread.id}`]);
+  if (!session) return run("open", [`${target.open}${thread.topic ? `/${thread.topic}` : ""}?thread=${thread.id}`]);
   const link = openLink(thread);
   if (link) return run("open", [link]);
-  const command = terminalCommand(thread);
+  const command = terminalCommand(thread, same(thread.by, GROK) ? `${grokBin} -r` : undefined);
   if (!command) {
     throw new BoardError(
       thread.by
@@ -161,6 +192,8 @@ setInterval(() => {
 }, 1000);
 const escalateAfter = Number(process.env.ION_ESCALATE_MINUTES ?? 30) * 60_000;
 setInterval(() => void Promise.all(board.overdue(escalateAfter).map((i) => board.escalate(i.id).catch(() => undefined))), 60_000);
+const unclaimedAfter = Number(process.env.ION_UNCLAIMED_MINUTES ?? 5) * 60_000;
+setInterval(() => void threads.nudge(unclaimedAfter).catch(() => undefined), 60_000);
 
 const cursorFile = join(home, "board.cursor");
 const typed = async (inbound: Inbound, cursor: string) => {
@@ -178,7 +211,6 @@ void follow(
   existsSync(cursorFile) ? readFileSync(cursorFile, "utf8").trim() : undefined,
   typed,
   followStop.signal,
-  undefined,
   (err) => record("board.follow_error", { error: String(err) }),
 );
 
@@ -247,6 +279,7 @@ cleanup = () => {
   followStop.abort();
   light?.close();
   threads.abortAll();
+  for (const dispatch of dispatches) dispatch.abortAll();
   sockets.close();
   server.close();
 };

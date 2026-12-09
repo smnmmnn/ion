@@ -4,6 +4,10 @@ export const waiting = (i: Item) => i.for !== "agents" && !i.heardAt && !i.answe
 export const AFTER: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
 export const live = (s: ThreadState) => s === "working" || s === "needs_you" || s === "ready";
 
+const work = (thread: Thread, at: number) => {
+  if (thread.state !== "working") Object.assign(thread, { state: "working", workingSince: at, step: undefined });
+};
+
 export function claimable(thread: Thread, by: string) {
   if (thread.state !== "ready") throw new BoardError("That thread isn't ready to claim.");
   if (thread.assignee && thread.assignee !== "any" && !sameHandle(thread.assignee, by)) {
@@ -44,23 +48,32 @@ export function applyEvent(
       const ready = Boolean(event.assignee && event.assignee !== "ion");
       threads.set(event.id, {
         id: event.id, name: event.name, request: event.request, cwd: event.cwd,
-        state: ready ? "ready" : "working", createdAt: event.at, updatedAt: event.at,
-        ...(event.by && { by: event.by }), ...(event.assignee && { assignee: event.assignee }), ...(event.open && { open: event.open }),
+        state: ready ? "ready" : "working", createdAt: event.at, updatedAt: event.at, ...(!ready && { workingSince: event.at }),
+        ...(event.by && { by: event.by }), ...(event.assignee && { assignee: event.assignee }), ...(event.open && { open: event.open }), ...(event.topic && { topic: event.topic }),
       });
       return;
     }
     case "thread.session":
       touch(event.id, event.at).sessionId = event.sessionId;
       return;
-    case "thread.told":
-      Object.assign(touch(event.id, event.at), { state: "working", lastTold: { words: event.words, at: event.at } });
+    case "thread.told": {
+      const thread = touch(event.id, event.at);
+      work(thread, event.at);
+      thread.lastTold = { words: event.words, at: event.at };
+      return;
+    }
+    case "thread.step":
+      threads.get(event.id)!.step = { text: event.text, at: event.at };
       return;
     case "thread.stopped":
       touch(event.id, event.at).state = "stopped";
       return;
-    case "thread.claimed":
-      Object.assign(touch(event.id, event.at), { state: "working", by: event.by });
+    case "thread.claimed": {
+      const thread = touch(event.id, event.at);
+      work(thread, event.at);
+      thread.by = event.by;
       return;
+    }
     case "thread.released": {
       const thread = touch(event.id, event.at);
       thread.state = "ready";
@@ -84,7 +97,7 @@ export function applyEvent(
       }
       Object.assign(item, { answer: event.answer, answeredAt: event.at, answeredBy: event.by });
       touch(item.threadId, event.at);
-      if (item.for !== "agents") threads.get(item.threadId)!.state = "working";
+      if (item.for !== "agents") work(threads.get(item.threadId)!, event.at);
       return;
     }
     case "item.escalated": {

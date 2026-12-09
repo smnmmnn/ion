@@ -46,3 +46,12 @@ nonisolated struct AfterReply {
         return false
     }
 }
+
+nonisolated enum HintEcho {
+    static let markers = ["their voice assistant", "words they use:"]
+
+    static func matches(_ transcript: String) -> Bool {
+        let text = transcript.lowercased()
+        return markers.contains { text.contains($0) }
+    }
+}

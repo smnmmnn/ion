@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COLORS, encode, picture, statusFrame } from "../src/light.js";
+import { createServer, type AddressInfo, type Socket } from "node:net";
+import { address, COLORS, encode, Light, picture, statusFrame } from "../src/light.js";
 import { clock, newBoard } from "./helpers.js";
 
 test("an idle board shows one dim dot, a conversation a breathing white centre", async () => {
@@ -51,4 +52,39 @@ test("a picture takes letters, ignores the rest, and encodes to one line", () =>
   const line = encode(frame);
   assert.equal(line.length, 1 + 25 * 7 + 1);
   assert.ok(line.startsWith(`P${COLORS.r}f000000s${COLORS.g}f`));
+});
+
+test("the light is a serial port or a network address, port 7700 unless given", () => {
+  assert.deepEqual(address("ion-light.local"), { host: "ion-light.local", port: 7700 });
+  assert.deepEqual(address("tcp://192.168.1.40:7800"), { host: "192.168.1.40", port: 7800 });
+  assert.equal(address("/dev/cu.usbserial-1"), undefined);
+});
+
+test("over the network it sends the frame, and reconnects after the light drops", async () => {
+  const lines: string[] = [];
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => {
+    sockets.push(socket);
+    socket.on("data", (chunk) => lines.push(...chunk.toString().split("\n").filter(Boolean)));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const c = clock();
+  const light = new Light(`127.0.0.1:${port}`, () => picture(["g"]), c.now);
+  const until = async (done: () => boolean) => {
+    for (let n = 0; n < 100 && !done(); n++) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+
+  light.tick();
+  await until(() => lines.length === 1);
+  assert.ok(lines[0]!.startsWith(`P${COLORS.g}s`));
+
+  sockets[0]!.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  c.pass(6000);
+  light.tick();
+  await until(() => lines.length === 2);
+  assert.equal(sockets.length, 2);
+  light.close();
+  server.close();
 });

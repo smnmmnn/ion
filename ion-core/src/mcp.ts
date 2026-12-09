@@ -9,9 +9,9 @@ export type PeerTools = {
   board: (limit?: number, opts?: { openQuestions?: boolean }) => Promise<unknown>;
   read: (thread: string) => Promise<unknown>;
   watch: (opts?: WatchOptions) => Promise<unknown>;
-  start: (request: string, name?: string, assignee?: string) => Promise<unknown>;
+  start: (request: string, name?: string, assignee?: string, channel?: string) => Promise<unknown>;
   tell: (thread: string, words: string) => Promise<unknown>;
-  host: (name: string, request: string, open?: string) => Promise<unknown>;
+  host: (name: string, request: string, open?: string, channel?: string) => Promise<unknown>;
   claim: (thread: string) => Promise<unknown>;
   release: (thread: string, reason?: string) => Promise<unknown>;
   post: (thread: string, kind: News, text: string, audience?: "agents" | "user") => Promise<unknown>;
@@ -60,9 +60,10 @@ export function createPeerMcp(ion: PeerTools) {
         request: z.string().describe("What you want done, with everything needed."),
         name: z.string().optional().describe("Two to four words to know it by."),
         assignee: z.string().optional().describe('Who should do it: "ion" (default), a peer handle, or "any".'),
+        channel: z.string().optional().describe("The bigger topic it belongs to, as a channel: reuse one board shows, or name a new one when a new topic deserves its own. Omit for the general channel."),
       },
     },
-    safely(({ request, name, assignee }) => ion.start(request, name, assignee)),
+    safely(({ request, name, assignee, channel }) => ion.start(request, name, assignee, channel)),
   );
   server.registerTool("tell", { description: "Pass words to an existing thread, Ion's or another agent's.", inputSchema: { thread, words: z.string() } }, safely(({ thread, words }) => ion.tell(thread, words)));
   server.registerTool(
@@ -73,9 +74,10 @@ export function createPeerMcp(ion: PeerTools) {
         name: z.string().describe("Two to four words to know it by."),
         request: z.string().describe("What the thread is about."),
         open: z.string().optional().describe("Optional URL or app link show can open for this thread."),
+        channel: z.string().optional().describe("The bigger topic it belongs to, as a channel: reuse one board shows, or name a new one when a new topic deserves its own. Omit for the general channel."),
       },
     },
-    safely(({ name, request, open }) => ion.host(name, request, open)),
+    safely(({ name, request, open, channel }) => ion.host(name, request, open, channel)),
   );
   server.registerTool("claim", { description: "Claim a ready thread to work it. You become its host.", inputSchema: { thread } }, safely(({ thread }) => ion.claim(thread)));
   server.registerTool(
