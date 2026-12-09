@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { closeSync, constants, openSync, write } from "node:fs";
+import { connect, type Socket } from "node:net";
 import type { Board, Thread } from "./board.js";
 import { waiting } from "./board-apply.js";
 
@@ -59,13 +60,41 @@ export function picture(rows: string[], effect: Effect = "steady"): Frame {
 
 export const encode = (frame: Frame) => `P${frame.map((p) => (p ? `${p.color}${p.effect[0]}` : "000000s")).join("")}\n`;
 
+type Wire = { send: (line: string) => void; close: () => void };
+
+const serial = (path: string, lost: () => void): Wire | undefined => {
+  try {
+    const fd = openSync(path, constants.O_RDWR | constants.O_NOCTTY | constants.O_NONBLOCK);
+    spawn("stty", ["115200", "raw", "-echo", "clocal"], { stdio: [fd, "ignore", "ignore"] });
+    let open = true;
+    const close = () => open && ((open = false), closeSync(fd));
+    return { send: (line) => open && write(fd, line, (err) => err && lost()), close };
+  } catch {
+    return undefined;
+  }
+};
+
+export const address = (target: string) => {
+  const [, host, port] = /^(?:tcp:\/\/)?([^:/]+)(?::(\d+))?\/?$/.exec(target) ?? [];
+  return host ? { host, port: Number(port ?? 7700) } : undefined;
+};
+
+const network = (host: string, port: number, lost: () => void): Wire => {
+  const socket: Socket = connect({ host, port, noDelay: true, keepAlive: true });
+  socket.setTimeout(10_000, () => socket.destroy());
+  socket.on("error", () => undefined);
+  socket.on("close", lost);
+  return { send: (line) => socket.write(line), close: () => socket.destroy() };
+};
+
 export class Light {
-  private fd?: number;
+  private wire?: Wire;
   private drawing?: { frame: Frame; until: number };
   private last = "";
   private sentAt = 0;
+  private triedAt = -Infinity;
 
-  constructor(private readonly path: string, private readonly status: () => Frame, private readonly now: () => number = Date.now) {}
+  constructor(private readonly target: string, private readonly status: () => Frame, private readonly now: () => number = Date.now) {}
 
   show(rows: string[], effect: Effect, seconds: number) {
     this.drawing = { frame: picture(rows, effect), until: this.now() + Math.min(Math.max(seconds, 2), 30) * 1000 };
@@ -76,26 +105,29 @@ export class Light {
     if (this.drawing && this.drawing.until <= this.now()) this.drawing = undefined;
     const line = encode(this.drawing?.frame ?? this.status());
     if (line === this.last && this.now() - this.sentAt < 3000) return;
-    if (this.fd === undefined && !this.open()) return;
+    if (!this.wire && !this.open()) return;
     this.last = line;
     this.sentAt = this.now();
-    write(this.fd!, line, (err) => err && this.close());
+    this.wire!.send(line);
   }
 
   close() {
-    if (this.fd !== undefined) closeSync(this.fd);
-    this.fd = undefined;
+    this.wire?.close();
+    this.wire = undefined;
     this.last = "";
   }
 
   private open(): boolean {
-    try {
-      this.fd = openSync(this.path, constants.O_RDWR | constants.O_NOCTTY | constants.O_NONBLOCK);
-      spawn("stty", ["115200", "raw", "-echo", "clocal"], { stdio: [this.fd, "ignore", "ignore"] });
-      return true;
-    } catch {
-      this.fd = undefined;
-      return false;
+    const lost = () => this.wire === wire && this.close();
+    let wire: Wire | undefined;
+    if (this.target.startsWith("/")) wire = serial(this.target, lost);
+    else {
+      const at = address(this.target);
+      if (!at || this.now() - this.triedAt < 5000) return false;
+      this.triedAt = this.now();
+      wire = network(at.host, at.port, lost);
     }
+    this.wire = wire;
+    return !!wire;
   }
 }

@@ -36,7 +36,7 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
 | `ion-core/src/server.ts` | Wires them together. |
 | `ion-core/src/light.ts` | What the desk light shows, and sending it there. |
-| `ion-light/` | Firmware for the desk light, an Atom Matrix on USB. |
+| `ion-light/` | Firmware for the desk light, an Atom Matrix on USB or Wi-Fi. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
 | `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log. |
 
