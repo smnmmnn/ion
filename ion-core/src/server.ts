@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { board as vercelBoard } from "@vercel/board";
 import { WebSocketServer, type WebSocket } from "ws";
-import { Board, BoardError, type Thread } from "./board.js";
+import { Board, BoardError, same, type Thread } from "./board.js";
 import { boardTarget } from "./board-url.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
 import { PROFILE, vercelLedger } from "./ledger.js";
@@ -15,7 +15,8 @@ import { follow, type Inbound } from "./feed.js";
 import { taskMirror } from "./tasks.js";
 import { Light, statusFrame } from "./light.js";
 import { handleMcpHttp, type PeerTools } from "./mcp.js";
-import { loadPeerTokens, peerGateway, routePeer, type PeerPrincipal } from "./peer-api.js";
+import { GROK, Dispatch, grokBuild } from "./grok.js";
+import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
 import { claudeRunner } from "./claude.js";
@@ -95,9 +96,25 @@ const connect = async () => {
 const team = await connect();
 
 const board = await Board.open(vercelLedger(team, taskMirror(team, readFileSync(claimFile, "utf8").trim(), (err) => record("tasks.error", { error: String(err) }))));
-const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
+const defaultCwd = expand(process.env.ION_DEFAULT_CWD ?? "~");
+const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), defaultCwd);
 await threads.recover();
 const peers = loadPeerTokens(home);
+const grokToken = randomBytes(24).toString("hex");
+peers.set(grokToken, principalOf(GROK));
+const grokBin = process.env.ION_GROK_BIN || "grok";
+const grok = new Dispatch(
+  board,
+  GROK,
+  grokBuild({
+    bin: grokBin,
+    peer: `${fileURLToPath(new URL("../../ion", import.meta.url))} peer`,
+    env: { ...process.env, ION_AS: GROK, ION_PEER_TOKEN: grokToken, ION_PORT: String(port) },
+    cwd: defaultCwd,
+    model: process.env.ION_GROK_MODEL || undefined,
+  }),
+);
+await grok.recover();
 const hooks = loadPeerHooks(home);
 const gateway = peerGateway(board, threads, hooks);
 const peerOnline = (peerId: string) => gateway.isWatching(peerId);
@@ -129,7 +146,7 @@ const show = (thread: Thread, session: boolean) => {
   if (!session) return run("open", [`${target.open}${thread.topic ? `/${thread.topic}` : ""}?thread=${thread.id}`]);
   const link = openLink(thread);
   if (link) return run("open", [link]);
-  const command = terminalCommand(thread);
+  const command = terminalCommand(thread, same(thread.by, GROK) ? `${grokBin} -r` : undefined);
   if (!command) {
     throw new BoardError(
       thread.by
@@ -251,6 +268,7 @@ cleanup = () => {
   followStop.abort();
   light?.close();
   threads.abortAll();
+  grok.abortAll();
   sockets.close();
   server.close();
 };

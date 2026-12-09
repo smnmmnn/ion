@@ -12,7 +12,7 @@ const USAGE = `ion-board: Ion's board for any agent.
   peer.ts --as <name> board [--open-questions]
   peer.ts --as <name> read <thread>
   peer.ts --as <name> watch [--after c] [--thread id] [--only answers,tells,questions,ready] [--timeout 25]
-  peer.ts --as <name> start <request> [--name n] [--to codex|grok|any] [--channel topic]
+  peer.ts --as <name> start <request> [--name n] [--to codex|grok|grok-build|any] [--channel topic]
   peer.ts --as <name> tell <thread> <words>
   peer.ts --as <name> host <name> <request> [--open <url>] [--channel topic]
   peer.ts --as <name> claim <thread>

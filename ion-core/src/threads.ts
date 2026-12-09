@@ -40,9 +40,9 @@ export function nameFor(words: string): string {
   return (kept.length ? kept.slice(0, 3) : all.slice(0, 4)).join(" ").slice(0, 40) || "untitled";
 }
 
-export function terminalCommand(thread: Thread): string | undefined {
+export function terminalCommand(thread: Thread, resume = "claude --resume"): string | undefined {
   if (!thread.sessionId || !/^[\w-]+$/.test(thread.sessionId)) return undefined;
-  return `cd '${thread.cwd.replace(/'/g, `'\\''`)}' && claude --resume ${thread.sessionId}`;
+  return `cd '${thread.cwd.replace(/'/g, `'\\''`)}' && ${resume} ${thread.sessionId}`;
 }
 
 export function openLink(thread: Thread): string | undefined {
