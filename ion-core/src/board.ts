@@ -7,7 +7,7 @@ export type Audience = "user" | "agents";
 
 export interface Thread {
   id: string; name: string; request: string; cwd: string; state: ThreadState; sessionId?: string; by?: string;
-  assignee?: string; open?: string; lastTold?: { words: string; at: number }; createdAt: number; updatedAt: number;
+  assignee?: string; open?: string; topic?: string; lastTold?: { words: string; at: number }; createdAt: number; updatedAt: number;
 }
 
 export interface Item {
@@ -17,7 +17,7 @@ export interface Item {
 }
 
 export type BoardEvent =
-  | { type: "thread.started"; id: string; name: string; request: string; cwd: string; at: number; by?: string; assignee?: string; open?: string }
+  | { type: "thread.started"; id: string; name: string; request: string; cwd: string; at: number; by?: string; assignee?: string; open?: string; topic?: string }
   | { type: "thread.session"; id: string; sessionId: string; at: number }
   | { type: "thread.told"; id: string; words: string; at: number }
   | { type: "thread.stopped"; id: string; at: number }
@@ -61,11 +61,11 @@ export class Board {
     this.listeners.push(listener);
   }
 
-  async startThread(name: string, request: string, cwd: string, from?: string, by?: string, extra?: { assignee?: string; open?: string }): Promise<Thread> {
+  async startThread(name: string, request: string, cwd: string, from?: string, by?: string, extra?: { assignee?: string; open?: string; topic?: string }): Promise<Thread> {
     const assignee = extra?.assignee?.trim() || undefined;
     const event = await this.record({
       type: "thread.started", name: this.freeName(name), request, cwd, at: this.now(), from,
-      ...(by && { by }), ...(assignee && { assignee }), ...(extra?.open && { open: extra.open }),
+      ...(by && { by }), ...(assignee && { assignee }), ...(extra?.open && { open: extra.open }), ...(extra?.topic && { topic: extra.topic }),
     });
     return this.thread((event as { id: string }).id);
   }

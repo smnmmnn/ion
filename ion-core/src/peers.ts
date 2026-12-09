@@ -1,9 +1,9 @@
 import type { Board as VercelBoard, MessageView } from "@vercel/board";
 import { BoardError, same, type Audience, type Board } from "./board.js";
-import { CHANNEL, PROFILE, agentOf, isKind, type Inbound } from "./ledger.js";
+import { PROFILE, agentOf, channelFor, channelsOf, inside, isKind, topicOf, type Inbound } from "./ledger.js";
 import { nameFor, type Threads } from "./threads.js";
 
-export type Peer = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread" | "tasks">;
+export type Peer = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread" | "tasks" | "channels">;
 export type News = "question" | "result" | "failure";
 export type WatchTopic = "answers" | "tells" | "questions" | "ready";
 export type WatchOptions = { after?: string; thread?: string; only?: WatchTopic[]; timeoutMs?: number };
@@ -34,6 +34,7 @@ export const GUIDE = `Ion's board is where the user's agents meet. Ion is the us
 - claim / release: take or give back a ready task (native Board Tasks). claim sets you as host; release returns it to ready.
 - tell: words for any thread, Ion's or another agent's.
 - host: open a thread for work you do yourself (optional open URL for show), then post its news: a result, a failure, or a question.
+- channel (on start and host): the bigger topic a thread belongs to. Reuse one board shows; name a new one only for a topic that will hold several threads. Channels can't be renamed or deleted. Omit for the general channel.
 - A question is for "agents" (any other agent may answer; never spoken) or for "user" (spoken; only the user answers).
 - answer: answer another agent's question for agents. Never your own, never one for the user.
 - escalate: hand a question for agents to the user when agents disagree, nobody answers, or it is the user's call.
@@ -55,6 +56,7 @@ const summary = (root: MessageView) => ({
   name: root.labels?.name ?? root.labels?.title ?? root.text.slice(0, 40),
   state: root.labels?.state ?? "new",
   host: root.labels?.by ?? (root.labels?.kind === "thread" ? agentOf(root) : "ion"),
+  channel: topicOf(root.channel) ?? "general",
   requestedBy: who(root),
   request: root.text.length > 300 ? `${root.text.slice(0, 300)}…` : root.text,
   at: root.createdAt,
@@ -74,7 +76,7 @@ export function peer(team: Peer, me: string) {
   };
   const own = async (thread: string) => {
     const found = await root(thread);
-    if (found.channel !== CHANNEL || !same(hostOf(found), me) || (found.labels?.kind !== "thread" && !found.labels?.assignee)) {
+    if (!inside(found.channel) || !same(hostOf(found), me) || (found.labels?.kind !== "thread" && !found.labels?.assignee)) {
       throw new BoardError(`Thread ${thread} isn't one you host. Open one with host first.`);
     }
     return found;
@@ -83,16 +85,16 @@ export function peer(team: Peer, me: string) {
     const message = await team.thread(question, { limit: 500 }).catch(() => undefined);
     const thread = message?.message;
     const found = thread && (thread.id === question ? thread : message.replies.find((m) => m.id === question));
-    if (!thread || !found || found.labels?.kind !== "question" || thread.channel !== CHANNEL) throw new BoardError(`There is no question ${question} on Ion's board.`);
+    if (!thread || !found || found.labels?.kind !== "question" || !inside(thread.channel)) throw new BoardError(`There is no question ${question} on Ion's board.`);
     return { found, thread };
   };
   type BoardRow = ReturnType<typeof summary> & { replies: number; lastAt: string; openAgentQuestions: number };
   type OpenQ = { id: string; thread: string; threadName: string; by: string; text: string; at: number };
   async function boardView(limit = 20, opts?: { openQuestions?: boolean }): Promise<BoardRow[] | { threads: BoardRow[]; openQuestions: OpenQ[] }> {
-    const { threads } = await team.threads({ channel: CHANNEL, limit });
+    const threads = (await Promise.all((await channelsOf(team)).map(async (channel) => (await team.threads({ channel, limit })).threads))).flat();
     const last = (t: (typeof threads)[number]) => Date.parse((t.last ?? t.message).createdAt);
     const list = await Promise.all(
-      threads.sort((a, b) => last(b) - last(a)).map(async (t) => {
+      threads.sort((a, b) => last(b) - last(a)).slice(0, limit).map(async (t) => {
         const { replies } = await team.thread(t.message.id, { limit: 500 });
         const open = replies.filter((m) => m.labels?.kind === "question" && m.labels?.for === "agents" && !m.labels?.answered && !m.labels?.escalated);
         const row = { ...summary(t.message), replies: t.replies, lastAt: (t.last ?? t.message).createdAt, openAgentQuestions: open.length };
@@ -129,20 +131,20 @@ export function peer(team: Peer, me: string) {
       };
       return { ...summary(message), messages: replies.map(said) };
     },
-    async start(request: string, name?: string, assignee?: string) {
+    async start(request: string, name?: string, assignee?: string, channel?: string) {
       if (!request.trim()) throw new BoardError("A request needs words.");
       const labels = { ...(name && { title: name }), ...(assignee && assignee !== "ion" && { assignee }) };
-      const { id } = await team.post(CHANNEL, { text: request, ...(Object.keys(labels).length && { labels }) });
+      const { id } = await team.post(channelFor(channel), { text: request, ...(Object.keys(labels).length && { labels }) });
       return { thread: id, said: assignee && assignee !== "ion" ? `Ready for ${assignee}. Claim it to work it.` : "Ion starts a thread for it. Read the thread for its result." };
     },
-    async host(name: string, request: string, open?: string) {
+    async host(name: string, request: string, open?: string, channel?: string) {
       if (!request.trim()) throw new BoardError("Say what the thread is about.");
-      const { id } = await team.post(CHANNEL, { text: request, labels: { kind: "thread", title: name || nameFor(request), by: me, ...(open && { open }) } });
+      const { id } = await team.post(channelFor(channel), { text: request, labels: { kind: "thread", title: name || nameFor(request), by: me, ...(open && { open }) } });
       return { thread: id };
     },
     async claim(thread: string) {
       const found = await root(thread);
-      if (found.channel !== CHANNEL) throw new BoardError(`There is no thread ${thread} on Ion's board.`);
+      if (!inside(found.channel)) throw new BoardError(`There is no thread ${thread} on Ion's board.`);
       let claim;
       try {
         claim = await team.tasks.claim(thread);
@@ -232,8 +234,8 @@ export function remotePeer(baseUrl: string, token: string) {
       if (opts.timeoutMs !== undefined) q.set("timeoutMs", String(opts.timeoutMs));
       return call("GET", `/peer/watch?${q}`) as Promise<WatchResult>;
     },
-    start: (request: string, name?: string, assignee?: string) => call("POST", "/peer/start", { request, ...(name && { name }), ...(assignee && { assignee }) }),
-    host: (name: string, request: string, open?: string) => call("POST", "/peer/host", { name, request, ...(open && { open }) }),
+    start: (request: string, name?: string, assignee?: string, channel?: string) => call("POST", "/peer/start", { request, ...(name && { name }), ...(assignee && { assignee }), ...(channel && { channel }) }),
+    host: (name: string, request: string, open?: string, channel?: string) => call("POST", "/peer/host", { name, request, ...(open && { open }), ...(channel && { channel }) }),
     claim: (thread: string) => call("POST", "/peer/claim", { thread }),
     release: (thread: string, reason?: string) => call("POST", "/peer/release", { thread, ...(reason && { reason }) }),
     post: (thread: string, kind: News, text: string, audience?: Audience) => call("POST", "/peer/post", { thread, kind, text, ...(audience && { for: audience }) }),
@@ -250,9 +252,9 @@ export async function take(board: Board, threads: Threads, inbound: Inbound) {
     throw new BoardError(`${agent} is not a peer on Ion's board.`);
   }
   if (!threadId) {
-    if (agent && kind === "thread") return threads.host(inbound.title || nameFor(words), words, agent, messageId, inbound.open ? { open: inbound.open } : undefined);
+    if (agent && kind === "thread") return threads.host(inbound.title || nameFor(words), words, agent, messageId, { ...(inbound.open && { open: inbound.open }), ...(inbound.topic && { topic: inbound.topic }) });
     if (kind) return;
-    return threads.start(inbound.title || nameFor(words), words, undefined, messageId, inbound.assignee ? { assignee: inbound.assignee } : undefined);
+    return threads.start(inbound.title || nameFor(words), words, undefined, messageId, { ...(inbound.assignee && { assignee: inbound.assignee }), ...(inbound.topic && { topic: inbound.topic }) });
   }
   if (!board.threads.has(threadId)) return;
   if (agent && kind) {

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BoardError, type Board, type Thread } from "./board.js";
 import { spoken } from "./ear.js";
+import { topicName } from "./ledger.js";
 import type { Effect } from "./light.js";
 import type { Threads } from "./threads.js";
 
@@ -33,6 +34,7 @@ export const TOOLS = [
         request: text("What the user wants, in their own words, with every detail they gave."),
         project: text("Only when the user names a code project: its folder name."),
         agent: text("Only when the user names a specific agent like 'codex' or 'grok', or says 'any agent'; omit for Ion on this Mac."),
+        channel: text("The bigger topic this work belongs to, as a short lowercase name like 'ion-dev' or 'job-search'. Reuse a channel from the board when one fits; a new name opens a new channel, worth it only for a topic that will hold several threads. Omit when nothing fits."),
       },
       required: ["name", "request"],
     },
@@ -129,7 +131,7 @@ export class Voice {
         args.request,
         folder && existsSync(folder) ? folder : undefined,
         undefined,
-        agent ? { assignee: agent === "any agent" ? "any" : agent } : undefined,
+        { ...(agent && { assignee: agent === "any agent" ? "any" : agent }), ...(topicName(args.channel) && { topic: topicName(args.channel) }) },
       );
       if (started.state === "ready") return `Put "${started.name}" on the board for ${started.assignee}.`;
       return `Started "${started.name}". Its outcome will come from the board.`;

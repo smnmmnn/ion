@@ -100,8 +100,8 @@ const toolsFor = (me: PeerPrincipal): PeerTools => ({
   board: (limit, opts) => Promise.resolve(gateway.board(limit, opts)),
   read: (thread) => Promise.resolve(gateway.read(thread)),
   watch: (opts) => gateway.watch(me, opts),
-  start: (request, name, assignee) => gateway.start(me, request, name, assignee),
-  host: (name, request, open) => gateway.host(me, name, request, open),
+  start: (request, name, assignee, channel) => gateway.start(me, request, name, assignee, channel),
+  host: (name, request, open, channel) => gateway.host(me, name, request, open, channel),
   claim: (thread) => gateway.claim(me, thread),
   release: (thread, reason) => gateway.release(me, thread, reason),
   post: (thread, kind, text, audience) => gateway.post(me, thread, kind, text, audience),
@@ -121,7 +121,7 @@ const light = process.env.ION_LIGHT ? new Light(expand(process.env.ION_LIGHT), (
 
 const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
 const show = (thread: Thread, session: boolean) => {
-  if (!session) return run("open", [`${target.open}?thread=${thread.id}`]);
+  if (!session) return run("open", [`${target.open}${thread.topic ? `/${thread.topic}` : ""}?thread=${thread.id}`]);
   const link = openLink(thread);
   if (link) return run("open", [link]);
   const command = terminalCommand(thread);
@@ -178,7 +178,6 @@ void follow(
   existsSync(cursorFile) ? readFileSync(cursorFile, "utf8").trim() : undefined,
   typed,
   followStop.signal,
-  undefined,
   (err) => record("board.follow_error", { error: String(err) }),
 );
 

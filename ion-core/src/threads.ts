@@ -88,17 +88,18 @@ export class Threads {
     return this.runners[assignee];
   }
 
-  async start(name: string, request: string, cwd = this.defaultCwd, from?: string, opts?: { assignee?: string }): Promise<Thread> {
+  async start(name: string, request: string, cwd = this.defaultCwd, from?: string, opts?: { assignee?: string; topic?: string }): Promise<Thread> {
     const assignee = opts?.assignee?.trim() || "ion";
     const local = this.runnerFor(assignee);
-    if (!local) return this.board.startThread(name, request, cwd, from, undefined, { assignee });
-    const thread = await this.board.startThread(name, request, cwd, from);
+    const topic = opts?.topic ? { topic: opts.topic } : undefined;
+    if (!local) return this.board.startThread(name, request, cwd, from, undefined, { assignee, ...topic });
+    const thread = await this.board.startThread(name, request, cwd, from, undefined, topic);
     void this.run(thread.id, request, false, local);
     return thread;
   }
 
-  host(name: string, request: string, by: string, from?: string, opts?: { open?: string }): Promise<Thread> {
-    return this.board.startThread(name, request, "", from, by, opts?.open ? { open: opts.open } : undefined);
+  host(name: string, request: string, by: string, from?: string, opts?: { open?: string; topic?: string }): Promise<Thread> {
+    return this.board.startThread(name, request, "", from, by, opts);
   }
 
   async tell(threadId: string, words: string, from?: string, agent?: string): Promise<"answered" | "queued" | "resumed"> {

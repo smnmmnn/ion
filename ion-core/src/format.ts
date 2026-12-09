@@ -28,5 +28,7 @@ export function describe(board: Board, thread: Thread): string {
 
 export function digest(board: Board): string {
   const threads = board.recent();
-  return threads.length ? threads.map((t) => describe(board, t)).join("\n") : "The board is empty: nothing is running and nothing is waiting.";
+  const channels = [...new Set([...board.threads.values()].flatMap((t) => (t.topic ? [t.topic] : [])))];
+  const list = channels.length ? `\nChannels: ${channels.join(", ")}.` : "";
+  return threads.length ? threads.map((t) => describe(board, t)).join("\n") + list : `The board is empty: nothing is running and nothing is waiting.${list}`;
 }

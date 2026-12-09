@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { BoardError, same, type Audience, type Board } from "./board.js";
-import { isKind } from "./ledger.js";
+import { isKind, topicName } from "./ledger.js";
 import { openAgentQuestions, peerWatch } from "./peer-watch.js";
 import { wakePeers, type PeerHook } from "./peer-wake.js";
 import { peerId, type News, type WatchOptions, type WatchTopic } from "./peers.js";
@@ -78,6 +78,7 @@ export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = 
         name: t.name,
         state: t.state,
         host: t.by ?? "ion",
+        channel: t.topic ?? "general",
         request: t.request.length > 300 ? `${t.request.slice(0, 300)}…` : t.request,
         at: t.updatedAt,
         openAgentQuestions: openAgentQuestions(board, t.id),
@@ -91,15 +92,15 @@ export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = 
         });
       return { threads: list, openQuestions };
     }) as {
-      (limit?: number): Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>;
+      (limit?: number): Array<{ thread: string; name: string; state: string; host: string; channel: string; request: string; at: number; openAgentQuestions: number }>;
       (limit: number, opts: { openQuestions: true }): {
-        threads: Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>;
+        threads: Array<{ thread: string; name: string; state: string; host: string; channel: string; request: string; at: number; openAgentQuestions: number }>;
         openQuestions: Array<{ id: string; thread: string; threadName: string; by: string; text: string; at: number }>;
       };
       (limit?: number, opts?: { openQuestions?: boolean }):
-        | Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>
+        | Array<{ thread: string; name: string; state: string; host: string; channel: string; request: string; at: number; openAgentQuestions: number }>
         | {
-            threads: Array<{ thread: string; name: string; state: string; host: string; request: string; at: number; openAgentQuestions: number }>;
+            threads: Array<{ thread: string; name: string; state: string; host: string; channel: string; request: string; at: number; openAgentQuestions: number }>;
             openQuestions: Array<{ id: string; thread: string; threadName: string; by: string; text: string; at: number }>;
           };
     },
@@ -115,18 +116,20 @@ export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = 
       });
       return { thread: t.id, name: t.name, state: t.state, host: t.by ?? "ion", request: t.request, messages };
     },
-    start: (_me: PeerPrincipal, request: string, name?: string, assignee?: string) => {
+    start: (_me: PeerPrincipal, request: string, name?: string, assignee?: string, channel?: string) => {
       if (!request.trim()) throw new BoardError("A request needs words.");
       const to = assignee?.trim();
-      return threads.start(name?.trim() || request.slice(0, 40), request, undefined, undefined, to ? { assignee: to } : undefined).then((t) => ({
+      const topic = topicName(channel);
+      return threads.start(name?.trim() || request.slice(0, 40), request, undefined, undefined, { ...(to && { assignee: to }), ...(topic && { topic }) }).then((t) => ({
         thread: t.id,
         state: t.state,
         said: t.state === "ready" ? `Ready for ${t.assignee}. Claim it to work it.` : "Ion starts a thread for it. Read the thread for its result.",
       }));
     },
-    host: (me: PeerPrincipal, name: string, request: string, open?: string) => {
+    host: (me: PeerPrincipal, name: string, request: string, open?: string, channel?: string) => {
       if (!request.trim()) throw new BoardError("Say what the thread is about.");
-      return threads.host(name.trim() || request.slice(0, 40), request, me.id, undefined, open ? { open } : undefined).then((t) => ({ thread: t.id }));
+      const topic = topicName(channel);
+      return threads.host(name.trim() || request.slice(0, 40), request, me.id, undefined, { ...(open && { open }), ...(topic && { topic }) }).then((t) => ({ thread: t.id }));
     },
     claim: async (me: PeerPrincipal, thread: string) => {
       const t = await board.claim(thread, me.id);
@@ -221,8 +224,8 @@ export async function routePeer(
     } else {
       const data = await body(req);
       const str = (key: string) => String(data[key] ?? "");
-      if (url.pathname === "/peer/start") send(res, 200, await gateway.start(me, str("request"), data.name ? str("name") : undefined, data.assignee ? str("assignee") : undefined));
-      else if (url.pathname === "/peer/host") send(res, 200, await gateway.host(me, str("name"), str("request"), data.open ? str("open") : undefined));
+      if (url.pathname === "/peer/start") send(res, 200, await gateway.start(me, str("request"), data.name ? str("name") : undefined, data.assignee ? str("assignee") : undefined, data.channel ? str("channel") : undefined));
+      else if (url.pathname === "/peer/host") send(res, 200, await gateway.host(me, str("name"), str("request"), data.open ? str("open") : undefined, data.channel ? str("channel") : undefined));
       else if (url.pathname === "/peer/claim") send(res, 200, await gateway.claim(me, str("thread")));
       else if (url.pathname === "/peer/release") send(res, 200, await gateway.release(me, str("thread"), data.reason ? str("reason") : undefined));
       else if (url.pathname === "/peer/post") send(res, 200, await gateway.post(me, str("thread"), str("kind") as News, str("text"), data.for as Audience | undefined));

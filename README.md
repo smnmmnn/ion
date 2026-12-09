@@ -7,7 +7,7 @@ This is the second Ion, rebuilt small. The first one is in this repository's his
 ## The idea
 
 - **One board, many agents.** Thinking and doing happens in threads: Ion's Claude Code sessions on this Mac, and other agents that host or claim work on the same board. The voice only talks.
-- **Everything is a thread.** A question, a long job and a follow-up an hour later are all a message into a thread, and a thread keeps its memory.
+- **Everything is a thread.** A question, a long job and a follow-up an hour later are all a message into a thread, and a thread keeps its memory. Threads about a bigger topic share a channel (`ion/<topic>`), which the voice or an agent opens when a topic deserves one; the rest stay in `ion`.
 - **One board.** Every thread, and what it owes you or you owe it, lives on a [Vercel Board](https://vercel.com/docs/board) that runs on your Mac (or a remote board URL). The voice reads it, the browser shows it, and any other agent can post to it.
 - **Code guarantees, the model judges.** Code holds the few things that must never go wrong. Wording, timing and what to ask are the models' call.
 

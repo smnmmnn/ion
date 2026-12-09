@@ -43,9 +43,23 @@ export function fileLedger(file: string): Ledger {
   };
 }
 
-export type Team = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread" | "events" | "tasks">;
+export type Team = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread" | "events" | "tasks" | "channels">;
 
 export const CHANNEL = "ion";
+export const inside = (channel?: string) => channel === CHANNEL || Boolean(channel?.startsWith(`${CHANNEL}/`));
+export const topicName = (topic?: string) => (topic ?? "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || undefined;
+export const channelFor = (topic?: string) => (topicName(topic) ? `${CHANNEL}/${topicName(topic)}` : CHANNEL);
+export const topicOf = (channel?: string) => (channel?.startsWith(`${CHANNEL}/`) ? channel.slice(CHANNEL.length + 1) : undefined);
+export async function channelsOf(team: Pick<VercelBoard, "channels">): Promise<string[]> {
+  const found = new Set([CHANNEL]);
+  let after: string | undefined;
+  do {
+    const page = await team.channels({ limit: 500, ...(after && { after }) });
+    for (const c of page.channels) if (inside(c.path)) found.add(c.path);
+    after = page.next ?? undefined;
+  } while (after);
+  return [...found];
+}
 export const PROFILE = "ion";
 const MAX_TEXT = 9800;
 const STATE_AFTER: Record<ItemKind, ThreadState> = { question: "needs_you", result: "done", failure: "failed" };
@@ -59,16 +73,18 @@ export const agentOf = (message: MessageView): string | undefined => {
 const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
 const asTask = (assignee?: string) => Boolean(assignee && assignee !== "ion");
 
-export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
+export function vercelLedger(team: Team): Ledger {
   const state = (threadId: string, value: ThreadState) => team.label(threadId, { set: { state: value } });
   const claims = new Map<string, { epoch: number; token: string }>();
   return {
     async load() {
       const events: BoardEvent[] = [];
       const roots: MessageView[] = [];
-      for (let page = await team.threads({ channel, limit: 500 }); ; page = await team.threads({ channel, limit: 500, before: page.older! })) {
-        roots.push(...page.threads.map((t) => t.message));
-        if (!page.older) break;
+      for (const channel of await channelsOf(team)) {
+        for (let page = await team.threads({ channel, limit: 500 }); ; page = await team.threads({ channel, limit: 500, before: page.older! })) {
+          roots.push(...page.threads.map((t) => t.message));
+          if (!page.older) break;
+        }
       }
       roots.sort((a, b) => time(a) - time(b));
       for (const root of roots) {
@@ -84,6 +100,7 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
           ...(labels.by && !asTask(labels.assignee) && { by: labels.by }),
           ...(labels.assignee && { assignee: labels.assignee }),
           ...(labels.open && { open: labels.open }),
+          ...(topicOf(root.channel) && { topic: topicOf(root.channel) }),
         });
         if (asTask(labels.assignee) && labels.by && (root.task?.state === "claimed" || labels.state === "working")) {
           events.push({ type: "thread.claimed", id: root.id, by: labels.by, at: time(root) });
@@ -125,6 +142,7 @@ export function vercelLedger(team: Team, channel = CHANNEL): Ledger {
             ...(!ready && { state: "working" }),
           };
           const { from, ...rest } = draft;
+          const channel = channelFor(draft.topic);
           if (ready) {
             if (from) {
               await team.label(from, { set: labels });
@@ -206,6 +224,7 @@ export interface Inbound {
   for?: string;
   assignee?: string;
   open?: string;
+  topic?: string;
 }
 
 const pause = (ms: number, signal?: AbortSignal) =>
@@ -223,7 +242,6 @@ export async function follow(
   after: string | undefined,
   onWords: (inbound: Inbound, cursor: string) => Promise<void>,
   signal?: AbortSignal,
-  channel = CHANNEL,
   onError?: (err: unknown) => void,
   retryMs = 1000,
 ) {
@@ -231,10 +249,10 @@ export async function follow(
   let delay = retryMs;
   while (!signal?.aborted) {
     try {
-      for await (const event of team.events({ channel, after: cursor }, { signal })) {
+      for await (const event of team.events({ after: cursor }, { signal })) {
         delay = retryMs;
         const message = event.message;
-        if (event.type === "message.posted" && message && message.text.trim()) {
+        if (event.type === "message.posted" && message && inside(message.channel) && message.text.trim()) {
           const agent = agentOf(message);
           const { kind, name, title, to, for: audience, by, assignee, open } = message.labels ?? {};
           const peer = (by && by !== PROFILE ? by : agent) ?? undefined;
@@ -244,7 +262,7 @@ export async function follow(
               {
                 messageId: message.id, threadId: message.re ?? undefined, words: message.text,
                 ...(peer && { agent: peer }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }),
-                ...(audience && { for: audience }), ...(assignee && { assignee }), ...(open && { open }),
+                ...(audience && { for: audience }), ...(assignee && { assignee }), ...(open && { open }), ...(topicOf(message.channel) && { topic: topicOf(message.channel) }),
               },
               event.cursor,
             );
