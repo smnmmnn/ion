@@ -54,13 +54,21 @@ export function resumePrompt(question: Item, answer: string): string {
 }
 
 export function threadPrompt(thread: Thread, prompt: string): string {
-  return thread.sessionId ? prompt : `Thread: ${thread.name}\n\n${prompt}`;
+  if (thread.sessionId) return prompt;
+  return `Thread: ${thread.name}\n\n${prompt === thread.request ? prompt : `${thread.request}\n\n${prompt}`}`;
 }
+
+export const ALIASES: Record<string, string> = { cursor: "grok-build", "cursor-agent": "grok-build", "grok build": "grok-build", grokbuild: "grok-build" };
+export const agentName = (name?: string) => {
+  const plain = name?.trim().toLowerCase();
+  return plain ? (ALIASES[plain] ?? plain) : undefined;
+};
 
 export class Threads {
   private running = new Map<string, AbortController>();
   private waiting = new Map<string, (answer: string) => void>();
   private queued = new Map<string, string[]>();
+  agents?: () => string[];
 
   constructor(
     private readonly board: Board,
@@ -96,13 +104,24 @@ export class Threads {
   }
 
   async start(name: string, request: string, cwd = this.defaultCwd, from?: string, opts?: { assignee?: string; topic?: string }): Promise<Thread> {
-    const assignee = opts?.assignee?.trim() || "ion";
+    const assignee = agentName(opts?.assignee) || "ion";
+    const known = this.agents?.();
+    if (known && assignee !== "ion" && assignee !== "any" && !known.some((a) => a.toLowerCase() === assignee)) {
+      throw new BoardError(`No agent called "${assignee}" can take work here, so nobody would ever start it. The ones that can: ${known.join(", ") || "none besides Ion"}. Ion on this Mac can do it instead.`);
+    }
     const local = this.runnerFor(assignee);
     const topic = opts?.topic ? { topic: opts.topic } : undefined;
     if (!local) return this.board.startThread(name, request, cwd, from, undefined, { assignee, ...topic });
     const thread = await this.board.startThread(name, request, cwd, from, undefined, topic);
     void this.run(thread.id, request, false, local);
     return thread;
+  }
+
+  async nudge(afterMs: number) {
+    for (const thread of this.board.unclaimed(afterMs)) {
+      const minutes = Math.round(afterMs / 60_000);
+      await this.board.add(thread.id, "failure", `No agent took this for ${thread.assignee === "any" || !thread.assignee ? "any agent" : thread.assignee} within ${minutes} minute${minutes === 1 ? "" : "s"}, so nothing is happening on it. Tell me to go ahead and Ion will do it on this Mac, or stop it.`);
+    }
   }
 
   host(name: string, request: string, by: string, from?: string, opts?: { open?: string; topic?: string }): Promise<Thread> {

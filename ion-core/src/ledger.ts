@@ -78,6 +78,16 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
   const state = (threadId: string, value: ThreadState) => team.label(threadId, { set: { state: value } });
   const channels = new Map<string, string>();
   const names = new Map<string, string>();
+  const unclaimed = new Set<string>();
+  const settle = async (threadId: string, kind: ItemKind, text: string) => {
+    const held = claims.get(threadId);
+    const reason = text.length > 990 ? `${text.slice(0, 990)}…` : text;
+    if (held) {
+      claims.delete(threadId);
+      const task = team.tasks.held(threadId, held);
+      await (kind === "result" ? task.complete(reason) : task.fail(reason)).catch(() => undefined);
+    } else if (unclaimed.delete(threadId)) await team.tasks.cancel(threadId, reason).catch(() => undefined);
+  };
   const claims = new Map<string, { epoch: number; token: string }>();
   return {
     async load() {
@@ -108,6 +118,7 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
           ...(labels.open && { open: labels.open }),
           ...(topicOf(root.channel) && { topic: topicOf(root.channel) }),
         });
+        if (asTask(labels.assignee) && root.task?.state === "ready") unclaimed.add(root.id);
         if (asTask(labels.assignee) && labels.by && (root.task?.state === "claimed" || labels.state === "working")) {
           events.push({ type: "thread.claimed", id: root.id, by: labels.by, at: time(root) });
         }
@@ -155,9 +166,11 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
             if (from) {
               await team.label(from, { set: labels });
               await team.tasks.create({ re: from });
+              unclaimed.add(from);
               return { ...rest, id: from };
             }
             const { task } = await team.tasks.create(channel, { text: fit(draft.request), labels });
+            unclaimed.add(task.id);
             return { ...rest, id: task.id };
           }
           let id = from;
@@ -192,10 +205,15 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
         case "thread.stopped":
           await state(draft.id, "stopped");
           if (tasks.isOwn(draft.id)) await tasks.stopped(draft.id);
-          else await team.tasks.cancel(draft.id, "Stopped.").catch(() => undefined);
+          else {
+            claims.delete(draft.id);
+            unclaimed.delete(draft.id);
+            await team.tasks.cancel(draft.id, "Stopped.").catch(() => undefined);
+          }
           return draft;
         case "thread.claimed": {
           const held = await team.tasks.claim(draft.id);
+          unclaimed.delete(draft.id);
           claims.set(draft.id, { epoch: held.epoch, token: held.token });
           await team.label(draft.id, { set: { by: draft.by, state: "working" } });
           return draft;
@@ -204,6 +222,7 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
           const held = claims.get(draft.id);
           if (held) await team.tasks.held(draft.id, held).release();
           claims.delete(draft.id);
+          unclaimed.add(draft.id);
           await team.label(draft.id, { set: { state: "ready" }, unset: ["by"] });
           return draft;
         }
@@ -215,7 +234,7 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
           if (!draft.for && tasks.isOwn(draft.threadId)) {
             if (draft.kind === "question") await tasks.question(draft.threadId, draft.text);
             else await tasks.finished(draft.threadId, draft.kind, draft.text);
-          }
+          } else if (!draft.for && draft.kind !== "question") await settle(draft.threadId, draft.kind, draft.text);
           return { type: "item.added", at: draft.at, item: { id, threadId: draft.threadId, kind: draft.kind, text: draft.text, at: draft.at, ...(draft.for && { for: draft.for }) } };
         }
         case "item.heard":

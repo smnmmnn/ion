@@ -158,6 +158,11 @@ export class Board {
     return [...this.items.values()].filter((i) => i.for === "agents" && !i.answeredAt && i.at <= cutoff && this.thread(i.threadId).state !== "stopped");
   }
 
+  unclaimed(afterMs: number): Thread[] {
+    const cutoff = this.now() - afterMs;
+    return [...this.threads.values()].filter((t) => t.state === "ready" && t.updatedAt <= cutoff);
+  }
+
   agentsQuestion(threadId: string): Item | undefined {
     for (const item of this.itemsOf(threadId).slice().reverse()) {
       if (item.kind === "question" && item.for === "agents" && !(item.answeredAt && !item.answeredBy)) return item;

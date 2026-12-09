@@ -15,7 +15,7 @@ import { follow, type Inbound } from "./feed.js";
 import { taskMirror } from "./tasks.js";
 import { Light, statusFrame } from "./light.js";
 import { handleMcpHttp, type PeerTools } from "./mcp.js";
-import { GROK, Dispatch, grokBuild } from "./grok.js";
+import { CODEX, GROK, Dispatch, codex, grokBuild } from "./agents.js";
 import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
@@ -100,21 +100,27 @@ const defaultCwd = expand(process.env.ION_DEFAULT_CWD ?? "~");
 const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), defaultCwd);
 await threads.recover();
 const peers = loadPeerTokens(home);
-const grokToken = randomBytes(24).toString("hex");
-peers.set(grokToken, principalOf(GROK));
+const installed = (bin: string) => new Promise<boolean>((resolve) => execFile(bin, ["--version"], { timeout: 10_000 }, (err) => resolve(!err)));
+const peerCli = `${fileURLToPath(new URL("../../ion", import.meta.url))} peer`;
 const grokBin = process.env.ION_GROK_BIN || "grok";
-const grok = new Dispatch(
-  board,
-  GROK,
-  grokBuild({
-    bin: grokBin,
-    peer: `${fileURLToPath(new URL("../../ion", import.meta.url))} peer`,
-    env: { ...process.env, ION_AS: GROK, ION_PEER_TOKEN: grokToken, ION_PORT: String(port) },
-    cwd: defaultCwd,
-    model: process.env.ION_GROK_MODEL || undefined,
-  }),
-);
-await grok.recover();
+const runners = [
+  { handle: GROK, bin: grokBin, make: grokBuild, model: process.env.ION_GROK_MODEL },
+  { handle: CODEX, bin: process.env.ION_CODEX_BIN || "codex", make: codex, model: process.env.ION_CODEX_MODEL },
+];
+const dispatches: Dispatch[] = [];
+for (const runner of runners) {
+  if (!(await installed(runner.bin))) {
+    record("agent.missing", { handle: runner.handle, bin: runner.bin });
+    continue;
+  }
+  const peerToken = randomBytes(24).toString("hex");
+  peers.set(peerToken, principalOf(runner.handle));
+  const env = { ...process.env, ION_AS: runner.handle, ION_PEER_TOKEN: peerToken, ION_PORT: String(port) };
+  const dispatch = new Dispatch(board, runner.handle, runner.make({ bin: runner.bin, peer: peerCli, env, cwd: defaultCwd, model: runner.model || undefined }));
+  await dispatch.recover();
+  dispatches.push(dispatch);
+}
+threads.agents = () => [...new Set([...peers.values()].map((p) => p.handle))];
 const hooks = loadPeerHooks(home);
 const gateway = peerGateway(board, threads, hooks);
 const peerOnline = (peerId: string) => gateway.isWatching(peerId);
@@ -183,6 +189,8 @@ setInterval(() => {
 }, 1000);
 const escalateAfter = Number(process.env.ION_ESCALATE_MINUTES ?? 30) * 60_000;
 setInterval(() => void Promise.all(board.overdue(escalateAfter).map((i) => board.escalate(i.id).catch(() => undefined))), 60_000);
+const unclaimedAfter = Number(process.env.ION_UNCLAIMED_MINUTES ?? 5) * 60_000;
+setInterval(() => void threads.nudge(unclaimedAfter).catch(() => undefined), 60_000);
 
 const cursorFile = join(home, "board.cursor");
 const typed = async (inbound: Inbound, cursor: string) => {
@@ -268,7 +276,7 @@ cleanup = () => {
   followStop.abort();
   light?.close();
   threads.abortAll();
-  grok.abortAll();
+  for (const dispatch of dispatches) dispatch.abortAll();
   sockets.close();
   server.close();
 };

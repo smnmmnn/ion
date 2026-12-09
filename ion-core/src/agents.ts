@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { same, sameHandle, type Board, type BoardEvent, type Thread } from "./board.js";
-import { THREAD_PROMPT } from "./threads.js";
+import { RESUMED, THREAD_PROMPT } from "./threads.js";
 
 export const GROK = "grok-build";
+export const CODEX = "codex";
 
 export interface Turn {
   thread: Thread;
@@ -13,9 +14,9 @@ export interface Turn {
   signal: AbortSignal;
 }
 
-export type Agent = (turn: Turn) => Promise<string>;
+export type Agent = (turn: Turn) => Promise<string | { text: string; session: string }>;
 
-const INTERRUPTED = "This was cut off when Ion restarted. Tell me to continue and I'll pick it up where it stopped.";
+const INTERRUPTED = "This was cut off twice by Ion restarting, so I stopped. Tell me to continue and I'll pick it up where it stopped.";
 
 export class Dispatch {
   private running = new Map<string, AbortController>();
@@ -31,8 +32,10 @@ export class Dispatch {
 
   async recover() {
     for (const thread of [...this.board.threads.values()]) {
-      if (this.mine(thread) && thread.state === "working") await this.board.add(thread.id, "failure", INTERRUPTED);
-      else if (this.forMe(thread)) await this.take(thread.id);
+      if (this.mine(thread) && thread.state === "working") {
+        if (thread.lastTold?.words === RESUMED) await this.board.add(thread.id, "failure", INTERRUPTED);
+        else await this.board.told(thread.id, RESUMED);
+      } else if (this.forMe(thread)) await this.take(thread.id);
     }
   }
 
@@ -98,7 +101,9 @@ export class Dispatch {
     const before = new Set(this.board.itemsOf(threadId).map((i) => i.id));
     let outcome: { kind: "result" | "failure"; text: string };
     try {
-      const text = await this.agent({ thread, prompt, session, first, signal: abort.signal });
+      const said = await this.agent({ thread, prompt, session, first, signal: abort.signal });
+      const text = typeof said === "string" ? said : said.text;
+      if (typeof said !== "string" && said.session !== session && !abort.signal.aborted) await this.board.setSession(threadId, said.session);
       outcome = { kind: "result", text: text.trim() || "Finished, with nothing to report." };
     } catch (err) {
       outcome = { kind: "failure", text: `It stopped with an error: ${err instanceof Error ? err.message : String(err)}` };
@@ -113,10 +118,10 @@ export class Dispatch {
   }
 }
 
-export function grokPrompt(thread: Thread, peer: string): string {
+export function agentPrompt(thread: Thread, peer: string, who: string): string {
   const ask = THREAD_PROMPT.replaceAll("use the ask tool", "ask them on the board").replaceAll("with the ask tool", "on the board");
   return `${ask}
-- You are Grok Build, and you host the thread "${thread.name}" (${thread.id}) on Ion's board. Other agents work on the same board.
+- You are ${who}, and you host the thread "${thread.name}" (${thread.id}) on Ion's board. Other agents work on the same board.
 - To ask the user: run ${peer} post ${thread.id} question "<the question>" --for user, then end your turn with one short line. Ion brings you their answer in this session. For a question the other agents can answer, use --for agents instead.
 - Your final message is posted to the thread for you. Never post a result or failure yourself.
 - To see or help with other work: ${peer} board, ${peer} read <thread>, ${peer} answer <question id> "<words>", ${peer} tell <thread> "<words>". Never answer a question that is for the user.
@@ -137,12 +142,40 @@ export function grokText(stdout: string): string {
 export function grokBuild(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv; cwd: string; model?: string }): Agent {
   return (turn) =>
     new Promise((resolve, reject) => {
-      const prompt = turn.first ? grokPrompt(turn.thread, opts.peer) + turn.prompt : turn.prompt;
+      const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Grok Build") + turn.prompt : turn.prompt;
       const args = ["-p", prompt, "-s", turn.session, "--cwd", turn.thread.cwd || opts.cwd, "--output-format", "json", "--always-approve", "--no-auto-update", "--no-alt-screen"];
       if (opts.model) args.push("-m", opts.model);
       execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (!err) return resolve(grokText(stdout));
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("Grok Build isn't installed on this Mac, or isn't on Ion's PATH"));
+        reject(new Error(stderr.trim().split("\n").at(-1) || err.message));
+      });
+    });
+}
+
+export function codexOut(stdout: string): { session?: string; text?: string } {
+  let session: string | undefined;
+  let text: string | undefined;
+  for (const line of stdout.split("\n")) {
+    try {
+      const event = JSON.parse(line) as { type?: string; thread_id?: string; item?: { type?: string; text?: string } };
+      if (event.type === "thread.started" && event.thread_id) session = event.thread_id;
+      if (event.type === "item.completed" && event.item?.type === "agent_message" && event.item.text) text = event.item.text;
+    } catch {}
+  }
+  return { session, text };
+}
+
+export function codex(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv; cwd: string; model?: string }): Agent {
+  return (turn) =>
+    new Promise((resolve, reject) => {
+      const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Codex") + turn.prompt : turn.prompt;
+      const args = ["exec", "-C", turn.thread.cwd || opts.cwd, "--sandbox", "workspace-write", "--skip-git-repo-check", ...(opts.model ? ["-m", opts.model] : [])];
+      args.push(...(turn.first ? ["--json", prompt] : ["resume", turn.session, "--json", prompt]));
+      execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const out = codexOut(stdout);
+        if (!err) return resolve({ text: out.text ?? stdout.trim(), session: out.session ?? turn.session });
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("Codex isn't installed on this Mac, or isn't on Ion's PATH"));
         reject(new Error(stderr.trim().split("\n").at(-1) || err.message));
       });
     });

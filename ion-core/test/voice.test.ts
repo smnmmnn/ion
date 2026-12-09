@@ -279,7 +279,7 @@ test("voice start with agent leaves work ready, and show opens a peer link or sa
     bye: () => undefined,
   });
   const ready = await voice.call("start", JSON.stringify({ name: "Fix CI", request: "Fix the failing checks.", agent: "codex" }));
-  assert.match(ready, /on the board for codex/);
+  assert.match(ready, /Handed "[^"]+" to codex/);
   assert.equal(fake.runs.length, 0);
   assert.equal(board.find("Fix CI")?.state, "ready");
   await board.claim(board.find("Fix CI")!.id, "codex");

@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { BoardError, type Board, type Thread } from "./board.js";
 import { spoken } from "./ear.js";
 import { topicName } from "./ledger.js";
-import { GROK } from "./grok.js";
 import type { Effect } from "./light.js";
 import type { Threads } from "./threads.js";
 
@@ -134,7 +133,7 @@ export class Voice {
         undefined,
         { ...(agent && { assignee: agent === "any agent" ? "any" : agent }), ...(topicName(args.channel) && { topic: topicName(args.channel) }) },
       );
-      if (started.state === "ready" && started.assignee !== GROK) return `Put "${started.name}" on the board for ${started.assignee}.`;
+      if (started.assignee) return `Handed "${started.name}" to ${started.assignee === "any" ? "any agent" : started.assignee}. Its outcome will come from the board; if nobody takes it within a few minutes, that comes back to the user too.`;
       return `Started "${started.name}". Its outcome will come from the board.`;
     }
     if (name === "bye") {
