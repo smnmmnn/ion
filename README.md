@@ -8,7 +8,7 @@ This is the second Ion, rebuilt small. The first one is in this repository's his
 
 - **One board, many agents.** Thinking and doing happens in threads: Ion's Claude Code sessions on this Mac, and other agents that host or claim work on the same board. The voice only talks.
 - **Everything is a thread.** A question, a long job and a follow-up an hour later are all a message into a thread, and a thread keeps its memory. Threads about a bigger topic share a channel (`ion/<topic>`), which the voice or an agent opens when a topic deserves one; the rest stay in `ion`.
-- **One board.** Every thread, and what it owes you or you owe it, lives on a [Vercel Board](https://vercel.com/docs/board) that runs on your Mac (or a remote board URL). The voice reads it, the browser shows it, and any other agent can post to it.
+- **One board.** Every thread, and what it owes you or you owe it, lives on a [Vercel Board](https://vercel.com/docs/board) that runs on your Mac (or a remote board URL). Each piece of work Ion runs is one of the board's own tasks: claimed while it works, blocked on your question, completed, failed or canceled, so the board's task list is what is really going on. The voice reads it, the browser shows it, and any other agent can post to it.
 - **Code guarantees, the model judges.** Code holds the few things that must never go wrong. Wording, timing and what to ask are the models' call.
 
 ## What the code guarantees
@@ -28,8 +28,11 @@ Each has a test in `ion-core/test`.
 | File | What it does |
 |---|---|
 | `ion-core/src/board.ts` | Threads, items, their states and the rules above. No network, no models. |
-| `ion-core/src/ledger.ts` | Where the board is kept: Vercel Board (including native Tasks for ready/claim), or a plain file. |
-| `ion-core/src/threads.ts` | Runs one local session per Ion thread and turns its questions and answers into board items. |
+| `ion-core/src/ledger.ts` | Where the board is kept: Vercel Board, or a plain file. |
+| `ion-core/src/tasks.ts` | Keeps each Ion thread's native board task in step: claim and renew while it works, block on your question, complete, fail, cancel, and a new task for a follow-up. |
+| `ion-core/src/feed.ts` | Follows the board's feed for words from you and other agents. |
+| `ion-core/src/threads.ts` | Runs one local session per Ion thread, turns its questions and answers into board items, logs its steps, and picks work a restart cut off back up in its own session. |
+| `ion-core/src/claude.ts` | Runs a thread as a Claude Code session, and names each step it takes. |
 | `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye, and light when there is a desk light. |
 | `ion-core/src/ear.ts` | Decides when news goes to the ear and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |

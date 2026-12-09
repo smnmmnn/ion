@@ -10,13 +10,16 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { Board, BoardError, type Thread } from "./board.js";
 import { boardTarget } from "./board-url.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
-import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
+import { PROFILE, vercelLedger } from "./ledger.js";
+import { follow, type Inbound } from "./feed.js";
+import { taskMirror } from "./tasks.js";
 import { Light, statusFrame } from "./light.js";
 import { handleMcpHttp, type PeerTools } from "./mcp.js";
 import { loadPeerTokens, peerGateway, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
-import { Threads, claudeRunner, openLink, terminalCommand } from "./threads.js";
+import { claudeRunner } from "./claude.js";
+import { Threads, openLink, terminalCommand } from "./threads.js";
 import { LIGHT_TOOL, TOOLS, Voice, mintSession, sessionUpdate } from "./voice.js";
 
 try {
@@ -34,6 +37,8 @@ mkdirSync(home, { recursive: true });
 const tokenFile = join(home, "token");
 if (!existsSync(tokenFile)) writeFileSync(tokenFile, randomBytes(24).toString("hex") + "\n", { mode: 0o600 });
 const token = readFileSync(tokenFile, "utf8").trim();
+const claimFile = join(home, "claim-secret");
+if (!existsSync(claimFile)) writeFileSync(claimFile, randomBytes(32).toString("hex") + "\n", { mode: 0o600 });
 
 const record = (event: string, data: Record<string, unknown> = {}) =>
   appendFileSync(join(home, "record.jsonl"), JSON.stringify({ t: new Date().toISOString(), event, ...data }) + "\n", { mode: 0o600 });
@@ -89,7 +94,7 @@ const connect = async () => {
 };
 const team = await connect();
 
-const board = await Board.open(vercelLedger(team));
+const board = await Board.open(vercelLedger(team, taskMirror(team, readFileSync(claimFile, "utf8").trim(), (err) => record("tasks.error", { error: String(err) }))));
 const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd })), expand(process.env.ION_DEFAULT_CWD ?? "~"));
 await threads.recover();
 const peers = loadPeerTokens(home);

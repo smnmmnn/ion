@@ -1,6 +1,7 @@
 import type { Board as VercelBoard, MessageView } from "@vercel/board";
 import { BoardError, same, type Audience, type Board } from "./board.js";
-import { PROFILE, agentOf, channelFor, channelsOf, inside, isKind, topicOf, type Inbound } from "./ledger.js";
+import { PROFILE, agentOf, channelFor, channelsOf, inside, isKind, topicOf } from "./ledger.js";
+import type { Inbound } from "./feed.js";
 import { nameFor, type Threads } from "./threads.js";
 
 export type Peer = Pick<VercelBoard, "post" | "reply" | "label" | "threads" | "thread" | "tasks" | "channels">;

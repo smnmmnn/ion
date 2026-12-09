@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 import type { Board as VercelBoard, MessageView } from "@vercel/board";
 import type { BoardEvent, Draft, Item, ItemKind, Ledger, ThreadState } from "./board.js";
+import { taskMirror, type TaskMirror } from "./tasks.js";
 
 export function fileLedger(file: string): Ledger {
   const seen = new Set<string>();
@@ -73,8 +74,10 @@ export const agentOf = (message: MessageView): string | undefined => {
 const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
 const asTask = (assignee?: string) => Boolean(assignee && assignee !== "ion");
 
-export function vercelLedger(team: Team): Ledger {
+export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): Ledger {
   const state = (threadId: string, value: ThreadState) => team.label(threadId, { set: { state: value } });
+  const channels = new Map<string, string>();
+  const names = new Map<string, string>();
   const claims = new Map<string, { epoch: number; token: string }>();
   return {
     async load() {
@@ -90,6 +93,9 @@ export function vercelLedger(team: Team): Ledger {
       for (const root of roots) {
         const labels = root.labels ?? {};
         if (!labels.name) continue;
+        channels.set(root.id, root.channel);
+        names.set(root.id, labels.name);
+        if (!labels.by && !asTask(labels.assignee)) tasks.own(root.id, labels.run);
         events.push({
           type: "thread.started",
           id: root.id,
@@ -115,6 +121,8 @@ export function vercelLedger(team: Team): Ledger {
             const item: Item = { id: reply.id, threadId: root.id, kind: tags.kind, text: reply.text, at: time(reply), ...(tags.kind === "question" && tags.for === "agents" && { for: "agents" as const }) };
             events.push({ type: "item.added", item, at: item.at });
             if (tags.heard) heard.push({ type: "item.heard", id: reply.id, at: item.at });
+          } else if (tags.kind === "step") {
+            events.push({ type: "thread.step", id: root.id, text: reply.text, at: time(reply) });
           } else if (tags.kind === "told") {
             events.push({ type: "thread.told", id: root.id, words: reply.text, at: time(reply) });
           } else if (tags.kind === "answer" && tags.to) {
@@ -152,8 +160,19 @@ export function vercelLedger(team: Team): Ledger {
             const { task } = await team.tasks.create(channel, { text: fit(draft.request), labels });
             return { ...rest, id: task.id };
           }
+          let id = from;
           if (from) await team.label(from, { set: labels });
-          const id = from ?? (await team.post(channel, { text: fit(draft.request), labels })).id;
+          if (!draft.by) {
+            if (from) await team.tasks.create({ re: from }).catch(() => undefined);
+            else id = (await team.tasks.create(channel, { text: fit(draft.request), labels })).task.id;
+          } else id ??= (await team.post(channel, { text: fit(draft.request), labels })).id;
+          if (!id) throw new Error("The thread could not be written.");
+          channels.set(id, channel);
+          names.set(id, draft.name);
+          if (!draft.by) {
+            tasks.own(id);
+            await tasks.started(id);
+          }
           return { ...rest, id };
         }
         case "thread.session":
@@ -164,10 +183,16 @@ export function vercelLedger(team: Team): Ledger {
           if (from) await team.label(from, { set: { kind: "told" } });
           else await team.reply(draft.id, { text: fit(draft.words), labels: { kind: "told" } });
           await state(draft.id, "working");
+          if (tasks.isOwn(draft.id)) await tasks.working(draft.id, channels.get(draft.id) ?? CHANNEL, `Follow-up on "${names.get(draft.id) ?? "a thread"}": ${draft.words}`);
           return rest;
         }
+        case "thread.step":
+          await team.reply(draft.id, { text: fit(draft.text), labels: { kind: "step" } });
+          return draft;
         case "thread.stopped":
           await state(draft.id, "stopped");
+          if (tasks.isOwn(draft.id)) await tasks.stopped(draft.id);
+          else await team.tasks.cancel(draft.id, "Stopped.").catch(() => undefined);
           return draft;
         case "thread.claimed": {
           const held = await team.tasks.claim(draft.id);
@@ -187,6 +212,10 @@ export function vercelLedger(team: Team): Ledger {
           const id = draft.from ?? (await team.reply(draft.threadId, { text: fit(draft.text), labels })).id;
           if (draft.from) await team.label(draft.from, { set: labels });
           if (!draft.for) await state(draft.threadId, STATE_AFTER[draft.kind]);
+          if (!draft.for && tasks.isOwn(draft.threadId)) {
+            if (draft.kind === "question") await tasks.question(draft.threadId, draft.text);
+            else await tasks.finished(draft.threadId, draft.kind, draft.text);
+          }
           return { type: "item.added", at: draft.at, item: { id, threadId: draft.threadId, kind: draft.kind, text: draft.text, at: draft.at, ...(draft.for && { for: draft.for }) } };
         }
         case "item.heard":
@@ -198,6 +227,7 @@ export function vercelLedger(team: Team): Ledger {
           else await team.reply(draft.threadId, { text: fit(draft.answer), labels });
           await team.label(draft.id, { set: { answered: draft.by ?? "user" } });
           if (draft.for === "user") await state(draft.threadId, "working");
+          if (draft.for === "user" && tasks.isOwn(draft.threadId)) await tasks.answered(draft.threadId);
           return { type: "item.answered", id: draft.id, answer: draft.answer, at: draft.at, ...(draft.by && { by: draft.by }) };
         }
         case "item.escalated": {
@@ -206,76 +236,10 @@ export function vercelLedger(team: Team): Ledger {
           else await team.reply(draft.threadId, { text: "Nobody answered this in time, so it goes to the user.", labels });
           await team.label(draft.id, { set: { escalated: "yes" } });
           await state(draft.threadId, "needs_you");
+          if (tasks.isOwn(draft.threadId)) await tasks.question(draft.threadId, "A question the agents handed to the user.");
           return { type: "item.escalated", id: draft.id, at: draft.at };
         }
       }
     },
   };
-}
-
-export interface Inbound {
-  messageId: string;
-  threadId?: string;
-  words: string;
-  agent?: string;
-  kind?: string;
-  title?: string;
-  to?: string;
-  for?: string;
-  assignee?: string;
-  open?: string;
-  topic?: string;
-}
-
-const pause = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal?.aborted) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    }, { once: true });
-  });
-
-export async function follow(
-  team: Team,
-  after: string | undefined,
-  onWords: (inbound: Inbound, cursor: string) => Promise<void>,
-  signal?: AbortSignal,
-  onError?: (err: unknown) => void,
-  retryMs = 1000,
-) {
-  let cursor = after;
-  let delay = retryMs;
-  while (!signal?.aborted) {
-    try {
-      for await (const event of team.events({ after: cursor }, { signal })) {
-        delay = retryMs;
-        const message = event.message;
-        if (event.type === "message.posted" && message && inside(message.channel) && message.text.trim()) {
-          const agent = agentOf(message);
-          const { kind, name, title, to, for: audience, by, assignee, open } = message.labels ?? {};
-          const peer = (by && by !== PROFILE ? by : agent) ?? undefined;
-          const spoofed = Boolean(peer && (peer.toLowerCase() === "user" || peer.toLowerCase().startsWith("user/")));
-          if (!spoofed && !(agent === PROFILE || name || (kind && !agent))) {
-            await onWords(
-              {
-                messageId: message.id, threadId: message.re ?? undefined, words: message.text,
-                ...(peer && { agent: peer }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }),
-                ...(audience && { for: audience }), ...(assignee && { assignee }), ...(open && { open }), ...(topicOf(message.channel) && { topic: topicOf(message.channel) }),
-              },
-              event.cursor,
-            );
-          }
-        }
-        cursor = event.cursor;
-      }
-    } catch (err) {
-      if (signal?.aborted) return;
-      onError?.(err);
-    }
-    if (signal?.aborted) return;
-    await pause(delay, signal);
-    delay = Math.min(delay * 2, 10_000);
-  }
 }

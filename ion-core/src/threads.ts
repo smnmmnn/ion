@@ -1,5 +1,3 @@
-import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
-import { z } from "zod";
 import { Board, BoardError, type Audience, type Item, type Thread } from "./board.js";
 
 export interface Run {
@@ -9,6 +7,7 @@ export interface Run {
   ask(question: string, audience?: Audience): Promise<string>;
   mayAct(): boolean;
   onSession(sessionId: string): void;
+  step(text: string): void;
 }
 
 export type Runner = (run: Run) => Promise<string>;
@@ -21,8 +20,9 @@ export const THREAD_PROMPT = `You are working for the user through Ion. They are
 - Don't ask about local work that can be undone.
 - Other threads may be working in the same folders right now. In a git repository, look at its status first. Commit, merge or push only changes you made; if there are changes that aren't yours, work in your own git worktree and branch, and never commit or push theirs without asking.`;
 
-const ASK_FIRST = "This leaves the Mac or can't be undone, and the user hasn't been asked in this run. Ask them with the ask tool, in plain words about the outcome, then act on what they say.";
-const INTERRUPTED = "This was cut off when Ion restarted. Tell me to continue and I'll pick it up where it stopped.";
+export const ASK_FIRST = "This leaves the Mac or can't be undone, and the user hasn't been asked in this run. Ask them with the ask tool, in plain words about the outcome, then act on what they say.";
+const INTERRUPTED = "This was cut off twice by Ion restarting, so I stopped. Tell me to continue and I'll pick it up where it stopped.";
+export const RESUMED = "Ion restarted while you were working, which cut you off. Carry on from where you stopped. If the restart was what you were doing, check that Ion is back and report.";
 
 const OUTWARD_TOOL = /^mcp__.*(send|reply|forward|post|publish|schedule|delete|trash|remove|pay|purchase|book|invite|respond)/i;
 const OUTWARD_SHELL = /\bgit\s+push\b|\bgh\s+(pr|release|issue)\s+(create|merge|close|comment)\b|\b(npm|pnpm|yarn)\s+publish\b|\brm\s+-\w*[rf]|\bsudo\b|osascript.*\b(send|delete)\b/i;
@@ -79,7 +79,14 @@ export class Threads {
 
   async recover() {
     for (const thread of [...this.board.threads.values()]) {
-      if (thread.state === "working" && !thread.by) await this.board.add(thread.id, "failure", INTERRUPTED);
+      if (thread.state !== "working" || thread.by) continue;
+      if (thread.lastTold?.words === RESUMED) {
+        await this.board.add(thread.id, "failure", INTERRUPTED);
+        continue;
+      }
+      this.running.set(thread.id, new AbortController());
+      await this.board.told(thread.id, RESUMED);
+      void this.run(thread.id, thread.sessionId ? RESUMED : thread.request);
     }
   }
 
@@ -168,6 +175,7 @@ export class Threads {
         ask: (question, audience) => this.ask(threadId, question, abort, audience),
         mayAct: () => cleared || this.board.itemsOf(threadId).some((i) => (i.answeredAt ?? 0) >= startedAt && !i.answeredBy),
         onSession: (sessionId) => void this.board.setSession(threadId, sessionId),
+        step: (text) => void this.board.step(threadId, text).catch(() => undefined),
       });
       outcome = { kind: "result", text: text.trim() || "Finished, with nothing to report." };
     } catch (err) {
@@ -192,56 +200,4 @@ export class Threads {
     const item = await this.board.add(threadId, "question", question, undefined, audience);
     return new Promise((resolve) => this.waiting.set(item.id, resolve));
   }
-}
-
-export function claudeRunner(model?: string, spent?: (thread: Thread, usd: number) => void): Runner {
-  return async (run) => {
-    const ion = createSdkMcpServer({
-      name: "ion",
-      tools: [
-        tool(
-          "ask",
-          "Ask one question and wait for the answer. Default for is the user (by voice). Use for agents when another agent on the board should answer; that is never spoken and never unlocks leaving the Mac.",
-          {
-            question: z.string().describe("The question, in plain spoken words, about the outcome."),
-            for: z.enum(["user", "agents"]).optional().describe('Who should answer: "user" (default) or "agents".'),
-          },
-          async ({ question, for: audience }) => {
-            const answer = await run.ask(question, audience ?? "user");
-            const who = (audience ?? "user") === "agents" ? "An agent" : "The user";
-            return { content: [{ type: "text" as const, text: `${who} answered: "${answer}"` }] };
-          },
-          { alwaysLoad: true },
-        ),
-      ],
-    });
-    const session = query({
-      prompt: threadPrompt(run.thread, run.prompt),
-      options: {
-        cwd: run.thread.cwd,
-        abortController: run.abort,
-        resume: run.thread.sessionId,
-        permissionMode: "default",
-        canUseTool: async (toolName, input) =>
-          leavesTheRoom(toolName, input) && !run.mayAct() ? { behavior: "deny", message: ASK_FIRST } : { behavior: "allow", updatedInput: input },
-        systemPrompt: { type: "preset", preset: "claude_code", append: THREAD_PROMPT },
-        model,
-        mcpServers: { ion },
-        disallowedTools: ["AskUserQuestion"],
-        extraArgs: { chrome: null },
-        title: run.thread.sessionId ? undefined : `[ion] ${run.thread.name}`,
-      },
-    });
-    let result: string | undefined;
-    for await (const message of session) {
-      if (message.type === "system" && message.subtype === "init") run.onSession(message.session_id);
-      if (message.type === "result") {
-        spent?.(run.thread, message.total_cost_usd);
-        if (message.subtype !== "success") throw new Error(message.subtype.replaceAll("_", " "));
-        result = message.result;
-      }
-    }
-    if (result === undefined) throw new Error("the session ended without an answer");
-    return result;
-  };
 }
