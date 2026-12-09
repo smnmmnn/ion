@@ -3,7 +3,7 @@ import { title, type Board, type Item } from "./board.js";
 export type VoiceState = "idle" | "listening" | "user_speaking" | "agent_speaking";
 
 export type EarMessage =
-  | { type: "hello"; version: string }
+  | { type: "hello"; version: string; kind?: string }
   | { type: "headset"; connected: boolean }
   | { type: "voice_state"; state: VoiceState }
   | { type: "tool_call"; callId: string; name: string; arguments: string }
@@ -48,6 +48,8 @@ interface Flight {
 }
 
 export class Delivery {
+  kind = "mac";
+  usedAt = 0;
   connected = false;
   headset = false;
   micTaken = false;
@@ -58,10 +60,23 @@ export class Delivery {
   private notBefore = 0;
   private awaySince?: number;
 
-  constructor(private readonly board: Board, private readonly send: (message: CoreMessage) => void, private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly board: Board,
+    private readonly send: (message: CoreMessage) => void,
+    private readonly now: () => number = Date.now,
+    private readonly mayAnnounce: (ear: Delivery) => boolean = () => true,
+  ) {}
 
   get conversation(): boolean {
     return this.connected && this.state !== "idle";
+  }
+
+  get busy(): boolean {
+    return Boolean(this.flight);
+  }
+
+  get reachable(): boolean {
+    return this.connected && !this.micTaken && (this.state === "listening" || (this.state === "idle" && this.headset));
   }
 
   talkedOver(id: string): boolean {
@@ -87,6 +102,7 @@ export class Delivery {
         break;
       case "voice_state":
         this.state = message.state;
+        if (message.state === "listening" || message.state === "user_speaking") this.usedAt = this.now();
         if (quiet(message.state)) {
           this.quietSince = this.now();
           if (this.flight?.spoke) this.landed();
@@ -123,8 +139,7 @@ export class Delivery {
   tick() {
     const now = this.now();
     if (this.flight && now - this.flight.at > GIVE_UP_MS) this.notHeard();
-    if (!this.connected || this.micTaken || this.flight || now < this.notBefore) return;
-    if (!(this.state === "listening" || (this.state === "idle" && this.headset))) return;
+    if (!this.reachable || this.flight || now < this.notBefore || !this.mayAnnounce(this)) return;
     if (now - this.quietSince < QUIET_MS) return;
     const item = this.board.unheard().find((i) => !this.held.has(i.id));
     if (!item) return;
@@ -161,5 +176,46 @@ export class Delivery {
     if (!this.flight) return;
     this.flight = undefined;
     this.notBefore = Math.max(this.notBefore, this.now() + RETRY_MS);
+  }
+}
+
+export class Ears {
+  private readonly all = new Map<Delivery, () => void>();
+
+  constructor(private readonly board: Board, private readonly now: () => number = Date.now) {}
+
+  get conversation(): boolean {
+    return [...this.all.keys()].some((ear) => ear.conversation);
+  }
+
+  get kinds(): string[] {
+    return [...this.all.keys()].map((ear) => ear.kind);
+  }
+
+  add(send: (message: CoreMessage) => void, drop: () => void = () => undefined): Delivery {
+    const ear = new Delivery(this.board, send, this.now, (asking) => asking === this.inUse());
+    ear.connected = true;
+    this.all.set(ear, drop);
+    return ear;
+  }
+
+  hello(ear: Delivery, kind = "mac") {
+    ear.kind = kind;
+    for (const [other, drop] of this.all) if (other !== ear && other.kind === kind) drop();
+  }
+
+  remove(ear: Delivery) {
+    this.all.delete(ear);
+    ear.disconnected();
+    this.tick();
+  }
+
+  inUse(): Delivery | undefined {
+    const recent = [...this.all.keys()].sort((a, b) => b.usedAt - a.usedAt);
+    return recent.find((ear) => ear.busy) ?? recent.find((ear) => ear.conversation) ?? recent.find((ear) => ear.reachable);
+  }
+
+  tick() {
+    for (const ear of this.all.keys()) ear.tick();
   }
 }
