@@ -2,15 +2,16 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BoardError, type Board, type Thread } from "./board.js";
 import { spoken } from "./ear.js";
+import type { Effect } from "./light.js";
 import type { Threads } from "./threads.js";
 
 export const INSTRUCTIONS = `You are Ion, the voice of the user's Mac. They are away from the screen, often walking, and get work done by talking with you.
 
-All work happens in threads. A thread is a Claude Code session on the Mac with the user's apps, accounts, connectors, skills and browser. It can do nearly anything a person at that Mac could, and it remembers its own history. You do no work yourself and you don't know what is possible; the threads do. Never say something can't be done: start a thread and let it find out.
+Work happens in threads on the board. Ion's own threads run as Claude Code on this Mac with the user's apps, accounts, connectors, skills and browser. Other agents on the board (Codex, Grok, and others) can also host or claim threads. You do no work yourself and you don't know what is possible; the threads and agents do. Never say something can't be done: start a thread and let it find out.
 
-- A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, and spell out what "it", "they" or "that company" means from this conversation, because the thread can't hear it. When the new work replaces a thread that waits for an answer, stop that thread.
+- A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, and spell out what "it", "they" or "that company" means from this conversation, because the thread can't hear it. When the new work replaces a thread that waits for an answer, stop that thread. Only set agent when the user names a specific agent like "codex" or "grok", or says "any agent"; omit it for Ion on this Mac.
 - Anything about an existing thread, whether a follow-up, a correction, a request for more detail or the answer to its question: tell, with the user's own words. Continue a thread rather than start a new one when it is the same piece of work.
-- Where things stand: board. Call it when they ask what is running, finished or waiting, or when you aren't sure.
+- Where things stand: board. Call it when they ask what is running, finished, ready or waiting, or when you aren't sure.
 - A thread's question for the user is theirs to answer. Ask it as it is, wait, and pass on their words as they said them: a one-word yes stays one word, and never add a choice they didn't make. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask.
 - When you are given news from the board, name the thread, then what happened, in a sentence or two; they ask for more. Several things at once: one at a time, questions first. If they react to a result, pass their words to that thread with tell; don't make up questions of your own. News marked NEEDS THE USER is a question or decision waiting for them: say plainly that it needs them before you ask it, so it is never mistaken for something finished.
 - If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", "we solved that", a question about it), call board with heard set to that thread and don't say it again. If not, say it again. Until you do one or the other, it comes back the next time you talk.
@@ -24,13 +25,14 @@ export const TOOLS = [
   {
     type: "function",
     name: "start",
-    description: "Open a new thread of work on the Mac. Returns at once; the outcome comes back from the board later.",
+    description: "Open a new thread of work. Default is Ion on this Mac. Returns at once; the outcome comes back from the board later.",
     parameters: {
       type: "object",
       properties: {
         name: text("Two to four spoken words the user would recognise it by, like 'Joachim reply'."),
         request: text("What the user wants, in their own words, with every detail they gave."),
         project: text("Only when the user names a code project: its folder name."),
+        agent: text("Only when the user names a specific agent like 'codex' or 'grok', or says 'any agent'; omit for Ion on this Mac."),
       },
       required: ["name", "request"],
     },
@@ -53,7 +55,7 @@ export const TOOLS = [
     description: "Put a thread on the Mac's screen, for when the user wants to look or take over by hand.",
     parameters: {
       type: "object",
-      properties: { thread, where: { type: "string", enum: ["board", "session"], description: "board: the thread with its results and questions, to read or type into. session: the live Claude Code session in Terminal, to take over by hand." } },
+      properties: { thread, where: { type: "string", enum: ["board", "session"], description: "board: the thread with its results and questions. session: the host's live session or open link, when there is one." } },
       required: ["thread"],
     },
   },
@@ -71,6 +73,21 @@ export const TOOLS = [
   },
 ];
 
+export const LIGHT_TOOL = {
+  type: "function",
+  name: "light",
+  description: "Put a small picture on the user's desk light, a 5x5 grid of LEDs, for a few seconds. Yours to use or not, for instance as you give news. Afterwards it goes back to showing the threads.",
+  parameters: {
+    type: "object",
+    properties: {
+      rows: { type: "array", items: { type: "string" }, description: "Five rows of five letters, top to bottom. r red, o orange, y yellow, g green, c cyan, b blue, p purple, m pink, w white, . off." },
+      effect: { type: "string", enum: ["steady", "breathe", "flash"] },
+      seconds: { type: "number", description: "How long it stays, 2 to 30. Default 8." },
+    },
+    required: ["rows"],
+  },
+};
+
 export interface VoiceDeps {
   board: Board;
   threads: Threads;
@@ -80,6 +97,7 @@ export interface VoiceDeps {
   show(thread: Thread, session: boolean): Promise<void>;
   bye(): void;
   peerOnline?(peerId: string): boolean;
+  light?(rows: string[], effect: Effect, seconds: number): void;
 }
 
 export class Voice {
@@ -92,6 +110,7 @@ export class Voice {
   async call(name: string, rawArguments: string): Promise<string> {
     try {
       const args = JSON.parse(rawArguments || "{}") as Record<string, string | undefined>;
+      if (name === "light") return this.light(args as unknown as { rows?: string[]; effect?: Effect; seconds?: number });
       return await this.run(name, args);
     } catch (err) {
       if (err instanceof BoardError) return err.message;
@@ -104,7 +123,15 @@ export class Voice {
     if (name === "start") {
       if (!args.request?.trim()) return "There was no request to start. Ask the user what they want.";
       const folder = args.project ? join(this.deps.projectsRoot, args.project) : undefined;
-      const started = await threads.start(args.name ?? "untitled", args.request, folder && existsSync(folder) ? folder : undefined);
+      const agent = args.agent?.trim();
+      const started = await threads.start(
+        args.name ?? "untitled",
+        args.request,
+        folder && existsSync(folder) ? folder : undefined,
+        undefined,
+        agent ? { assignee: agent === "any agent" ? "any" : agent } : undefined,
+      );
+      if (started.state === "ready") return `Put "${started.name}" on the board for ${started.assignee}.`;
       return `Started "${started.name}". Its outcome will come from the board.`;
     }
     if (name === "bye") {
@@ -167,14 +194,28 @@ export class Voice {
     if (name === "show") {
       const session = args.where === "session";
       if (session && threads.isRunning(found.id)) await threads.stop(found.id);
-      await this.deps.show(found, session);
-      return session ? `"${found.name}" is open as a live session in Terminal. It is the user's to drive now; tell picks it up again.` : `"${found.name}" is on the screen.`;
+      try {
+        await this.deps.show(found, session);
+      } catch (err) {
+        if (err instanceof BoardError) return err.message;
+        throw err;
+      }
+      if (!session) return `"${found.name}" is on the screen.`;
+      if (found.open) return `"${found.name}" is open.`;
+      return `"${found.name}" is open as a live session in Terminal. It is the user's to drive now; tell picks it up again.`;
     }
     if (name === "stop") {
       await threads.stop(found.id);
       return `"${found.name}" is stopped.`;
     }
     return `There is no tool called ${name}.`;
+  }
+
+  private light({ rows, effect, seconds }: { rows?: string[]; effect?: Effect; seconds?: number }): string {
+    if (!this.deps.light) return "There is no desk light connected.";
+    if (!Array.isArray(rows) || !rows.length) return "A picture needs rows.";
+    this.deps.light(rows.map(String), effect ?? "steady", Number(seconds ?? 8));
+    return "It's on the light.";
   }
 
   private cutNews(threadId: string): string[] {
@@ -187,7 +228,7 @@ export class Voice {
 
 export const TRANSCRIBE_HINT = "Someone talking to Ion, their voice assistant, mostly in English, sometimes German or Danish. Words they use: Ion, Claude, Claude Code, Codex, Grok Bot, the board, thread, task, tasks, skill, FDE, WhatsApp, LinkedIn, merge, push, GitHub.";
 
-export function sessionUpdate(instructions: string, voice: string) {
+export function sessionUpdate(instructions: string, voice: string, tools: unknown[] = TOOLS) {
   return {
     type: "session.update",
     session: {
@@ -203,7 +244,7 @@ export function sessionUpdate(instructions: string, voice: string) {
         },
         output: { format: { type: "audio/pcm", rate: 24000 }, voice },
       },
-      tools: TOOLS,
+      tools,
       tool_choice: "auto",
     },
   };

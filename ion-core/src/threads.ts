@@ -45,6 +45,10 @@ export function terminalCommand(thread: Thread): string | undefined {
   return `cd '${thread.cwd.replace(/'/g, `'\\''`)}' && claude --resume ${thread.sessionId}`;
 }
 
+export function openLink(thread: Thread): string | undefined {
+  if (thread.open && /^(https?:\/\/|[\w.+-]+:)/i.test(thread.open)) return thread.open;
+}
+
 export function resumePrompt(question: Item, answer: string): string {
   return `Ion restarted while you were waiting for an answer. You had asked: "${question.text}"\nThe user answered: "${answer}"\nCarry on from there.`;
 }
@@ -58,7 +62,12 @@ export class Threads {
   private waiting = new Map<string, (answer: string) => void>();
   private queued = new Map<string, string[]>();
 
-  constructor(private readonly board: Board, private readonly runner: Runner, private readonly defaultCwd: string) {
+  constructor(
+    private readonly board: Board,
+    private readonly runner: Runner,
+    private readonly defaultCwd: string,
+    private readonly runners: Record<string, Runner> = {},
+  ) {
     this.board.onChange((event) => {
       if (event.type !== "item.answered") return;
       const resolve = this.waiting.get(event.id);
@@ -74,14 +83,22 @@ export class Threads {
     }
   }
 
-  async start(name: string, request: string, cwd = this.defaultCwd, from?: string): Promise<Thread> {
+  private runnerFor(assignee: string): Runner | undefined {
+    if (!assignee || assignee === "ion") return this.runners.ion ?? this.runner;
+    return this.runners[assignee];
+  }
+
+  async start(name: string, request: string, cwd = this.defaultCwd, from?: string, opts?: { assignee?: string }): Promise<Thread> {
+    const assignee = opts?.assignee?.trim() || "ion";
+    const local = this.runnerFor(assignee);
+    if (!local) return this.board.startThread(name, request, cwd, from, undefined, { assignee });
     const thread = await this.board.startThread(name, request, cwd, from);
-    void this.run(thread.id, request);
+    void this.run(thread.id, request, false, local);
     return thread;
   }
 
-  host(name: string, request: string, by: string, from?: string): Promise<Thread> {
-    return this.board.startThread(name, request, "", from, by);
+  host(name: string, request: string, by: string, from?: string, opts?: { open?: string }): Promise<Thread> {
+    return this.board.startThread(name, request, "", from, by, opts?.open ? { open: opts.open } : undefined);
   }
 
   async tell(threadId: string, words: string, from?: string, agent?: string): Promise<"answered" | "queued" | "resumed"> {
@@ -137,13 +154,13 @@ export class Threads {
     return this.running.has(threadId);
   }
 
-  private async run(threadId: string, prompt: string, cleared = false): Promise<void> {
+  private async run(threadId: string, prompt: string, cleared = false, runner = this.runner): Promise<void> {
     const abort = new AbortController();
     const startedAt = Date.now();
     this.running.set(threadId, abort);
     let outcome: { kind: "result" | "failure"; text: string };
     try {
-      const text = await this.runner({
+      const text = await runner({
         thread: this.board.thread(threadId),
         prompt,
         abort,
@@ -166,7 +183,7 @@ export class Threads {
     }
     const words = next.join("\n\n");
     await this.board.told(threadId, words);
-    void this.run(threadId, words);
+    void this.run(threadId, words, false, runner);
   }
 
   private async ask(threadId: string, question: string, abort: AbortController, audience: Audience = "user"): Promise<string> {

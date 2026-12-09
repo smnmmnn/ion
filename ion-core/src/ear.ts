@@ -22,6 +22,7 @@ export const BYE_MS = 30_000;
 export const GIVE_UP_MS = 90_000;
 export const SPOKEN_CHARS = 2000;
 export const RESULT_CHARS = 800;
+export const AWAY_MS = 60_000;
 
 const NOT_HEARD = new Set(["announce_failed", "response_status", "realtime_closed"]);
 const quiet = (state: VoiceState) => state === "idle" || state === "listening";
@@ -35,8 +36,9 @@ export function spoken(board: Board, item: Item): string {
   return `${name} finished: ${text}`;
 }
 
-export function briefing(board: Board, item: Item): string {
-  return `From the board, for the user now. Name the thread, then its news in a sentence or two; a question is asked in full:\n- ${spoken(board, item)}`;
+export function briefing(board: Board, item: Item, waiting = 0): string {
+  const back = waiting ? `The user is just back after being away${waiting > 1 ? `; ${waiting} pieces of news came in meanwhile, this is the first` : ""}. Ease in with a short lead-in like "Here's what happened while you were away", then name` : "Name";
+  return `From the board, for the user now. ${back} the thread, then its news in a sentence or two; a question is asked in full:\n- ${spoken(board, item)}`;
 }
 
 interface Flight {
@@ -56,6 +58,7 @@ export class Delivery {
   private held = new Set<string>();
   private quietSince = 0;
   private notBefore = 0;
+  private awaySince?: number;
 
   constructor(
     private readonly board: Board,
@@ -92,7 +95,7 @@ export class Delivery {
     switch (message.type) {
       case "headset":
         this.headset = message.connected;
-        if (!message.connected) this.notHeard();
+        if (!message.connected) this.away();
         break;
       case "mic_taken":
         this.micTaken = message.taken;
@@ -130,7 +133,7 @@ export class Delivery {
   disconnected() {
     this.connected = false;
     this.state = "idle";
-    this.notHeard();
+    this.away();
   }
 
   tick() {
@@ -140,18 +143,27 @@ export class Delivery {
     if (now - this.quietSince < QUIET_MS) return;
     const item = this.board.unheard().find((i) => !this.held.has(i.id));
     if (!item) return;
+    if (this.awaySince !== undefined && now - this.awaySince < AWAY_MS) this.awaySince = undefined;
+    const waiting = this.awaySince === undefined ? 0 : this.board.unheard().filter((i) => !this.held.has(i.id)).length;
     this.flight = { ids: [item.id], spoke: false, at: now };
-    this.send({ type: "announce", id: item.id, text: briefing(this.board, item) });
+    this.send({ type: "announce", id: item.id, text: briefing(this.board, item, waiting) });
   }
 
   private landed() {
     const flight = this.flight;
     this.flight = undefined;
+    this.awaySince = undefined;
     if (flight) void this.board.heard(flight.ids);
   }
 
   private cut() {
     for (const id of this.flight?.ids ?? []) if (this.board.item(id).kind !== "question") this.held.add(id);
+    if (this.flight) this.awaySince = undefined;
+    this.notHeard();
+  }
+
+  private away() {
+    this.awaySince ??= this.now();
     this.notHeard();
   }
 

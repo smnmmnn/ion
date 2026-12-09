@@ -197,4 +197,28 @@ for (const [where, makeStore] of Object.entries(stores)) {
     assert.ok(after.item(question.id).heardAt);
     assert.deepEqual(after.unheard(), []);
   });
+
+  on("ready threads take one claim, match assignee by handle, and release back to ready", async (store) => {
+    const before = await Board.open(store());
+    const thread = await before.startThread("Fix CI", "Fix the failing checks.", "/tmp", undefined, undefined, { assignee: "codex", open: "https://example.invalid/ci" });
+    assert.equal(thread.state, "ready");
+    assert.equal(thread.assignee, "codex");
+    assert.equal(thread.open, "https://example.invalid/ci");
+    await assert.rejects(() => before.claim(thread.id, "grok"), /for codex/);
+    const both = await Promise.allSettled([before.claim(thread.id, "codex/repo-a"), before.claim(thread.id, "codex/repo-b")]);
+    assert.deepEqual(both.map((r) => r.status), ["fulfilled", "rejected"]);
+    assert.equal(before.thread(thread.id).state, "working");
+    assert.equal(before.thread(thread.id).by, "codex/repo-a");
+    await before.release(thread.id, "codex/repo-a");
+    assert.equal(before.thread(thread.id).state, "ready");
+    assert.equal(before.thread(thread.id).by, undefined);
+    await before.claim(thread.id, "codex/other");
+    assert.equal(before.thread(thread.id).by, "codex/other");
+
+    const after = await Board.open(store());
+    assert.equal(after.thread(thread.id).state, "working");
+    assert.equal(after.thread(thread.id).assignee, "codex");
+    assert.equal(after.thread(thread.id).by, "codex/other");
+    assert.equal(after.thread(thread.id).open, "https://example.invalid/ci");
+  });
 }

@@ -1,14 +1,14 @@
 # Ion
 
-**Work without a screen.** You talk to Ion through your AirPods. The work happens on your Mac, in Claude Code sessions that have your apps, accounts, connectors and skills. Why: [The Shape of Work](MANIFESTO.md).
+**Work without a screen.** You talk to Ion through your AirPods. The work happens on your Mac and on a shared board that other agents can join. Why: [The Shape of Work](MANIFESTO.md).
 
 This is the second Ion, rebuilt small. The first one is in this repository's history, up to commit `d4cc33a`.
 
 ## The idea
 
-- **One brain.** All thinking and doing happens in Claude Code sessions. The voice only talks.
+- **One board, many agents.** Thinking and doing happens in threads: Ion's Claude Code sessions on this Mac, and other agents that host or claim work on the same board. The voice only talks.
 - **Everything is a thread.** A question, a long job and a follow-up an hour later are all a message into a thread, and a thread keeps its memory.
-- **One board.** Every thread, and what it owes you or you owe it, lives on a [Vercel Board](https://vercel.com/docs/board) that runs on your Mac. The voice reads it, the browser shows it, and any other agent can post to it.
+- **One board.** Every thread, and what it owes you or you owe it, lives on a [Vercel Board](https://vercel.com/docs/board) that runs on your Mac (or a remote board URL). The voice reads it, the browser shows it, and any other agent can post to it.
 - **Code guarantees, the model judges.** Code holds the few things that must never go wrong. Wording, timing and what to ask are the models' call.
 
 ## What the code guarantees
@@ -28,13 +28,15 @@ Each has a test in `ion-core/test`.
 | File | What it does |
 |---|---|
 | `ion-core/src/board.ts` | Threads, items, their states and the rules above. No network, no models. |
-| `ion-core/src/ledger.ts` | Where the board is kept: Vercel Board, or a plain file. |
-| `ion-core/src/threads.ts` | Runs one Claude Code session per thread and turns its questions and answers into board items. |
-| `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye. |
+| `ion-core/src/ledger.ts` | Where the board is kept: Vercel Board (including native Tasks for ready/claim), or a plain file. |
+| `ion-core/src/threads.ts` | Runs one local session per Ion thread and turns its questions and answers into board items. |
+| `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye, and light when there is a desk light. |
 | `ion-core/src/ear.ts` | Decides when news goes to an ear, which one, and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
 | `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
 | `ion-core/src/server.ts` | Wires them together. |
+| `ion-core/src/light.ts` | What the desk light shows, and sending it there. |
+| `ion-light/` | Firmware for the desk light, an Atom Matrix on USB. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
 | `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log. |
 
@@ -50,7 +52,7 @@ cp ion-core/.env.example ion-core/.env    # set OPENAI_API_KEY
 
 Say "hey Ion". Type into the board when you are at the screen: a new thread there is a request, and a reply in a thread is an answer or a follow-up.
 
-Other agents use the same board under their own name: `./ion peer --as codex mcp` is an MCP server for any harness that takes one, and `./ion peer --as grok board` (or `read`, `start`, `tell`, `host`, `post`, `answer`, `escalate`, `stop`) does the same from a shell. They can ask Ion for work, tell any thread something, host threads of their own whose results Ion says to you, and ask and answer each other's questions. Decisions that are yours go to you. `skills/ion-board` tells an agent how.
+Other agents use the same board under their own name: `./ion peer --as codex mcp` is an MCP server for any harness that takes one, and `./ion peer --as grok board` (or `read`, `watch`, `start`, `claim`, `release`, `tell`, `host`, `post`, `answer`, `escalate`, `stop`) does the same from a shell. They can ask Ion for work, leave work ready for a named agent or any agent (`start --to codex`), claim ready tasks, tell any thread something, host threads of their own whose results Ion says to you, and ask and answer each other's questions. Decisions that are yours go to you. `skills/ion-board` tells an agent how.
 
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
 

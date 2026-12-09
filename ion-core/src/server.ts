@@ -11,12 +11,13 @@ import { Board, BoardError, type Thread } from "./board.js";
 import { boardTarget } from "./board-url.js";
 import { Ears, type CoreMessage, type Delivery, type EarMessage } from "./ear.js";
 import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
+import { Light, statusFrame } from "./light.js";
 import { handleMcpHttp, type PeerTools } from "./mcp.js";
 import { loadPeerTokens, peerGateway, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
-import { Threads, claudeRunner, terminalCommand } from "./threads.js";
-import { Voice, mintSession, sessionUpdate } from "./voice.js";
+import { Threads, claudeRunner, openLink, terminalCommand } from "./threads.js";
+import { LIGHT_TOOL, TOOLS, Voice, mintSession, sessionUpdate } from "./voice.js";
 
 try {
   process.loadEnvFile(new URL("../.env", import.meta.url).pathname);
@@ -99,8 +100,10 @@ const toolsFor = (me: PeerPrincipal): PeerTools => ({
   board: (limit, opts) => Promise.resolve(gateway.board(limit, opts)),
   read: (thread) => Promise.resolve(gateway.read(thread)),
   watch: (opts) => gateway.watch(me, opts),
-  start: (request, name) => gateway.start(me, request, name),
-  host: (name, request) => gateway.host(me, name, request),
+  start: (request, name, assignee) => gateway.start(me, request, name, assignee),
+  host: (name, request, open) => gateway.host(me, name, request, open),
+  claim: (thread) => gateway.claim(me, thread),
+  release: (thread, reason) => gateway.release(me, thread, reason),
   post: (thread, kind, text, audience) => gateway.post(me, thread, kind, text, audience),
   answer: (question, words) => gateway.answer(me, question, words),
   escalate: (question, why) => gateway.escalate(me, question, why),
@@ -109,12 +112,21 @@ const toolsFor = (me: PeerPrincipal): PeerTools => ({
 });
 
 const ears = new Ears(board);
+const light = process.env.ION_LIGHT ? new Light(expand(process.env.ION_LIGHT), () => statusFrame(board, ears.conversation)) : undefined;
 
 const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
 const show = (thread: Thread, session: boolean) => {
   if (!session) return run("open", [`${target.open}?thread=${thread.id}`]);
+  const link = openLink(thread);
+  if (link) return run("open", [link]);
   const command = terminalCommand(thread);
-  if (!command) throw new BoardError("That thread has no session yet.");
+  if (!command) {
+    throw new BoardError(
+      thread.by
+        ? `"${thread.name}" is ${thread.by}'s thread and has no open link yet.`
+        : `"${thread.name}" has no session or open link yet.`,
+    );
+  }
   return run("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(command)}`, "-e", 'tell application "Terminal" to activate']);
 };
 
@@ -127,6 +139,7 @@ const voiceFor = (ear?: Delivery, send?: (message: CoreMessage) => void) =>
     talkedOver: (id) => ear?.talkedOver(id) ?? false,
     show,
     peerOnline,
+    light: light?.show.bind(light),
     bye: () => {
       ear?.bye();
       send?.({ type: "end_conversation" });
@@ -137,8 +150,12 @@ const opening = voiceFor();
 board.onChange((event) => {
   record(`board.${event.type}`, { ...event });
   ears.tick();
+  light?.tick();
 });
-setInterval(() => ears.tick(), 1000);
+setInterval(() => {
+  ears.tick();
+  light?.tick();
+}, 1000);
 const escalateAfter = Number(process.env.ION_ESCALATE_MINUTES ?? 30) * 60_000;
 setInterval(() => void Promise.all(board.overdue(escalateAfter).map((i) => board.escalate(i.id).catch(() => undefined))), 60_000);
 
@@ -181,7 +198,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: ears.conversation, unheard: counts.unheard, ears: ears.kinds });
   }
   if (url.pathname === "/realtime/session") {
-    const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(opening.opening(), voiceName));
+    const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(opening.opening(), voiceName, light ? [...TOOLS, LIGHT_TOOL] : TOOLS));
     const sessionId = new Date().toISOString().replace(/[:.]/g, "-");
     record("session.started", { sessionId, model });
     return json(res, 200, { ...session, sessionId });
@@ -228,6 +245,7 @@ server.on("upgrade", (req, socket, head) => {
 
 cleanup = () => {
   followStop.abort();
+  light?.close();
   threads.abortAll();
   sockets.close();
   server.close();

@@ -7,6 +7,9 @@ export const headline = (text: string) => {
 
 export const handleOf = (id: string) => id.split("/")[0] ?? id;
 
+export const sameHandle = (a?: string, b?: string) =>
+  a !== undefined && b !== undefined && handleOf(a).toLowerCase() === handleOf(b).toLowerCase();
+
 export const title = (thread: Thread) => (thread.by ? `${handleOf(thread.by)}'s "${thread.name}"` : `"${thread.name}"`);
 
 export function describe(board: Board, thread: Thread): string {
@@ -14,6 +17,10 @@ export function describe(board: Board, thread: Thread): string {
   const last = board.itemsOf(thread.id).filter((i) => i.for !== "agents").at(-1);
   const name = title(thread);
   if (question) return `${name} is waiting for the user's answer: ${question.text}${question.heardAt ? "" : " (not heard yet)"}`;
+  if (thread.state === "ready") {
+    const who = !thread.assignee || thread.assignee === "any" ? "any agent" : thread.assignee;
+    return `${name} is ready for ${who}: ${thread.request}`;
+  }
   if (thread.state === "working") return `${name} is working on: ${thread.request}`;
   if (last && thread.state !== "stopped") return `${name} ${thread.state}${last.heardAt ? "" : " (not heard yet)"}: ${headline(last.text)}`;
   return `${name} is ${thread.state}.`;
