@@ -11,13 +11,14 @@ import { Board, BoardError, same, type Thread } from "./board.js";
 import { boardTarget } from "./board-url.js";
 import { Delivery, type CoreMessage, type EarMessage } from "./ear.js";
 import { PROFILE, follow, vercelLedger, type Inbound } from "./ledger.js";
+import { Light, statusFrame } from "./light.js";
 import { handleMcpHttp, type PeerTools } from "./mcp.js";
 import { GROK, Dispatch, grokBuild } from "./grok.js";
 import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
 import { Threads, claudeRunner, openLink, terminalCommand } from "./threads.js";
-import { Voice, mintSession, sessionUpdate } from "./voice.js";
+import { LIGHT_TOOL, TOOLS, Voice, mintSession, sessionUpdate } from "./voice.js";
 
 try {
   process.loadEnvFile(new URL("../.env", import.meta.url).pathname);
@@ -133,6 +134,7 @@ const toEar = (message: CoreMessage) => {
   ear?.send(JSON.stringify(message));
 };
 const delivery = new Delivery(board, toEar);
+const light = process.env.ION_LIGHT ? new Light(expand(process.env.ION_LIGHT), () => statusFrame(board, delivery.conversation)) : undefined;
 
 const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
 const show = (thread: Thread, session: boolean) => {
@@ -158,6 +160,7 @@ const voice = new Voice({
   talkedOver: (id) => delivery.talkedOver(id),
   show,
   peerOnline,
+  light: light?.show.bind(light),
   bye: () => {
     delivery.bye();
     toEar({ type: "end_conversation" });
@@ -167,8 +170,12 @@ const voice = new Voice({
 board.onChange((event) => {
   record(`board.${event.type}`, { ...event });
   delivery.tick();
+  light?.tick();
 });
-setInterval(() => delivery.tick(), 1000);
+setInterval(() => {
+  delivery.tick();
+  light?.tick();
+}, 1000);
 const escalateAfter = Number(process.env.ION_ESCALATE_MINUTES ?? 30) * 60_000;
 setInterval(() => void Promise.all(board.overdue(escalateAfter).map((i) => board.escalate(i.id).catch(() => undefined))), 60_000);
 
@@ -211,7 +218,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: delivery.conversation });
   }
   if (url.pathname === "/realtime/session") {
-    const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(voice.opening(), voiceName));
+    const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(voice.opening(), voiceName, light ? [...TOOLS, LIGHT_TOOL] : TOOLS));
     const sessionId = new Date().toISOString().replace(/[:.]/g, "-");
     record("session.started", { sessionId, model });
     return json(res, 200, { ...session, sessionId });
@@ -255,6 +262,7 @@ server.on("upgrade", (req, socket, head) => {
 
 cleanup = () => {
   followStop.abort();
+  light?.close();
   threads.abortAll();
   grok.abortAll();
   sockets.close();

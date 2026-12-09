@@ -30,12 +30,14 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/board.ts` | Threads, items, their states and the rules above. No network, no models. |
 | `ion-core/src/ledger.ts` | Where the board is kept: Vercel Board (including native Tasks for ready/claim), or a plain file. |
 | `ion-core/src/threads.ts` | Runs one local session per Ion thread and turns its questions and answers into board items. |
-| `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye. |
+| `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye, and light when there is a desk light. |
 | `ion-core/src/ear.ts` | Decides when news goes to the ear and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
 | `ion-core/src/grok.ts` | Grok Build as a board agent: claims work left for `grok-build`, runs it headless on this Mac, and resumes it with answers and follow-ups. |
 | `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
 | `ion-core/src/server.ts` | Wires them together. |
+| `ion-core/src/light.ts` | What the desk light shows, and sending it there. |
+| `ion-light/` | Firmware for the desk light, an Atom Matrix on USB. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
 | `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log. |
 

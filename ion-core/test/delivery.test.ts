@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BYE_MS, Delivery, QUIET_MS, RETRY_MS, GIVE_UP_MS, type CoreMessage } from "../src/ear.js";
+import { AWAY_MS, BYE_MS, Delivery, QUIET_MS, RETRY_MS, GIVE_UP_MS, type CoreMessage } from "../src/ear.js";
 import { clock, newBoard, settle } from "./helpers.js";
 
 async function setup() {
@@ -329,4 +329,50 @@ test("a long result is cut for the ear and points to the rest; a question never 
   const text = (announces()[0] as { text: string }).text;
   assert.ok(text.length < 1200);
   assert.match(text, /there is more/);
+});
+
+test("news that waited while the user was away opens with a lead-in, once; a short blip does not", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  const say = (n: number) => (announces()[n] as { text: string }).text;
+  const hear = async () => {
+    delivery.on({ type: "voice_state", state: "agent_speaking" });
+    delivery.on({ type: "transcript", role: "assistant", text: "Done.", status: "completed" });
+    delivery.on({ type: "voice_state", state: "listening" });
+    await settle();
+  };
+  delivery.on({ type: "headset", connected: false });
+  await board.add(thread.id, "result", "Found three options.");
+  const mail = await board.startThread("email", "check mail", "/tmp");
+  await board.add(mail.id, "result", "Nothing new.");
+  quietFor(AWAY_MS);
+  delivery.on({ type: "headset", connected: true });
+  quietFor(QUIET_MS);
+  assert.match(say(0), /while you were away/);
+  assert.match(say(0), /2 pieces of news/);
+  await hear();
+  quietFor(QUIET_MS);
+  assert.doesNotMatch(say(1), /away/);
+  await hear();
+
+  delivery.on({ type: "headset", connected: false });
+  await board.add(mail.id, "result", "One new email.");
+  quietFor(1000);
+  delivery.on({ type: "headset", connected: true });
+  quietFor(QUIET_MS);
+  assert.doesNotMatch(say(2), /away/);
+});
+
+test("the lead-in survives a catch-up that was not heard", async () => {
+  const { board, delivery, thread, announces, quietFor } = await setup();
+  delivery.disconnected();
+  await board.add(thread.id, "result", "Found three options.");
+  quietFor(AWAY_MS);
+  delivery.connected = true;
+  delivery.on({ type: "voice_state", state: "listening" });
+  quietFor(QUIET_MS);
+  delivery.on({ type: "event", name: "response_status" });
+  quietFor(RETRY_MS);
+  assert.equal(announces().length, 2);
+  assert.match((announces()[1] as { text: string }).text, /while you were away/);
+  assert.doesNotMatch((announces()[1] as { text: string }).text, /pieces of news/);
 });
