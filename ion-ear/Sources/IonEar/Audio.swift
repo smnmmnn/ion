@@ -9,6 +9,9 @@ nonisolated final class MicCapture: @unchecked Sendable {
     var onLevel: (@Sendable (Float) -> Void)?
     var onStarted: (@MainActor () -> Void)?
     private(set) var running = false
+    private var wanted = false
+    private var retries = 0
+    private var retryPending = false
 
     private var engine = AVAudioEngine()
     private var converter: AVAudioConverter?
@@ -16,6 +19,7 @@ nonisolated final class MicCapture: @unchecked Sendable {
     private let outFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: realtimeSampleRate, channels: 1, interleaved: true)!
 
     func start() {
+        wanted = true
         guard !running else { return }
         Self.discardInBackground(engine)
         engine = AVAudioEngine()
@@ -23,6 +27,7 @@ nonisolated final class MicCapture: @unchecked Sendable {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             Log.info("mic: no usable input format (\(format)); is mic access granted?")
+            retryLater()
             return
         }
         converter = AVAudioConverter(from: format, to: outFormat)
@@ -33,11 +38,13 @@ nonisolated final class MicCapture: @unchecked Sendable {
             engine.prepare()
             try engine.start()
             running = true
+            retries = 0
             Log.info("mic: started at \(Int(format.sampleRate)) Hz, \(format.channelCount) ch")
             if let onStarted { MainActor.assumeIsolated { onStarted() } }
         } catch {
             input.removeTap(onBus: 0)
             Log.info("mic: failed to start: \(error)")
+            retryLater()
             return
         }
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
@@ -47,7 +54,22 @@ nonisolated final class MicCapture: @unchecked Sendable {
         }
     }
 
+    private func retryLater() {
+        guard !retryPending else { return }
+        retryPending = true
+        retries += 1
+        let delay = min(Double(retries), 10)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.retryPending = false
+            guard self.wanted, !self.running else { return }
+            Log.info("mic: trying again (attempt \(self.retries + 1))")
+            self.start()
+        }
+    }
+
     func stop() {
+        wanted = false
         guard running else { return }
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
