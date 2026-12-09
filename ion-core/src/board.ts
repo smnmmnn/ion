@@ -7,7 +7,7 @@ export type Audience = "user" | "agents";
 
 export interface Thread {
   id: string; name: string; request: string; cwd: string; state: ThreadState; sessionId?: string; by?: string;
-  assignee?: string; open?: string; lastTold?: { words: string; at: number }; createdAt: number; updatedAt: number;
+  assignee?: string; open?: string; topic?: string; lastTold?: { words: string; at: number }; step?: { text: string; at: number }; workingSince?: number; createdAt: number; updatedAt: number;
 }
 
 export interface Item {
@@ -17,9 +17,10 @@ export interface Item {
 }
 
 export type BoardEvent =
-  | { type: "thread.started"; id: string; name: string; request: string; cwd: string; at: number; by?: string; assignee?: string; open?: string }
+  | { type: "thread.started"; id: string; name: string; request: string; cwd: string; at: number; by?: string; assignee?: string; open?: string; topic?: string }
   | { type: "thread.session"; id: string; sessionId: string; at: number }
   | { type: "thread.told"; id: string; words: string; at: number }
+  | { type: "thread.step"; id: string; text: string; at: number }
   | { type: "thread.stopped"; id: string; at: number }
   | { type: "thread.claimed"; id: string; by: string; at: number }
   | { type: "thread.released"; id: string; at: number }
@@ -34,11 +35,13 @@ export type Draft =
   | Extract<BoardEvent, { type: "thread.told" }> & { from?: string }
   | Extract<BoardEvent, { type: "item.answered" }> & { threadId: string; from?: string; for: Audience }
   | Extract<BoardEvent, { type: "item.escalated" }> & { threadId: string; from?: string }
-  | Extract<BoardEvent, { type: "thread.session" | "thread.stopped" | "thread.claimed" | "thread.released" | "item.heard" }>;
+  | Extract<BoardEvent, { type: "thread.session" | "thread.step" | "thread.stopped" | "thread.claimed" | "thread.released" | "item.heard" }>;
 
 export interface Ledger { load(): Promise<BoardEvent[]>; write(draft: Draft): Promise<BoardEvent>; }
 
 export class BoardError extends Error {}
+
+export const STEP_LOG_MS = 60_000;
 
 export const same = (a?: string, b?: string) => a !== undefined && a.toLowerCase() === b?.toLowerCase();
 export { sameHandle, title };
@@ -48,8 +51,9 @@ export class Board {
   readonly items = new Map<string, Item>();
   private listeners: Array<(event: BoardEvent) => void> = [];
   private writing: Promise<unknown> = Promise.resolve();
+  private stepLogged = new Map<string, number>();
 
-  private constructor(private readonly ledger: Ledger, private readonly now: () => number) {}
+  private constructor(private readonly ledger: Ledger, readonly now: () => number) {}
 
   static async open(ledger: Ledger, now: () => number = Date.now): Promise<Board> {
     const board = new Board(ledger, now);
@@ -61,11 +65,11 @@ export class Board {
     this.listeners.push(listener);
   }
 
-  async startThread(name: string, request: string, cwd: string, from?: string, by?: string, extra?: { assignee?: string; open?: string }): Promise<Thread> {
+  async startThread(name: string, request: string, cwd: string, from?: string, by?: string, extra?: { assignee?: string; open?: string; topic?: string }): Promise<Thread> {
     const assignee = extra?.assignee?.trim() || undefined;
     const event = await this.record({
       type: "thread.started", name: this.freeName(name), request, cwd, at: this.now(), from,
-      ...(by && { by }), ...(assignee && { assignee }), ...(extra?.open && { open: extra.open }),
+      ...(by && { by }), ...(assignee && { assignee }), ...(extra?.open && { open: extra.open }), ...(extra?.topic && { topic: extra.topic }),
     });
     return this.thread((event as { id: string }).id);
   }
@@ -77,6 +81,18 @@ export class Board {
   async told(threadId: string, words: string, from?: string) {
     this.thread(threadId);
     await this.record({ type: "thread.told", id: threadId, words, at: this.now(), from });
+  }
+
+  async step(threadId: string, text: string) {
+    const thread = this.thread(threadId);
+    const at = this.now();
+    if (thread.state !== "working" || !text.trim()) return;
+    if (at - (this.stepLogged.get(threadId) ?? -Infinity) < STEP_LOG_MS) {
+      thread.step = { text, at };
+      return;
+    }
+    this.stepLogged.set(threadId, at);
+    await this.record({ type: "thread.step", id: threadId, text, at });
   }
 
   async stop(threadId: string) {
@@ -140,6 +156,11 @@ export class Board {
   overdue(afterMs: number): Item[] {
     const cutoff = this.now() - afterMs;
     return [...this.items.values()].filter((i) => i.for === "agents" && !i.answeredAt && i.at <= cutoff && this.thread(i.threadId).state !== "stopped");
+  }
+
+  unclaimed(afterMs: number): Thread[] {
+    const cutoff = this.now() - afterMs;
+    return [...this.threads.values()].filter((t) => t.state === "ready" && t.updatedAt <= cutoff);
   }
 
   agentsQuestion(threadId: string): Item | undefined {

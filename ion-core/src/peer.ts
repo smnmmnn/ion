@@ -12,9 +12,9 @@ const USAGE = `ion-board: Ion's board for any agent.
   peer.ts --as <name> board [--open-questions]
   peer.ts --as <name> read <thread>
   peer.ts --as <name> watch [--after c] [--thread id] [--only answers,tells,questions,ready] [--timeout 25]
-  peer.ts --as <name> start <request> [--name n] [--to codex|grok|any]
+  peer.ts --as <name> start <request> [--name n] [--to codex|grok|grok-build|any] [--channel topic]
   peer.ts --as <name> tell <thread> <words>
-  peer.ts --as <name> host <name> <request> [--open <url>]
+  peer.ts --as <name> host <name> <request> [--open <url>] [--channel topic]
   peer.ts --as <name> claim <thread>
   peer.ts --as <name> release <thread> [reason]
   peer.ts --as <name> post <thread> result|failure <text>
@@ -42,6 +42,7 @@ const as = option("--as") ?? process.env.ION_AS ?? "";
 const name = option("--name");
 const to = option("--to");
 const open = option("--open");
+const channel = option("--channel");
 const audience = option("--for") as "agents" | "user" | undefined;
 const after = option("--after");
 const threadOpt = option("--thread");
@@ -78,9 +79,9 @@ if (command === "mcp") {
         only: only?.split(",").filter(Boolean) as WatchTopic[] | undefined,
         timeoutMs: timeout ? Math.min(Number(timeout) * 1000, 30_000) : 25_000,
       }),
-    start: () => ion.start(rest.join(" "), name, to),
+    start: () => ion.start(rest.join(" "), name, to, channel),
     tell: () => ion.tell(rest[0] ?? "", rest.slice(1).join(" ")),
-    host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" "), open),
+    host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" "), open, channel),
     claim: () => ion.claim(rest[0] ?? ""),
     release: () => ion.release(rest[0] ?? "", rest.slice(1).join(" ") || undefined),
     post: () => ion.post(rest[0] ?? "", rest[1] as "result", rest.slice(2).join(" "), audience),

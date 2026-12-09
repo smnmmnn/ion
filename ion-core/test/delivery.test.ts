@@ -376,3 +376,20 @@ test("the lead-in survives a catch-up that was not heard", async () => {
   assert.match((announces()[1] as { text: string }).text, /while you were away/);
   assert.doesNotMatch((announces()[1] as { text: string }).text, /pieces of news/);
 });
+
+for (const kind of ["result", "question"] as const) {
+  test(`a ${kind} said to the end just before the ear drops ${kind === "result" ? "is heard and not said again" : "still comes back"}`, async () => {
+    const { board, delivery, thread, announces, quietFor } = await setup();
+    const item = await board.add(thread.id, kind, "Found three options.");
+    quietFor(QUIET_MS);
+    delivery.on({ type: "voice_state", state: "agent_speaking" });
+    delivery.on({ type: "transcript", role: "assistant", text: "Research found three options.", status: "completed" });
+    delivery.disconnected();
+    delivery.connected = true;
+    delivery.on({ type: "voice_state", state: "listening" });
+    await settle();
+    quietFor(RETRY_MS);
+    assert.equal(board.item(item.id).heardAt !== undefined, kind === "result");
+    assert.equal(announces().length, kind === "result" ? 1 : 2);
+  });
+}

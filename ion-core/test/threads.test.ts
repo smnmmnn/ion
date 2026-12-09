@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileLedger } from "../src/ledger.js";
-import { Threads, leavesTheRoom, nameFor, threadPrompt } from "../src/threads.js";
+import { RESUMED, Threads, leavesTheRoom, nameFor, threadPrompt } from "../src/threads.js";
 import { fakeRunner, newBoard, settle, tempFile } from "./helpers.js";
 
 async function setup(ledger = fileLedger(tempFile())) {
@@ -94,7 +94,28 @@ test("a stopped thread reports nothing more", async () => {
   assert.deepEqual(board.unheard(), []);
 });
 
-test("after a restart, interrupted work says so and an open question still takes its answer", async () => {
+test("after a restart, interrupted work picks up in its own session, and a second cut says so", async () => {
+  const file = tempFile();
+  const first = await setup(fileLedger(file));
+  const working = await first.threads.start("research", "look into it");
+
+  const second = await setup(fileLedger(file));
+  await second.threads.recover();
+  assert.equal(second.board.thread(working.id).state, "working");
+  assert.equal(second.runs.length, 1);
+  assert.equal(second.runs[0].prompt, RESUMED);
+  assert.equal(second.runs[0].thread.sessionId, `session-${working.id}`);
+  assert.equal(second.runs[0].mayAct(), false);
+  assert.equal(second.board.unheard().length, 0);
+
+  const third = await setup(fileLedger(file));
+  await third.threads.recover();
+  assert.equal(third.runs.length, 0);
+  assert.equal(third.board.thread(working.id).state, "failed");
+  assert.match(third.board.unheard()[0].text, /restarting/);
+});
+
+test("after a restart, work cut off a second time says so and an open question still takes its answer", async () => {
   const file = tempFile();
   const first = await setup(fileLedger(file));
   const working = await first.threads.start("research", "look into it");
@@ -104,11 +125,12 @@ test("after a restart, interrupted work says so and an open question still takes
   const question = first.board.openQuestion(asking.id)!;
   await first.board.heard([question.id]);
 
+  await (await setup(fileLedger(file))).threads.recover();
   const { board, threads, runs } = await setup(fileLedger(file));
   const fake = { runs };
   await threads.recover();
   assert.equal(board.thread(working.id).state, "failed");
-  assert.match(board.unheard()[0].text, /restarted/);
+  assert.match(board.unheard()[0].text, /restarting/);
   assert.equal(board.thread(asking.id).state, "needs_you");
   assert.equal(await threads.tell(asking.id, "yes, send it"), "answered");
   assert.equal(fake.runs.length, 1);

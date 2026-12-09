@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { Delivery, type CoreMessage } from "../src/ear.js";
 import { Threads } from "../src/threads.js";
 import { BoardError } from "../src/board.js";
-import { TOOLS, Voice } from "../src/voice.js";
+import { SAME_START_MS, TOOLS, TRANSCRIBE_HINT, Voice } from "../src/voice.js";
+import { readFileSync } from "node:fs";
 import { clock, fakeRunner, newBoard, settle } from "./helpers.js";
 
 async function setup() {
@@ -279,7 +280,7 @@ test("voice start with agent leaves work ready, and show opens a peer link or sa
     bye: () => undefined,
   });
   const ready = await voice.call("start", JSON.stringify({ name: "Fix CI", request: "Fix the failing checks.", agent: "codex" }));
-  assert.match(ready, /on the board for codex/);
+  assert.match(ready, /Handed "[^"]+" to codex/);
   assert.equal(fake.runs.length, 0);
   assert.equal(board.find("Fix CI")?.state, "ready");
   await board.claim(board.find("Fix CI")!.id, "codex");
@@ -287,4 +288,26 @@ test("voice start with agent leaves work ready, and show opens a peer link or sa
   assert.match(await voice.call("show", JSON.stringify({ thread: "linked", where: "session" })), /is open/);
   assert.deepEqual(shown.at(-1), { name: "linked", session: true, open: "https://example.invalid/run" });
   assert.match(await voice.call("show", JSON.stringify({ thread: "Fix CI", where: "session" })), /no open link yet/);
+});
+
+test("the same start twice within a few seconds starts one thread; later, it starts another", async () => {
+  const time = clock();
+  const board = await newBoard(time.now);
+  const fake = fakeRunner();
+  const voice = new Voice({ board, threads: new Threads(board, fake.runner, "/tmp"), projectsRoot: "/nonexistent", hearing: () => {}, talkedOver: () => false, show: async () => {}, bye: () => {} });
+  const start = () => voice.call("start", JSON.stringify({ name: "LinkedIn messages", request: "Check my LinkedIn messages" }));
+  assert.match(await start(), /Started/);
+  time.pass(SAME_START_MS - 1);
+  assert.match(await start(), /nothing new was started/);
+  assert.equal(fake.runs.length, 1);
+  time.pass(SAME_START_MS);
+  assert.match(await start(), /Started/);
+  assert.equal(fake.runs.length, 2);
+});
+
+test("the ear drops the transcription hint when it comes back as the user's words", async () => {
+  const swift = readFileSync(new URL("../../ion-ear/Sources/IonEar/Replies.swift", import.meta.url), "utf8");
+  const markers = [...swift.matchAll(/static let markers = \[(.*)\]/g)][0]![1]!.match(/"[^"]+"/g)!.map((m) => m.slice(1, -1));
+  assert.ok(markers.length);
+  for (const marker of markers) assert.ok(TRANSCRIBE_HINT.toLowerCase().includes(marker), marker);
 });

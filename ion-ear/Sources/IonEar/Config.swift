@@ -37,6 +37,7 @@ nonisolated enum Config {
     static let wakePhrasesAtPause: [String] = (value("wakePhrasesAtPause", env: "ION_WAKE_PHRASES_AT_PAUSE") ?? WakePhrases.standardAtPause.joined(separator: ","))
         .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     static let windowSeconds = Double(value("windowSeconds", env: "ION_WINDOW_SECONDS") ?? "") ?? 10
+    static let newsWindowSeconds = Double(value("newsWindowSeconds", env: "ION_NEWS_WINDOW_SECONDS") ?? "") ?? 60
     static let takeOverDefaults = flag("takeOverDefaults", env: "ION_TAKE_OVER_DEFAULTS", default: true)
 
     static let recordAudio = flag("recordAudio", env: "ION_RECORD_AUDIO", default: false)
