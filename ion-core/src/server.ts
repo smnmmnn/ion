@@ -173,6 +173,8 @@ const show = (thread: Thread, session: boolean) => {
   return run("osascript", ["-e", `tell application "Terminal" to do script ${JSON.stringify(command)}`, "-e", 'tell application "Terminal" to activate']);
 };
 
+const sharedStart = { last: undefined as { request: string; name: string; at: number } | undefined };
+
 const voiceFor = (ear?: Delivery, send?: (message: CoreMessage) => void) =>
   new Voice({
     board,
@@ -183,6 +185,7 @@ const voiceFor = (ear?: Delivery, send?: (message: CoreMessage) => void) =>
     show,
     peerOnline,
     light: light?.show.bind(light),
+    sharedStart,
     bye: () => {
       ear?.bye();
       send?.({ type: "end_conversation" });

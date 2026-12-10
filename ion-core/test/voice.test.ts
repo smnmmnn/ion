@@ -305,6 +305,26 @@ test("the same start twice within a few seconds starts one thread; later, it sta
   assert.equal(fake.runs.length, 2);
 });
 
+test("two voices sharing sharedStart deduplicate the same start across ears within a few seconds", async () => {
+  const time = clock();
+  const board = await newBoard(time.now);
+  const fake = fakeRunner();
+  const sharedStart = { last: undefined as { request: string; name: string; at: number } | undefined };
+  const macVoice = new Voice({ board, threads: new Threads(board, fake.runner, "/tmp"), projectsRoot: "/nonexistent", hearing: () => {}, talkedOver: () => false, show: async () => {}, bye: () => {}, sharedStart });
+  const phoneVoice = new Voice({ board, threads: new Threads(board, fake.runner, "/tmp"), projectsRoot: "/nonexistent", hearing: () => {}, talkedOver: () => false, show: async () => {}, bye: () => {}, sharedStart });
+
+  // Phone ear starts weather check
+  const phoneStart = await phoneVoice.call("start", JSON.stringify({ name: "Copenhagen weather", request: "What's the weather in Copenhagen?" }));
+  assert.match(phoneStart, /Started "Copenhagen weather"/);
+  assert.equal(fake.runs.length, 1);
+
+  // Mac ear also heard it 100ms later and starts
+  time.pass(100);
+  const macStart = await macVoice.call("start", JSON.stringify({ name: "Copenhagen weather 2", request: "what's the weather in copenhagen" }));
+  assert.match(macStart, /nothing new was started/);
+  assert.equal(fake.runs.length, 1);
+});
+
 test("the ear drops the transcription hint when it comes back as the user's words", async () => {
   const swift = readFileSync(new URL("../../ion-ear/Sources/IonEar/Replies.swift", import.meta.url), "utf8");
   const markers = [...swift.matchAll(/static let markers = \[(.*)\]/g)][0]![1]!.match(/"[^"]+"/g)!.map((m) => m.slice(1, -1));

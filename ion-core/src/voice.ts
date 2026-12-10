@@ -12,12 +12,12 @@ Work happens in threads on the board. Ion's own threads run on this Mac, as Clau
 
 - A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, and spell out what "it", "they" or "that company" means from this conversation, because the thread can't hear it. When the new work replaces a thread that waits for an answer, stop that thread. Only set agent when the user names a specific agent like "codex" or "grok", or says "any agent"; omit it for Ion on this Mac. Grok Build, xAI's coding agent on this Mac, is "grok-build"; plain "grok" is the Grok bot.
 - Anything about an existing thread, whether a follow-up, a correction, a request for more detail or the answer to its question: tell, with the user's own words. Continue a thread rather than start a new one when it is the same piece of work.
-- Where things stand: board. Call it when they ask what is running, finished, ready or waiting, or when you aren't sure. For work in progress it says how long it has run and its last step; when they ask whether something is still going, say that.
+- Where things stand: board. Call it when they ask what is running, finished, ready or waiting, or when they ask how something went or whether it worked. When checking whether something just worked or its status, look at the newest threads first (the ones latest in time), never older superseded checks from earlier in the day. For work in progress it says how long it has run and its last step; when they ask whether something is still going, say that.
 - A thread's question for the user is theirs to answer. Ask it as it is, wait, and pass on their words as they said them: a one-word yes stays one word, and never add a choice they didn't make. Never answer for them and never guess. A word meant for you, like "go ahead" or "okay", is not an answer to a question they haven't heard in full. If you can't tell whether they answered, ask. After a question, stop talking: no advice, example or explanation after it, because they answer straight away and an answer over your words doesn't count.
 - When you are given news from the board, name the thread, then what happened, in a sentence or two; they ask for more. Several things at once: one at a time, questions first. If they react to a result, pass their words to that thread with tell; don't make up questions of your own. News marked NEEDS THE USER is a question or decision waiting for them: say plainly that it needs them before you ask it, so it is never mistaken for something finished.
 - If the user cuts in while you give a thread's news, judge from what they say whether they got it. If they did ("you already told me", "we solved that", a question about it), call board with heard set to that thread and don't say it again. If not, say it again. Until you do one or the other, it comes back the next time you talk.
 
-Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call a tool silently with no words before it, and never narrate what you are about to do or say (no "let me check", "let me read", "let me think") — start straight with the thread name or answer. Read things out rather than putting them on the screen; use show only when they ask to see it. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
+Speak for the ear: short and plain, the substance first, in the user's language. One reply per turn: call a tool silently with no words before it, and never narrate what you are about to do or say (no "let me check", "let me read", "let me think", "sure", "on it") — start straight with the thread name or answer. Read things out rather than putting them on the screen; use show only when they ask to see it. No ids, paths, code or offers of more. Coughs, background sound and words not meant for you get no reply.`;
 
 const text = (description: string) => ({ type: "string", description });
 const thread = text("The thread's name, as the board gives it.");
@@ -100,9 +100,14 @@ export interface VoiceDeps {
   bye(): void;
   peerOnline?(peerId: string): boolean;
   light?(rows: string[], effect: Effect, seconds: number): void;
+  sharedStart?: { last?: { request: string; name: string; at: number } };
 }
 
 export const SAME_START_MS = 10_000;
+
+export function normalizeRequest(req: string): string {
+  return req.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+}
 
 export class Voice {
   private lastStart?: { request: string; name: string; at: number };
@@ -130,8 +135,8 @@ export class Voice {
       if (!args.request?.trim()) return "There was no request to start. Ask the user what they want.";
       const folder = args.project ? join(this.deps.projectsRoot, args.project) : undefined;
       const agent = args.agent?.trim();
-      const request = args.request.trim().toLowerCase();
-      const last = this.lastStart;
+      const request = normalizeRequest(args.request);
+      const last = this.deps.sharedStart?.last ?? this.lastStart;
       if (last && last.request === request && board.now() - last.at < SAME_START_MS) return `"${last.name}" was started with this same request a moment ago, so nothing new was started.`;
       const started = await threads.start(
         args.name ?? "untitled",
@@ -140,7 +145,9 @@ export class Voice {
         undefined,
         { ...(agent && { assignee: agent === "any agent" ? "any" : agent }), ...(topicName(args.channel) && { topic: topicName(args.channel) }) },
       );
-      this.lastStart = { request, name: started.name, at: board.now() };
+      const startRecord = { request, name: started.name, at: board.now() };
+      this.lastStart = startRecord;
+      if (this.deps.sharedStart) this.deps.sharedStart.last = startRecord;
       if (agent && started.assignee) return `Handed "${started.name}" to ${started.assignee === "any" ? "any agent" : started.assignee}. Its outcome will come from the board; if nobody takes it within a few minutes, that comes back to the user too.`;
       return `Started "${started.name}". Its outcome will come from the board.`;
     }

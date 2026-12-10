@@ -21,7 +21,7 @@ async function setup() {
     ears.tick();
   };
   const thread = await board.startThread("research", "look into it", "/tmp");
-  return { time, board, ears, connect, announces, quietFor, thread };
+  return { time, board, ears, connect, announces, quietFor, thread, said };
 }
 
 const hearOut = async (ear: Delivery) => {
@@ -113,4 +113,28 @@ test("an ear that says hello again replaces the old one of its kind, so news nev
   quietFor(QUIET_MS);
   assert.equal(announces("mac"), 1);
   assert.equal(ears.inUse() === stale, false);
+});
+
+test("when one ear has the user speaking, other open ears are silenced with end_conversation", async () => {
+  const { connect, said } = await setup();
+  const mac = connect("mac");
+  const phone = connect("phone");
+  mac.on({ type: "voice_state", state: "listening" });
+  assert.equal(mac.conversation, true);
+
+  phone.on({ type: "voice_state", state: "user_speaking" });
+  assert.equal(mac.conversation, true);
+  // Mac should have received an end_conversation message
+  assert.ok(said["mac"].some((m) => m.type === "end_conversation"));
+  assert.ok(!said["phone"].some((m) => m.type === "end_conversation"));
+});
+
+test("when one ear opens its window, other open ears are silenced", async () => {
+  const { connect, said } = await setup();
+  const mac = connect("mac");
+  const phone = connect("phone");
+  mac.on({ type: "voice_state", state: "listening" });
+
+  phone.on({ type: "event", name: "window_opened", data: { reason: "press" } });
+  assert.ok(said["mac"].some((m) => m.type === "end_conversation"));
 });
