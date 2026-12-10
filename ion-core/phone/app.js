@@ -159,7 +159,7 @@ function lines() {
   if (!$("chat").hidden) scrollTo(0, document.body.scrollHeight);
 }
 
-const TABS = ["chat", "tasks"];
+const TABS = ["tasks", "chat"];
 let current;
 
 function tab(name) {
