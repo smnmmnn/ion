@@ -2,7 +2,7 @@
 
 **Work without a screen.** You talk to Ion through your AirPods. The work happens on your Mac and on a shared board that other agents can join. Why: [The Shape of Work](MANIFESTO.md).
 
-This is the second Ion, rebuilt small. The first one is in this repository's history, at the tag `ion-v1`.
+This is the second Ion, rebuilt small with the Tabula Rasa skill. The first one is in this repository's history, at the tag `ion-v1`.
 
 ## The idea
 
