@@ -61,6 +61,8 @@ export function openAgentQuestions(board: Board, threadId: string) {
     : board.itemsOf(threadId).filter((i) => i.kind === "question" && i.for === "agents" && !i.answeredAt).length;
 }
 
+export const SEEN_MS = 120_000;
+
 export function peerWatch(board: Board, onEvent?: (e: PeerEvent) => void) {
   let seq = 0;
   const ring: PeerEvent[] = [];
@@ -85,7 +87,7 @@ export function peerWatch(board: Board, onEvent?: (e: PeerEvent) => void) {
       const want = peerId.toLowerCase();
       const handle = want.split("/")[0]!;
       for (const [id, p] of presence) {
-        if (p.watching <= 0) continue;
+        if (p.watching <= 0 && Date.now() - p.lastSeen > SEEN_MS) continue;
         if (id === want || id === handle || id.startsWith(`${handle}/`) || want.startsWith(`${id}/`)) return true;
       }
       return false;
