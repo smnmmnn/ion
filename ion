@@ -99,6 +99,7 @@ restart_core() {
   fi
   (cd "$CORE" && npx tsc --noEmit) || die "ion-core doesn't typecheck; nothing was restarted."
   link_skills
+  "$ROOT/ion-ax/build.sh" || die "ion-ax didn't build; nothing was restarted."
 
   say "ion-core: restarting"
   local changed=0

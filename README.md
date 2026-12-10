@@ -41,6 +41,7 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/phone.ts`, `ion-core/phone/` | The phone page: an ear in the browser, and the board to read and type into. |
 | `ion-core/src/server.ts` | Wires them together. |
 | `ion-core/src/light.ts` | What the desk light shows, and sending it there. |
+| `ion-ax/` | The one helper for what macOS guards: Accessibility (driving Grok Bot), Full Disk Access (reading Messages) and Contacts. Signed once, so its switches stay on through rebuilds, whoever runs it. |
 | `ion-light/` | Firmware for the desk light, an Atom Matrix on USB or Wi-Fi. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
 | `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log. |

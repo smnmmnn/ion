@@ -16,7 +16,6 @@ run each only after the user's spoken yes, one per yes.
   state   <bot> [--after seq]   JSON for programs: the bot's messages and open requests after seq
 """
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
@@ -28,8 +27,7 @@ import urllib.parse
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 AX = os.path.join(os.path.expanduser(os.environ.get("ION_HOME", "~/.ion")), "bin", "ion-ax")
-SIGNING = "Ion Local Signing"
-AX_SRC = os.path.join(HERE, "ax.swift")
+AX_READY = False
 APP = "/Applications/Grok Bot.app"
 SUPPORT = os.path.expanduser("~/Library/Application Support/Grok Bot")
 
@@ -145,19 +143,18 @@ def running():
 
 
 def ensure_ax_binary():
-    with open(AX_SRC, "rb") as f:
-        digest = hashlib.sha256(f.read()).hexdigest()
-    stamp = AX + ".sha256"
-    if os.path.exists(AX) and os.path.exists(stamp) and open(stamp).read().strip() == digest:
+    global AX_READY
+    if AX_READY:
         return
-    os.makedirs(os.path.dirname(AX), exist_ok=True)
-    r = subprocess.run(["swiftc", "-O", "-o", AX, AX_SRC], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise Stop("could not build the Accessibility helper: " + r.stderr[-400:])
-    signed = subprocess.run(["security", "find-certificate", "-c", SIGNING], capture_output=True).returncode == 0
-    subprocess.run(["codesign", "--force", "--sign", SIGNING if signed else "-", "--identifier", "dev.ion.ax", AX], capture_output=True, check=True)
-    with open(stamp, "w") as f:
-        f.write(digest + "\n")
+    repo = open(os.path.join(os.path.dirname(AX), "..", "repo")).read().strip() if os.path.exists(os.path.join(os.path.dirname(AX), "..", "repo")) else ""
+    build = os.path.join(repo, "ion-ax", "build.sh")
+    if os.path.exists(build):
+        r = subprocess.run([build], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise Stop("could not build ion-ax: " + (r.stderr or r.stdout)[-400:])
+    if not os.path.exists(AX):
+        raise Stop("ion-ax isn't built yet: run ./ion restart core in Ion's folder.")
+    AX_READY = True
 
 
 def ax(*args, check=True):

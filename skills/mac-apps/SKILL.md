@@ -57,9 +57,28 @@ Reading an app's window needs Screen Recording, and clicking through it needs Ac
 - Screen Recording: `osascript -l JavaScript -e 'ObjC.import("CoreGraphics"); $.CGPreflightScreenCaptureAccess()'` prints `true` when allowed. Without it, `screencapture` silently returns only the wallpaper, so don't trust a screenshot that shows no windows.
 - Accessibility: `osascript -e 'tell application "System Events" to get name of first process whose frontmost is true'` fails with "not allowed assistive access" (-1719) when missing.
 
-If either is missing, stop and say which one: the user can allow `node` in System Settings, Privacy & Security, Screen Recording or Accessibility. Prefer the app's own data (steps 1 to 3 above) over reading pixels whenever it can answer the question.
+If either is missing, stop and say which one: the user can allow `node` in System Settings, Privacy & Security, Screen Recording or Accessibility. (Grok Bot is driven through `ion-ax`, which has its own Accessibility switch.) Prefer the app's own data (steps 1 to 3 above) over reading pixels whenever it can answer the question.
 
-Reading an app's own data files (Messages history in `~/Library/Messages/chat.db`, Safari, Mail's store) needs Full Disk Access. When a read fails with "operation not permitted", stop and say: Full Disk Access for `node` is missing; the user can allow `node` in System Settings, Privacy & Security, Full Disk Access, then restart Ion. Don't call it access "for Ion": the switch to turn on is `node`.
+## Messages and Contacts
+
+Read iMessages and texts with `~/.ion/bin/ion-ax`, never with `sqlite3` or by opening `chat.db` yourself: macOS lets only `ion-ax` in, and it holds that permission whoever runs it.
+
+- `~/.ion/bin/ion-ax contacts "Serena"` gives the people whose name matches, with their phones and emails (JSON).
+- `~/.ion/bin/ion-ax messages "<one SQL query>"` runs a read-only query on `~/Library/Messages/chat.db` and prints the rows as JSON. Newer messages keep their words in `attributedBody`, not `text`: select it under that exact name and ion-ax decodes it to plain text. Dates are nanoseconds since 2001. The last messages with someone:
+
+```sql
+SELECT datetime(m.date/1000000000 + 978307200, 'unixepoch', 'localtime') AS at,
+       m.is_from_me, h.id AS handle, m.text, m.attributedBody
+FROM message m JOIN handle h ON h.ROWID = m.handle_id
+WHERE h.id LIKE '%4512345678%' OR h.id = 'serena@example.com'
+ORDER BY m.date DESC LIMIT 20
+```
+
+Match phone numbers on their last digits: handles are stored as `+45…`, contacts often without the country code. Group chats are in `chat` and `chat_message_join`.
+
+If ion-ax says it has no Full Disk Access or may not read Contacts, stop and tell the user the one switch to turn on: `ion-ax` in System Settings, Privacy & Security, Full Disk Access (or Contacts). Nothing needs restarting.
+
+Other apps' data files (Safari, Mail's store) also need Full Disk Access, which `node` doesn't have: use the app through AppleScript instead.
 
 ## Notes: reading as well as writing
 
