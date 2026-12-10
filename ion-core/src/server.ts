@@ -22,7 +22,7 @@ import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
 import { say, servePage } from "./phone.js";
 import { claudeRunner } from "./claude.js";
-import { Threads, openLink, terminalCommand } from "./threads.js";
+import { Threads, agentName, openLink, terminalCommand } from "./threads.js";
 import { LIGHT_TOOL, TOOLS, Voice, mintSession, sessionUpdate } from "./voice.js";
 
 try {
@@ -105,7 +105,10 @@ const peerCli = `${ionBin} peer`;
 const claudeToken = randomBytes(24).toString("hex");
 peers.set(claudeToken, principalOf("claude"));
 const claudeBoard = { peer: peerCli, env: { ...process.env, ION_AS: "claude", ION_PEER_TOKEN: claudeToken, ION_PORT: String(port) } };
-const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd }), claudeBoard), defaultCwd);
+const claude = claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd }), claudeBoard);
+const threads = new Threads(board, claude, defaultCwd, { claude });
+const harness = agentName(process.env.ION_HARNESS) || "claude";
+if (harness !== "claude") threads.harness = harness;
 await threads.recover();
 const installed = (bin: string) => new Promise<boolean>((resolve) => execFile(bin, ["--version"], { timeout: 10_000 }, (err) => resolve(!err)));
 const runners = [
@@ -125,6 +128,7 @@ for (const runner of runners) {
   if (await installed(runner.bin)) await launch(runner.handle, (env) => runner.make({ bin: runner.bin, peer: peerCli, env, cwd: defaultCwd, model: runner.model || undefined }));
   else record("agent.missing", { handle: runner.handle, bin: runner.bin });
 }
+if (harness !== "claude" && !dispatches.some((d) => d.handle === harness)) console.error(`ION_HARNESS is ${harness}, but no agent by that name is installed and signed in here, so Ion's own work has nobody to run it`);
 if (existsSync(GROK_BOT_APP)) {
   const drive = fileURLToPath(new URL("../../skills/grok-bot/drive.py", import.meta.url));
   await launch(GROK_BOT, (env) => grokBot({ drive, bot: process.env.ION_GROK_BOT_CHAT || "handler", ion: ionBin, env }));

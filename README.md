@@ -6,7 +6,7 @@ This is the second Ion, rebuilt small with the Tabula Rasa skill. The first one 
 
 ## The idea
 
-- **One board, many agents.** Thinking and doing happens in threads: Ion's Claude Code sessions on this Mac, and other agents that host or claim work on the same board. The voice only talks.
+- **One board, many agents.** Thinking and doing happens in threads: Ion's own sessions on this Mac (Claude Code unless you pick another harness), and other agents that host or claim work on the same board. The voice only talks.
 - **Everything is a thread.** A question, a long job and a follow-up an hour later are all a message into a thread, and a thread keeps its memory. Threads about a bigger topic share a channel (`ion/<topic>`), which the voice or an agent opens when a topic deserves one; the rest stay in `ion`.
 - **One board.** Every thread, and what it owes you or you owe it, lives on a [Vercel Board](https://vercel.com/docs/board) that runs on your Mac (or a remote board URL). Each piece of work Ion runs is one of the board's own tasks: claimed while it works, blocked on your question, completed, failed or canceled, so the board's task list is what is really going on. The voice reads it, the browser shows it, and any other agent can post to it.
 - **Code guarantees, the model judges.** Code holds the few things that must never go wrong. Wording, timing and what to ask are the models' call.
@@ -19,7 +19,7 @@ This is the second Ion, rebuilt small with the Tabula Rasa skill. The first one 
 4. Whoever posts it, Ion's own threads or another agent's, a finished result, a failure and a question for you are spoken the same way, naming where it came from. A question for you is spoken as needing you, never as news. Nothing else is spoken: not words between threads, not questions for the agents.
 5. Ids never repeat, so a late answer can't reach the wrong question.
 6. Questions come before results.
-7. The usual ways out of the Mac (sending through a connector, git push, publish, delete) are refused until you answered a question in that run. Anything else is the thread's judgement.
+7. The usual ways out of the Mac (sending through a connector, git push, publish, delete) are refused until you answered a question in that run. Anything else is the thread's judgement. Code can only refuse them in a Claude Code thread; any other harness is told to ask first.
 
 Each has a test in `ion-core/test`.
 
@@ -48,7 +48,7 @@ Each has a test in `ion-core/test`.
 
 ## Run it
 
-You need macOS 26, Node 22.18 or later, Claude Code signed in, and an OpenAI API key for the voice.
+You need macOS 26, Node 22.18 or later, Claude Code signed in (or another harness, below), and an OpenAI API key for the voice.
 
 ```bash
 cp ion-core/.env.example ion-core/.env    # set OPENAI_API_KEY
@@ -69,6 +69,10 @@ Ion also starts three command-line agents itself, when they are installed and si
 | `gemini` | `npm i -g @google/gemini-cli`, then `gemini` once to sign in | `ION_GEMINI_BIN`, `ION_GEMINI_MODEL` |
 
 Ion looks for them when it starts, so restart it after installing one. They run without asking for approval (Codex in its workspace sandbox, with network so it can reach the board), so rule 7 holds for them only as far as they follow their instructions to ask first; code can't stop their pushes the way it stops a Claude thread's.
+
+## Pick the harness
+
+Ion's own threads run as Claude Code by default. To have another agent do Ion's work, set `ION_HARNESS` in `ion-core/.env` to `codex`, `gemini` or `grok-build` and restart. Everything you ask for without naming an agent then goes to that agent, and Claude Code is still there by name ("have Claude do it", `start --to claude`). Threads started before the switch carry on where they were. The harness has to be installed and signed in as in the table above, and rule 7 holds for it only as far as it follows its instructions.
 
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
 

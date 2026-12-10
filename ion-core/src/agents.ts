@@ -25,7 +25,7 @@ export class Dispatch {
 
   constructor(
     private readonly board: Board,
-    private readonly handle: string,
+    readonly handle: string,
     private readonly agent: Agent,
   ) {
     board.onChange((event) => void this.on(event).catch(() => undefined));

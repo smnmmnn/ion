@@ -58,7 +58,7 @@ export function threadPrompt(thread: Thread, prompt: string): string {
   return `Thread: ${thread.name}\n\n${prompt === thread.request ? prompt : `${thread.request}\n\n${prompt}`}`;
 }
 
-export const ALIASES: Record<string, string> = { cursor: "grok-build", "cursor-agent": "grok-build", "grok build": "grok-build", grokbuild: "grok-build", "grok bot": "grok-bot", grokbot: "grok-bot" };
+export const ALIASES: Record<string, string> = { "claude code": "claude", "claude-code": "claude", cursor: "grok-build", "cursor-agent": "grok-build", "grok build": "grok-build", grokbuild: "grok-build", "grok bot": "grok-bot", grokbot: "grok-bot" };
 export const agentName = (name?: string) => {
   const plain = name?.trim().toLowerCase();
   return plain ? (ALIASES[plain] ?? plain) : undefined;
@@ -69,6 +69,7 @@ export class Threads {
   private waiting = new Map<string, (answer: string) => void>();
   private queued = new Map<string, string[]>();
   agents?: () => string[];
+  harness = "ion";
 
   constructor(
     private readonly board: Board,
@@ -104,12 +105,14 @@ export class Threads {
   }
 
   async start(name: string, request: string, cwd = this.defaultCwd, from?: string, opts?: { assignee?: string; topic?: string }): Promise<Thread> {
-    const assignee = agentName(opts?.assignee) || "ion";
-    const known = this.agents?.();
-    if (known && assignee !== "ion" && assignee !== "any" && !known.some((a) => a.toLowerCase() === assignee)) {
-      throw new BoardError(`No agent called "${assignee}" can take work here, so nobody would ever start it. The ones that can: ${known.join(", ") || "none besides Ion"}. Ion on this Mac can do it instead.`);
-    }
+    const named = agentName(opts?.assignee);
+    const assignee = !named || named === "ion" ? this.harness : named;
     const local = this.runnerFor(assignee);
+    const known = this.agents?.();
+    if (!local && known && assignee !== "any" && !known.some((a) => a.toLowerCase() === assignee)) {
+      const can = [...Object.keys(this.runners), ...known].filter((a) => a !== "ion");
+      throw new BoardError(`No agent called "${assignee}" can take work here, so nobody would ever start it. The ones that can: ${can.join(", ") || "none besides Ion"}.${assignee === this.harness ? "" : " Ion on this Mac can do it instead."}`);
+    }
     const topic = opts?.topic ? { topic: opts.topic } : undefined;
     if (!local) return this.board.startThread(name, request, cwd, from, undefined, { assignee, ...topic });
     const thread = await this.board.startThread(name, request, cwd, from, undefined, topic);

@@ -8,7 +8,7 @@ import type { Threads } from "./threads.js";
 
 export const INSTRUCTIONS = `You are Ion, the voice of the user's Mac. They are away from the screen, often walking, and get work done by talking with you.
 
-Work happens in threads on the board. Ion's own threads run as Claude Code on this Mac with the user's apps, accounts, connectors, skills and browser. Other agents on the board (Codex, Gemini, Grok, and others) can also host or claim threads. You do no work yourself and you don't know what is possible; the threads and agents do. Never say something can't be done: start a thread and let it find out.
+Work happens in threads on the board. Ion's own threads run on this Mac, as Claude Code unless the user chose another agent for them, with the user's apps, accounts, connectors, skills and browser. Other agents on the board (Codex, Gemini, Grok, and others) can also host or claim threads. You do no work yourself and you don't know what is possible; the threads and agents do. Never say something can't be done: start a thread and let it find out.
 
 - A new piece of work, or a question about the user's world: start. Give the request in the user's own words with everything they said about it, and spell out what "it", "they" or "that company" means from this conversation, because the thread can't hear it. When the new work replaces a thread that waits for an answer, stop that thread. Only set agent when the user names a specific agent like "codex" or "grok", or says "any agent"; omit it for Ion on this Mac. Grok Build, xAI's coding agent on this Mac, is "grok-build"; plain "grok" is the Grok bot.
 - Anything about an existing thread, whether a follow-up, a correction, a request for more detail or the answer to its question: tell, with the user's own words. Continue a thread rather than start a new one when it is the same piece of work.
@@ -33,7 +33,7 @@ export const TOOLS = [
         name: text("Two to four spoken words the user would recognise it by, like 'Joachim reply'."),
         request: text("What the user wants, in their own words, with every detail they gave."),
         project: text("Only when the user names a code project: its folder name."),
-        agent: text("Only when the user names a specific agent like 'codex', 'gemini', 'grok-build' (Grok Build) or 'grok-bot' (the user's Grok Bot app), or says 'any agent'; omit for Ion on this Mac."),
+        agent: text("Only when the user names a specific agent like 'claude' (Claude Code), 'codex', 'gemini', 'grok-build' (Grok Build) or 'grok-bot' (the user's Grok Bot app), or says 'any agent'; omit for Ion on this Mac."),
         channel: text("The bigger topic this work belongs to, as a short lowercase name like 'ion-dev' or 'job-search'. Reuse a channel from the board when one fits; a new name opens a new channel, worth it only for a topic that will hold several threads. Omit when nothing fits."),
       },
       required: ["name", "request"],
@@ -141,7 +141,7 @@ export class Voice {
         { ...(agent && { assignee: agent === "any agent" ? "any" : agent }), ...(topicName(args.channel) && { topic: topicName(args.channel) }) },
       );
       this.lastStart = { request, name: started.name, at: board.now() };
-      if (started.assignee) return `Handed "${started.name}" to ${started.assignee === "any" ? "any agent" : started.assignee}. Its outcome will come from the board; if nobody takes it within a few minutes, that comes back to the user too.`;
+      if (agent && started.assignee) return `Handed "${started.name}" to ${started.assignee === "any" ? "any agent" : started.assignee}. Its outcome will come from the board; if nobody takes it within a few minutes, that comes back to the user too.`;
       return `Started "${started.name}". Its outcome will come from the board.`;
     }
     if (name === "bye") {

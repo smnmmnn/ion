@@ -240,3 +240,27 @@ test("an optional runners map can run a local assignee without leaving work read
   assert.equal(codex.runs.length, 1);
   assert.equal(codex.runs[0].prompt, "Fix the failing checks.");
 });
+
+test("with another harness set, Ion's own work is left ready for that agent, and a local runner can still be named", async () => {
+  const board = await newBoard();
+  const claude = fakeRunner();
+  const threads = new Threads(board, claude.runner, "/tmp", { claude: claude.runner });
+  threads.harness = "codex";
+  threads.agents = () => ["codex"];
+  const plain = await threads.start("Fix CI", "Fix the failing checks.");
+  assert.equal(plain.state, "ready");
+  assert.equal(plain.assignee, "codex");
+  const named = await threads.start("Fix docs", "Fix the docs.", "/tmp", undefined, { assignee: "ion" });
+  assert.equal(named.assignee, "codex");
+  const local = await threads.start("Tidy", "Tidy up.", "/tmp", undefined, { assignee: "Claude Code" });
+  assert.equal(local.state, "working");
+  assert.equal(claude.runs.length, 1);
+});
+
+test("a harness that isn't there refuses the work instead of leaving it for nobody", async () => {
+  const board = await newBoard();
+  const threads = new Threads(board, fakeRunner().runner, "/tmp", { claude: fakeRunner().runner });
+  threads.harness = "codex";
+  threads.agents = () => ["grok-build"];
+  await assert.rejects(threads.start("Fix CI", "Fix the failing checks."), (err: Error) => /No agent called "codex"[\s\S]*claude, grok-build\.$/.test(err.message));
+});
