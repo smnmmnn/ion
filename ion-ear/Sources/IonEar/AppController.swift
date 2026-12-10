@@ -526,7 +526,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             reportVoiceState()
             realtime.inject(text)
         case "end_conversation":
-            afterReply.requested(.endConversation)
+            if gateOpen && !player.isPlaying && pendingCalls.isEmpty && !awaitingReply {
+                closeGate(reason: "end_conversation")
+            } else {
+                afterReply.requested(.endConversation)
+            }
         default:
             break
         }

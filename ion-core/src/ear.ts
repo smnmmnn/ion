@@ -54,6 +54,7 @@ export class Delivery {
   headset = false;
   micTaken = false;
   state: VoiceState = "idle";
+  opened?: () => void;
   private flight?: Flight;
   private held = new Set<string>();
   private quietSince = 0;
@@ -124,10 +125,15 @@ export class Delivery {
         else if (message.name === "window_opened" && message.data?.reason !== "announce") {
           this.held.clear();
           this.notBefore = 0;
+          this.opened?.();
         } else if (NOT_HEARD.has(message.name)) this.dropped();
         break;
     }
     this.tick();
+  }
+
+  end() {
+    if (this.conversation) this.send({ type: "end_conversation" });
   }
 
   disconnected() {
@@ -195,6 +201,9 @@ export class Ears {
   add(send: (message: CoreMessage) => void, drop: () => void = () => undefined): Delivery {
     const ear = new Delivery(this.board, send, this.now, (asking) => asking === this.inUse());
     ear.connected = true;
+    ear.opened = () => {
+      for (const other of this.all.keys()) if (other !== ear) other.end();
+    };
     this.all.set(ear, drop);
     return ear;
   }
