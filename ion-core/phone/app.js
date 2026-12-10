@@ -13,6 +13,7 @@ let status = {};
 let up = false;
 let voice = { state: "idle", gate: false };
 let filter = localStorage.getItem("ion-filter") ?? "running";
+let cleared = Number(localStorage.getItem("ion-cleared") ?? 0);
 
 const api = async (path, init = {}) => {
   const res = await fetch(path, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}`, "Content-Type": "application/json" } });
@@ -52,6 +53,7 @@ const fail = (message) => {
   fail.timer = setTimeout(() => ($("error").hidden = true), 6000);
 };
 
+const gone = (t) => FILTERS.failed.includes(t.state) && t.at <= cleared;
 const look = (t) => (t.state === "working" && t.host !== "ion" ? "peer" : t.state);
 
 function header() {
@@ -101,11 +103,14 @@ function list() {
   );
   $("empty").hidden = shown.length > 0;
   $("empty").textContent = EMPTY[filter];
+  $("clear").hidden = filter !== "failed" || !shown.length;
 }
 
 async function refresh() {
   try {
-    [threads, status] = await Promise.all([api("/phone/board"), api("/status")]);
+    let all;
+    [all, status] = await Promise.all([api("/phone/board"), api("/status")]);
+    threads = all.filter((t) => !gone(t));
     header();
     list();
     if (open) await show(open, true);
@@ -254,6 +259,13 @@ function start() {
     if (said.thread) line("note", "Started a task. It is under Tasks.");
   });
   $("reply").onsubmit = compose($("reply"), () => open);
+  $("clear").onclick = () => {
+    cleared = Math.max(cleared, ...threads.filter((t) => FILTERS.failed.includes(t.state)).map((t) => t.at));
+    localStorage.setItem("ion-cleared", cleared);
+    threads = threads.filter((t) => !gone(t));
+    header();
+    list();
+  };
   $("back").onclick = () => {
     open = undefined;
     $("sheet").hidden = true;
