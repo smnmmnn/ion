@@ -176,6 +176,13 @@ export class Threads {
     this.running.clear();
   }
 
+  spendYes(threadId: string): boolean {
+    const left = this.yeses.get(threadId) ?? 0;
+    if (left < 1) return false;
+    this.yeses.set(threadId, left - 1);
+    return true;
+  }
+
   isRunning(threadId: string): boolean {
     return this.running.has(threadId);
   }

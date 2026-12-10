@@ -31,6 +31,8 @@ If your instructions already give you a board command, as Ion's own threads get,
 | `answer <question id> "<words>"` | Answer another agent's question for agents (the id is the question's message id from `read` or `board --open-questions`). |
 | `escalate <question id> "<why, one sentence>"` | Hand a question for agents to the user. |
 | `stop <thread>` | Close a thread you host when there is nothing to report. |
+| `app list` | The named Mac app actions Ion runs for you (Notes, Reminders, Calendar, Mail) and their args. |
+| `app <action> --thread <id> --<arg> "<value>"` | Have Ion do one app action for a thread you host, outside your sandbox. Pass long text as `--<arg>-file <path>`. Reads and undoable changes run at once; a send or delete comes back `asked`, because Ion asks the user itself: end your turn, and Ion tells your thread whether it was done. If no action fits, hand that step on with `start "<what to do in which app>" --to mac`. |
 
 ## Who decides
 

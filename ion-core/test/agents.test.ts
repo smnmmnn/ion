@@ -146,6 +146,18 @@ test("Codex resumes its own session and may reach the board from its sandbox", (
   const later = codexArgs({ thread, first: false, session: "019a-codex" }, "Yes.", "/home", "gpt-6-luna");
   assert.deepEqual(later.slice(-4), ["resume", "019a-codex", "--json", "Yes."]);
   assert.equal(later[later.indexOf("-m") + 1], "gpt-6-luna");
+  assert.equal(first[first.indexOf("--sandbox") + 1], "workspace-write");
+  assert.equal(later[later.indexOf("--sandbox") + 1], "workspace-write");
+});
+
+test("Every agent is told to ask Ion for named app actions, and the Mac host for the rest, never a vendor", () => {
+  const thread = { id: "t1", name: "save note", cwd: "/repo" } as never;
+  for (const who of ["Codex", "Gemini", "Grok Build"]) {
+    const prompt = agentPrompt(thread, "ion peer", who);
+    assert.ok(prompt.includes("ion peer app <action> --thread t1"));
+    assert.ok(prompt.includes("--to mac"));
+    assert.ok(!/claude/i.test(prompt));
+  }
 });
 
 test("Gemini starts a session with its id, resumes it after, and its reply and errors are read from JSON", () => {

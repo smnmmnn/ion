@@ -18,6 +18,7 @@ export type PeerTools = {
   answer: (question: string, words: string) => Promise<unknown>;
   escalate: (question: string, why: string) => Promise<unknown>;
   stop: (thread: string) => Promise<unknown>;
+  app: (thread: string, action: string, args?: Record<string, unknown>) => Promise<unknown>;
 };
 
 const text = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 1) }] });
@@ -98,6 +99,14 @@ export function createPeerMcp(ion: PeerTools) {
     "escalate",
     { description: "Hand a question for agents to the user, who then answers it: when it is the user's decision, agents disagree, or nobody answered.", inputSchema: { question, why: z.string().describe("One plain sentence on why the user should decide.") } },
     safely(({ question, why }) => ion.escalate(question, why)),
+  );
+  server.registerTool(
+    "app",
+    {
+      description: 'A named Mac app action Ion runs outside your sandbox, for a thread you host: notes.search, notes.read, notes.create, notes.append, notes.delete, reminders.add, reminders.list, calendar.list, calendar.add, mail.send, open. Action "list" shows each one\'s args. Ion asks the user itself before one that sends, deletes or invites. If none fits, start the step with assignee "mac".',
+      inputSchema: { thread, action: z.string(), args: z.record(z.string(), z.unknown()).optional() },
+    },
+    safely(({ thread, action, args }) => ion.app(thread, action, args)),
   );
   server.registerTool("stop", { description: "Close a thread you host, without news.", inputSchema: { thread } }, safely(({ thread }) => ion.stop(thread)));
   return server;

@@ -462,6 +462,7 @@ test("Streamable HTTP /mcp roundtrip binds identity to the peer token", async ()
     escalate: (question: string, why: string) => api.escalate(me, question, why),
     tell: (thread: string, words: string) => api.tell(me, thread, words),
     stop: (thread: string) => api.stop(me, thread),
+    app: (thread: string, action: string, args?: Record<string, unknown>) => api.app(me, thread, action, args),
   });
   const server = createServer((req, res) => {
     void handleMcpHttp(req, res, tokens, toolsFor).then((hit) => {

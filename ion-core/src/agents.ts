@@ -27,6 +27,7 @@ export class Dispatch {
     private readonly board: Board,
     readonly handle: string,
     private readonly agent: Agent,
+    private readonly approval: (itemId: string) => boolean = () => false,
   ) {
     board.onChange((event) => void this.on(event).catch(() => undefined));
   }
@@ -67,7 +68,7 @@ export class Dispatch {
       this.running.delete(event.id);
       return;
     }
-    if (event.type === "item.answered") {
+    if (event.type === "item.answered" && !this.approval(event.id)) {
       const question = this.board.item(event.id);
       if (!this.mine(this.board.thread(question.threadId))) return;
       return this.send(question.threadId, answered(event.by ? `${event.by} (another agent)` : "The user", question.text, event.answer));
@@ -135,10 +136,15 @@ export function agentPrompt(thread: Thread, peer: string, who: string): string {
 - To ask the user: run ${peer} post ${thread.id} question "<the question>" --for user, then end your turn with one short line. Ion brings you their answer in this session. For a question the other agents can answer, use --for agents instead.
 - Your final message is posted to the thread for you. Never post a result or failure yourself.
 - To see or help with other work: ${peer} board, ${peer} read <thread>, ${peer} answer <question id> "<words>", ${peer} tell <thread> "<words>". Never answer a question that is for the user.
+- ${macApps(peer, thread.id)}
 
 Thread: ${thread.name}
 
 `;
+}
+
+export function macApps(peer: string, thread: string): string {
+  return `You may not be able to open or script Mac apps (Notes, Reminders, Calendar, Mail and the like) yourself, and asking the user won't change that. Ask Ion for a named app action instead: ${peer} app <action> --thread ${thread} --<arg> "<value>" (${peer} app list shows the actions and their args; pass long text as --body-file <path>). Ion runs it outside your sandbox, and before anything that sends, deletes or invites it asks the user itself. If no action fits, do the rest yourself and hand that one step to the Mac host: ${peer} start "<exactly what to do in which app, with the content>" --to mac --name "<2-4 words>", and say in your result that it was handed on.`;
 }
 
 export function grokText(stdout: string): string {

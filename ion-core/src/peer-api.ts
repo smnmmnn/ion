@@ -9,6 +9,7 @@ import { openAgentQuestions, peerWatch } from "./peer-watch.js";
 import { wakePeers, type PeerHook } from "./peer-wake.js";
 import { peerId, type News, type WatchOptions, type WatchTopic } from "./peers.js";
 import type { Threads } from "./threads.js";
+import type { AppGate } from "./app-gate.js";
 
 export interface PeerPrincipal {
   handle: string;
@@ -64,7 +65,7 @@ export function authenticatePeer(tokens: Map<string, PeerPrincipal>, header?: st
   throw Object.assign(new BoardError("unauthorized"), { status: 401 });
 }
 
-export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = []) {
+export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = [], mac: { apps?: AppGate; host?: string } = {}) {
   const bus = peerWatch(board, (event) => wakePeers(hooks, event));
   const own = (me: PeerPrincipal, thread: string) => {
     if (!same(board.thread(thread).by, me.id)) throw new BoardError(`Thread ${thread} isn't one you host. Open one with host first.`);
@@ -118,7 +119,7 @@ export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = 
     },
     start: (_me: PeerPrincipal, request: string, name?: string, assignee?: string, channel?: string) => {
       if (!request.trim()) throw new BoardError("A request needs words.");
-      const to = assignee?.trim();
+      const to = assignee?.trim().toLowerCase() === "mac" ? mac.host || "ion" : assignee?.trim();
       const topic = topicName(channel);
       return threads.start(name?.trim() || request.slice(0, 40), request, undefined, undefined, { ...(to && { assignee: to }), ...(topic && { topic }) }).then((t) => ({
         thread: t.id,
@@ -171,6 +172,10 @@ export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = 
       own(me, thread);
       await threads.stop(thread);
       return { id: thread };
+    },
+    app: (me: PeerPrincipal, thread: string, action: string, args: unknown) => {
+      if (!mac.apps) throw new BoardError("App actions aren't available on this Mac.");
+      return mac.apps.call(me, thread, action, args);
     },
   };
 }
@@ -232,6 +237,7 @@ export async function routePeer(
       else if (url.pathname === "/peer/answer") send(res, 200, await gateway.answer(me, str("question"), str("words")));
       else if (url.pathname === "/peer/escalate") send(res, 200, await gateway.escalate(me, str("question"), str("why")));
       else if (url.pathname === "/peer/tell") send(res, 200, await gateway.tell(me, str("thread"), str("words")));
+      else if (url.pathname === "/peer/app") send(res, 200, await gateway.app(me, str("thread"), str("action"), data.args));
       else if (url.pathname === "/peer/stop") send(res, 200, await gateway.stop(me, str("thread")));
       else send(res, 404, { error: "not found" });
     }

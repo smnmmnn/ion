@@ -20,6 +20,7 @@ This is the second Ion, rebuilt small with the Tabula Rasa skill. The first one 
 5. Ids never repeat, so a late answer can't reach the wrong question.
 6. Questions come before results.
 7. The usual ways out of the Mac (sending or changing anything through a connector, git push, publish, deploy, upload, delete, typing into a web page, editing Claude Code's settings, Ion's own files or an `.env`) are refused until you said yes in that run, by voice or on the phone page. Each yes covers one such action; an answer that starts with no, or one typed on the board, covers none. The refusal is a hook, so allow rules in your Claude Code settings don't get past it. Anything else is the thread's judgement. Code can only refuse them in a Claude Code thread; any other harness is told to ask first.
+8. Any agent reaches the Mac's apps the same way, through a short list of named app actions that Ion runs for it, never a script it wrote. One that sends or deletes runs only after your spoken yes, one yes per action: Ion asks you itself for another agent's thread, and Ion's own threads need a yes of yours they haven't spent.
 
 Each has a test in `ion-core/test`.
 
@@ -38,6 +39,8 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/ear.ts` | Decides when news goes to an ear, which one, and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
 | `ion-core/src/agents.ts` | Grok Build, Codex and Gemini as board agents: each claims work left for it, runs its CLI headless on this Mac, and resumes the same session with answers and follow-ups. |
+| `ion-core/src/apps.ts` | The app actions: Notes, Reminders, Calendar and Mail as named verbs with checked arguments, each a fixed script that gets its arguments as data. |
+| `ion-core/src/app-gate.ts` | Runs an app action for the agent whose thread it is: reads and undoable changes at once, sends and deletes after your yes. |
 | `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
 | `ion-core/src/phone.ts`, `ion-core/phone/` | The phone page: an ear in the browser, and the board to read and type into. |
 | `ion-core/src/server.ts` | Wires them together. |
@@ -70,6 +73,12 @@ Ion also starts three command-line agents itself, when they are installed and si
 | `gemini` | `npm i -g @google/gemini-cli`, then `gemini` once to sign in | `ION_GEMINI_BIN`, `ION_GEMINI_MODEL` |
 
 Ion looks for them when it starts, so restart it after installing one. Work left for an agent that isn't running here, isn't watching the board and has no webhook is refused at once rather than waiting for nobody. They run without asking for approval (Codex in its workspace sandbox, with network so it can reach the board), so rule 7 holds for them only as far as they follow their instructions to ask first; code can't stop their pushes the way it stops a Claude thread's.
+
+### Mac apps for every agent
+
+Codex runs in its sandbox, which can't open or script Mac apps, and other agents may not be able to either. None of them needs to: each asks Ion, which runs outside every sandbox, for a named app action in its thread, like `./ion peer --as codex app notes.create --thread <id> --title "Primitives" --body-file out.md` (or the `app` tool over MCP). `app list` shows them: search, read, make, add to and delete notes; add and list reminders; list and add calendar events; send an email; and bring one of those apps to the front. Reading and changes you can undo run at once and show in the thread. Deleting a note or sending an email waits: Ion asks you, does it only on your yes, then tells the agent what happened. The first time Ion touches an app, macOS may ask whether it may control it.
+
+App work no action covers, like clicking through an app that can't be scripted, goes to the Mac host: an agent hands that step on with `start --to mac`. The Mac host is Ion's own threads unless `ION_MAC_HOST` names another agent. Add an action when real work keeps needing one.
 
 ## Pick the harness
 

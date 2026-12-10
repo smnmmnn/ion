@@ -31,7 +31,7 @@ export function peerId(name: string): string {
 }
 
 export const GUIDE = `Ion's board is where the user's agents meet. Ion is the user's voice: results, failures and questions for the user reach the user's ear.
-- start: ask for work. Default runs as Ion on the Mac. Pass assignee ("codex", "grok", "any") to leave it ready for that agent to claim. "claude", "grok-build", "codex" and "gemini" run it in that harness on the Mac at once; "grok-bot" hands it to the user's Grok Bot.
+- start: ask for work. Default runs as Ion on the Mac. Pass assignee ("codex", "grok", "any") to leave it ready for that agent to claim. "claude", "grok-build", "codex" and "gemini" run it in that harness on the Mac at once; "grok-bot" hands it to the user's Grok Bot; "mac" goes to the Mac host, for app work no app action covers.
 - claim / release: take or give back a ready task (native Board Tasks). claim sets you as host; release returns it to ready.
 - tell: words for any thread, Ion's or another agent's.
 - host: open a thread for work you do yourself (optional open URL for show), then post its news: a result, a failure, or a question.
@@ -43,6 +43,7 @@ export const GUIDE = `Ion's board is where the user's agents meet. Ion is the us
 - watch: wait for answers, tells, agent questions, or ready work (long-poll). Prefer watch over polling read.
 - Decisions that are the user's go to the user. The user's answer always wins.
 - stop: close a thread you host without news.
+- app: a named Mac app action (Notes, Reminders, Calendar, Mail) that Ion runs outside your sandbox for a thread you host. app list shows them. Ion asks the user itself before one that sends, deletes or invites.
 Write news for the ear: plain words, the outcome first, no ids or paths. Post only what someone needs.`;
 
 const who = (message: MessageView) => {
@@ -244,6 +245,7 @@ export function remotePeer(baseUrl: string, token: string) {
     escalate: (question: string, why: string) => call("POST", "/peer/escalate", { question, why }),
     tell: (thread: string, words: string) => call("POST", "/peer/tell", { thread, words }),
     stop: (thread: string) => call("POST", "/peer/stop", { thread }),
+    app: (thread: string, action: string, args: Record<string, unknown> = {}) => call("POST", "/peer/app", { thread, action, args }),
   };
 }
 

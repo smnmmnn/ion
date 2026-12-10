@@ -20,6 +20,7 @@ import { GROK_BOT, GROK_BOT_APP, grokBot } from "./grokbot.js";
 import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
+import { appGate } from "./app-gate.js";
 import { reloadWhenChanged } from "./reload.js";
 import { say, servePage } from "./phone.js";
 import { claudeRunner } from "./claude.js";
@@ -117,11 +118,12 @@ const runners = [
   { handle: CODEX, bin: process.env.ION_CODEX_BIN || "codex", make: codex, model: process.env.ION_CODEX_MODEL, resume: "resume" },
   { handle: GEMINI, bin: process.env.ION_GEMINI_BIN || "gemini", make: gemini, model: process.env.ION_GEMINI_MODEL, resume: "-r" },
 ];
+const apps = appGate(board, (thread) => threads.spendYes(thread));
 const dispatches: Dispatch[] = [];
 const launch = async (handle: string, make: (env: NodeJS.ProcessEnv) => Agent) => {
   const peerToken = randomBytes(24).toString("hex");
   peers.set(peerToken, principalOf(handle));
-  const dispatch = new Dispatch(board, handle, make({ ...process.env, ION_AS: handle, ION_PEER_TOKEN: peerToken, ION_PORT: String(port) }));
+  const dispatch = new Dispatch(board, handle, make({ ...process.env, ION_AS: handle, ION_PEER_TOKEN: peerToken, ION_PORT: String(port) }), apps.approval);
   await dispatch.recover();
   dispatches.push(dispatch);
 };
@@ -135,7 +137,7 @@ if (existsSync(GROK_BOT_APP)) {
   await launch(GROK_BOT, (env) => grokBot({ drive, bot: process.env.ION_GROK_BOT_CHAT || "handler", ion: ionBin, env }));
 }
 const hooks = loadPeerHooks(home);
-const gateway = peerGateway(board, threads, hooks);
+const gateway = peerGateway(board, threads, hooks, { apps, host: agentName(process.env.ION_MAC_HOST) });
 const listening = (p: PeerPrincipal) => dispatches.some((d) => d.handle === p.handle) || hooks.some((h) => h.id === p.id) || gateway.isWatching(p.id);
 threads.agents = () => [...new Set([...peers.values()].filter(listening).map((p) => p.handle))].filter((h) => h !== "claude");
 const peerOnline = (peerId: string) => gateway.isWatching(peerId);
@@ -152,6 +154,7 @@ const toolsFor = (me: PeerPrincipal): PeerTools => ({
   escalate: (question, why) => gateway.escalate(me, question, why),
   tell: (thread, words) => gateway.tell(me, thread, words),
   stop: (thread) => gateway.stop(me, thread),
+  app: (thread, action, args) => gateway.app(me, thread, action, args),
 });
 
 const ears = new Ears(board);

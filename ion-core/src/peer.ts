@@ -1,4 +1,5 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { BoardError } from "./board.js";
@@ -22,6 +23,8 @@ const USAGE = `ion-board: Ion's board for any agent.
   peer.ts --as <name> answer <question> <words>
   peer.ts --as <name> escalate <question> <why>
   peer.ts --as <name> stop <thread>
+  peer.ts --as <name> app list
+  peer.ts --as <name> app <action> --thread <id> [--<arg> <value> | --<arg>-file <path>]...
 
 --as (or ION_AS) is who you are on the board, like grok, grok/summerhouse, or codex.
 
@@ -66,6 +69,17 @@ if (!token) {
 const port = process.env.ION_PORT ?? "7811";
 const ion = remotePeer(`http://127.0.0.1:${port}`, token);
 
+function appArgs(words: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < words.length; i += 2) {
+    const key = words[i]!.replace(/^--/, "");
+    const value = words[i + 1] ?? "";
+    if (key.endsWith("-file")) out[key.slice(0, -5)] = readFileSync(value, "utf8");
+    else out[key] = value;
+  }
+  return out;
+}
+
 if (command === "mcp") {
   await createPeerMcp(ion).connect(new StdioServerTransport());
 } else {
@@ -88,6 +102,7 @@ if (command === "mcp") {
     answer: () => ion.answer(rest[0] ?? "", rest.slice(1).join(" ")),
     escalate: () => ion.escalate(rest[0] ?? "", rest.slice(1).join(" ")),
     stop: () => ion.stop(rest[0] ?? ""),
+    app: () => ion.app(threadOpt ?? "", rest[0] ?? "list", appArgs(rest.slice(1))),
   };
   const call = calls[command];
   if (!call) {
