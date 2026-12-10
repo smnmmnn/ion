@@ -16,6 +16,8 @@ None of these hold the chats, so don't spend time on them:
 - **`~/.claude/projects`** holds Claude Code sessions, not claude.ai chats. If the user means Claude Code work, that's the work-log skill.
 - **Connectors** have no chat history.
 
+Only Claude Code has Claude in Chrome. If you are another agent and its tools aren't there, don't try another browser or ask the user to sign in: hand the whole request to Claude on Ion's board, `start "<the request, in full>" --to claude`, and end with one line saying Claude is on it. Ion tells the user Claude's answer.
+
 ## Setup (one step)
 
 Load the Chrome tools in a single ToolSearch call:

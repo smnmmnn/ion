@@ -44,7 +44,7 @@ Each has a test in `ion-core/test`.
 | `ion-ax/` | The one helper for what macOS guards: Accessibility (driving Grok Bot), Full Disk Access (reading Messages) and Contacts. Signed once, so its switches stay on through rebuilds, whoever runs it. |
 | `ion-light/` | Firmware for the desk light, an Atom Matrix on USB or Wi-Fi. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
-| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log. |
+| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log, recall, the board. `./ion` links them into `~/.claude/skills` (Claude Code, Grok Build) and `~/.agents/skills` (Codex, Gemini). |
 
 ## Run it
 
@@ -72,7 +72,7 @@ Ion looks for them when it starts, so restart it after installing one. They run 
 
 ## Pick the harness
 
-Ion's own threads run as Claude Code by default. To have another agent do Ion's work, set `ION_HARNESS` in `ion-core/.env` to `codex`, `gemini` or `grok-build` and restart. Everything you ask for without naming an agent then goes to that agent, and Claude Code is still there by name ("have Claude do it", `start --to claude`). Threads started before the switch carry on where they were. The harness has to be installed and signed in as in the table above, and rule 7 holds for it only as far as it follows its instructions.
+Ion's own threads run as Claude Code by default. To have another agent do Ion's work, set `ION_HARNESS` in `ion-core/.env` to `codex`, `gemini` or `grok-build` and restart. Everything you ask for without naming an agent then goes to that agent, and Claude Code is still there by name ("have Claude do it", `start --to claude`). Threads started before the switch carry on where they were. The harness has to be installed and signed in as in the table above, and rule 7 holds for it only as far as it follows its instructions. It gets the same skills, except that the ones that need the user's own Chrome (LinkedIn, WhatsApp, Claude chats) hand the work to Claude Code, the only harness with Claude in Chrome.
 
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
 

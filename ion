@@ -87,9 +87,18 @@ stop_stray_core() {
 }
 
 link_skills() {
-  local dest="$HOME/.claude/skills/ion-board"
-  mkdir -p "$(dirname "$dest")"
-  ln -sfn "$ROOT/skills/ion-board" "$dest"
+  local dir skill dest
+  for dir in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
+    mkdir -p "$dir"
+    for skill in "$ROOT"/skills/*/; do
+      dest="$dir/$(basename "$skill")"
+      if [ -e "$dest" ] && [ ! -L "$dest" ]; then
+        printf 'skills: %s is a copy, not a link to this repo, so it was left as it is\n' "$dest" >&2
+        continue
+      fi
+      ln -sfn "${skill%/}" "$dest"
+    done
+  done
 }
 
 restart_core() {

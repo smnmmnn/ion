@@ -1,6 +1,6 @@
 ---
 name: recall
-description: Find what was said, asked, decided or done earlier with Ion or in any Claude Code session on this Mac. Use for "what did we decide about", "where did we leave off", "what did I ask yesterday", "did that ever finish", or whenever earlier context would help.
+description: Find what was said, asked, decided or done earlier with Ion or in any agent's session on this Mac. Use for "what did we decide about", "where did we leave off", "what did I ask yesterday", "did that ever finish", or whenever earlier context would help.
 ---
 
 # Recall
@@ -13,7 +13,7 @@ Nothing is summarised into a memory. Everything that happened is kept raw, and y
 |---|---|---|
 | Every thread, question, answer and result | The board | `vb read ion --text "<words>"`, `vb read <id>` for one thread, `vb read ion --label state=needs_you` |
 | Every word spoken with Ion, and when | `~/.ion/record.jsonl` | `grep -i "<words>" ~/.ion/record.jsonl`; lines with `"role":"user"` are the user's words |
-| Each thread's full work | Claude Code transcripts in `~/.claude/projects/` | The thread's `session` label on the board is the file name |
+| Each thread's full work | Its host's own session: Claude Code in `~/.claude/projects/*/<session>.jsonl`, Codex in `~/.codex/sessions/**/rollout-*<session>.jsonl`, Gemini in `~/.gemini/tmp/*/chats/`, Grok Build in `~/.grok/sessions/` | The thread's `session` label on the board is the session id; `grep -rl` it in those folders |
 | Conversations with the first Ion, up to 7 Dec 2026 | `~/.ion/sessions/*.jsonl` and `~/.ion/tasks.json` | `grep -il "<words>" ~/.ion/sessions/*.jsonl` |
 
 `vb` is the Vercel Board command line. If it isn't on the path, use `npx @vercel/board`. `BOARD_URL` is already set in Ion's threads.

@@ -7,6 +7,8 @@ description: Check the user's WhatsApp through WhatsApp Web in their own Chrome 
 
 The user wants a fast, spoken-length update on WhatsApp. Use Claude in Chrome: WhatsApp Web is linked to their phone in their own Chrome, so no sign-in is needed. Read the chat list with a small script instead of screenshots, and open chats only when needed.
 
+Only Claude Code has Claude in Chrome. If you are another agent and its tools aren't there, don't try another browser or ask the user to sign in: hand the whole request to Claude on Ion's board, `start "<the request, in full>" --to claude`, and end with one line saying Claude is on it. Ion tells the user Claude's answer.
+
 ## Setup (one step)
 
 Load the Chrome tools in a single ToolSearch call:
