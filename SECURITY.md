@@ -17,6 +17,7 @@ Things worth reporting include:
 - A way for a worker to do a risky step (push, send, delete, write outside the project) without the spoken yes that rule 7 in the [README](README.md#what-the-code-guarantees) requires, or a yes being taken from something you didn't say.
 - A way for another local process or a web page to drive ion-core without the token in `~/.ion/token`, or for ion-core to listen beyond `127.0.0.1`.
 - Secrets or personal data leaking into the repo, or anything sent off your Mac that the docs don't describe.
+- A way to make `ion-ax` drive an app it refuses (System Settings, a password manager, a terminal, the Claude app), read or fill a password field, or reach data beyond what its commands say.
 - A prompt injection, for example in a web page, email or document a task reads, that gets a worker past those checks.
 
 Bugs in Claude Code, connectors or the voice providers themselves belong with those projects. Tell us anyway if Ion makes one of them worse.

@@ -3,12 +3,15 @@
 // process, so macOS asks about ion-ax alone, whoever runs it.
 //
 //   ion-ax trusted | ask              Accessibility allowed? ask lists ion-ax in System Settings
-//   ion-ax dump                       JSON of every element in Grok Bot's windows
-//   ion-ax press <path> <label>       AXPress, only if the element's label is exactly <label>
-//   ion-ax focus <path>               set AXFocused
-//   ion-ax setvalue <path> <text>     set a text field's value (never secure fields)
-//   ion-ax value <path>               print AXValue
-//   ion-ax key <paste|clear|return>   post keys to Grok Bot only
+//   ion-ax apps                       running apps with their bundle ids, and the ones it never drives
+//   ion-ax --app <bundle-id> dump     JSON of every element in that app's windows (dump menu: its menu bar)
+//   ion-ax --app <id> press <path> <label>   AXPress, only if the element's label is exactly <label>
+//   ion-ax --app <id> focus <path>           set AXFocused
+//   ion-ax --app <id> setvalue <path> <text> set a text field's value (never password fields)
+//   ion-ax --app <id> value <path>           print AXValue (never password fields)
+//   ion-ax --app <id> key <paste|clear|return>   post keys to that app only
+//   Paths are window index then child indexes (0/3/1), or m/... for the menu bar.
+//   Apps in `never` (System Settings, password managers, terminals, Claude) are refused.
 //   ion-ax messages <sql>             run one query on ~/Library/Messages/chat.db, read-only, as JSON
 //   ion-ax contacts <name>            people whose name contains <name>, with their phones and emails
 import AppKit
@@ -34,17 +37,23 @@ func runDisclaimed() -> Never {
 
 if ProcessInfo.processInfo.environment["ION_AX_DISCLAIMED"] == nil { runDisclaimed() }
 
-let args = CommandLine.arguments
-guard args.count >= 2 else { fail("usage: ion-ax trusted|ask|dump|press|focus|setvalue|value|key|messages|contacts") }
+var args = CommandLine.arguments
+if args.count >= 3 && args[1] == "--app" {
+    target = args[2]
+    args.removeSubrange(1...2)
+}
+guard args.count >= 2 else { fail("usage: ion-ax trusted|ask|apps|messages|contacts, or ion-ax --app <bundle-id> dump|press|focus|setvalue|value|key") }
 
 switch args[1] {
 case "trusted":
     print(AXIsProcessTrusted() ? "true" : "false")
 case "ask":
     print(AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) ? "true" : "false")
+case "apps":
+    apps()
 case "dump":
     if !AXIsProcessTrusted() { fail("no Accessibility permission", 2) }
-    dump()
+    dump(menu: args.count == 3 && args[2] == "menu")
 case "press":
     guard args.count == 4 else { fail("usage: ax press <path> <label>") }
     if !AXIsProcessTrusted() { fail("no Accessibility permission", 2) }
@@ -68,17 +77,21 @@ case "setvalue":
     let el = resolve(args[2])
     let role = str(el, kAXRoleAttribute)
     guard role == "AXTextArea" || role == "AXTextField" || role == "AXComboBox" else { fail("element is \(role), not a text field", 5) }
+    if secure(el) { fail("that is a password field: nothing set", 5) }
     let r = AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, args[3] as CFString)
     guard r == .success else { fail("set value failed (\(r.rawValue))", 6) }
     print("set")
 case "value":
     guard args.count == 3 else { fail("usage: ax value <path>") }
     if !AXIsProcessTrusted() { fail("no Accessibility permission", 2) }
-    print(str(resolve(args[2]), kAXValueAttribute))
+    let el = resolve(args[2])
+    if secure(el) { fail("that is a password field: not read", 5) }
+    print(str(el, kAXValueAttribute))
 case "key":
     guard args.count == 3 else { fail("usage: ax key paste|clear|return") }
     if !AXIsProcessTrusted() { fail("no Accessibility permission", 2) }
-    let (_, pid) = appElement()
+    let (app, pid) = appElement()
+    if let f = attr(app, kAXFocusedUIElementAttribute), secure(f as! AXUIElement) { fail("the focused field is a password field: nothing typed", 5) }
     switch args[2] {
     case "paste": postKeys(pid, [(9, .maskCommand)])
     case "clear": postKeys(pid, [(0, .maskCommand), (51, [])])
