@@ -282,7 +282,7 @@ else {
   $("setup").hidden = false;
   $("setup-form").onsubmit = (e) => {
     e.preventDefault();
-    token = clean($("token").value);
+    token = clean($("token").value.split("token=").pop());
     if (!token) return;
     localStorage.setItem("ion-token", token);
     $("setup").hidden = true;
