@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CODEX, Dispatch, GROK, agentPrompt, codexOut, grokText, type Agent, type Turn } from "../src/agents.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CODEX, Dispatch, GROK, agentPrompt, codex, codexArgs, codexOut, geminiArgs, geminiOut, grokArgs, grokText, type Agent, type Turn } from "../src/agents.js";
 import { RESUMED, Threads, threadPrompt } from "../src/threads.js";
 import { fakeRunner, newBoard, settle } from "./helpers.js";
 
@@ -124,6 +127,37 @@ test("after a restart, waiting work is picked up and cut-off work carries on in 
   assert.equal(board.thread(cut.id).state, "working");
 });
 
+test("Grok Build starts a session with its id, then resumes that session for answers and follow-ups", () => {
+  const thread = { id: "t1", name: "fix login", cwd: "/repo" } as never;
+  const first = grokArgs({ thread, first: true, session: "s-1" }, "Fix it.", "/home");
+  assert.deepEqual(first.slice(0, 4), ["-p", "Fix it.", "-s", "s-1"]);
+  const later = grokArgs({ thread, first: false, session: "s-1" }, "Yes, push it.", "/home", "grok-4.6");
+  assert.deepEqual(later.slice(0, 4), ["-p", "Yes, push it.", "-r", "s-1"]);
+  assert.ok(!later.includes("-s"));
+  assert.deepEqual(later.slice(-2), ["-m", "grok-4.6"]);
+  assert.equal(later[later.indexOf("--cwd") + 1], "/repo");
+});
+
+test("Codex resumes its own session and may reach the board from its sandbox", () => {
+  const thread = { id: "t1", name: "merge PRs", cwd: "/repo" } as never;
+  const first = codexArgs({ thread, first: true, session: "s-1" }, "Merge them.", "/home");
+  assert.deepEqual(first.slice(-2), ["--json", "Merge them."]);
+  assert.ok(first.includes("sandbox_workspace_write.network_access=true"));
+  const later = codexArgs({ thread, first: false, session: "019a-codex" }, "Yes.", "/home", "gpt-6-luna");
+  assert.deepEqual(later.slice(-4), ["resume", "019a-codex", "--json", "Yes."]);
+  assert.equal(later[later.indexOf("-m") + 1], "gpt-6-luna");
+});
+
+test("Gemini starts a session with its id, resumes it after, and its reply and errors are read from JSON", () => {
+  assert.deepEqual(geminiArgs({ first: true, session: "s-1" }, "Check it.").slice(0, 4), ["-p", "Check it.", "--session-id", "s-1"]);
+  const later = geminiArgs({ first: false, session: "s-1" }, "Yes.", "gemini-3-pro");
+  assert.deepEqual(later.slice(0, 4), ["-p", "Yes.", "-r", "s-1"]);
+  assert.deepEqual(later.slice(-2), ["-m", "gemini-3-pro"]);
+  assert.deepEqual(geminiOut(JSON.stringify({ session_id: "s-1", response: "Done.", stats: {} })), { session: "s-1", text: "Done.", error: undefined });
+  assert.equal(geminiOut(`YOLO mode is enabled.\n${JSON.stringify({ session_id: "s-1", error: { message: "Please set an Auth method" } })}`).error, "Please set an Auth method");
+  assert.deepEqual(geminiOut("not json"), {});
+});
+
 test("Grok Build's reply is read from its JSON output, and it learns how to ask on the board", async () => {
   assert.equal(grokText(JSON.stringify({ text: "Done.", sessionId: "abc", stopReason: "end_turn" })), "Done.");
   assert.equal(grokText("plain words\n"), "plain words");
@@ -189,4 +223,12 @@ test("work nobody took comes back to the user as needing them, and their go-ahea
   await until(() => fake.runs.length === 1);
   assert.equal(fake.runs[0].prompt, "go ahead");
   assert.equal(threadPrompt({ ...fake.runs[0].thread, sessionId: undefined }, "go ahead"), "Thread: people check\n\nRead PPL's latest answer.\n\ngo ahead");
+});
+
+test("An agent's CLI gets no stdin, so one that reads it before working doesn't wait forever", async () => {
+  const bin = join(mkdtempSync(join(tmpdir(), "ion-agent-")), "codex");
+  writeFileSync(bin, `#!/bin/sh\ncat >/dev/null\necho '{"type":"thread.started","thread_id":"t-9"}'\necho '{"type":"item.completed","item":{"type":"agent_message","text":"Read it all."}}'\n`, { mode: 0o755 });
+  const run = codex({ bin, peer: "/ion peer", env: process.env, cwd: tmpdir() });
+  const said = await run({ thread: { id: "t1", name: "x", cwd: tmpdir() } as never, prompt: "Go.", session: "s-1", first: true, signal: AbortSignal.timeout(5_000) });
+  assert.deepEqual(said, { text: "Read it all.", session: "t-9" });
 });

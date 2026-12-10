@@ -4,10 +4,13 @@ import base64
 import glob
 import json
 import os
+import re
 import sys
+import urllib.parse
 from datetime import datetime
 
 STORE = os.path.expanduser("~/Library/Application Support/Grok Bot/sand-client-persistence")
+ME = None
 
 
 def key_of(path):
@@ -20,11 +23,14 @@ def key_of(path):
 
 
 def load_store():
+    global ME
     blobs = {}
     for path in glob.glob(os.path.join(STORE, "*.blob")):
         key = key_of(path)
         if key:
             blobs[key] = path
+            found = re.search(r"\.account\.([^.]+)\.", urllib.parse.unquote(key))
+            ME = ME or (found and found.group(1))
     return blobs
 
 
@@ -59,7 +65,8 @@ def text_of(entry):
     kind = entry.get("kind")
     if kind == "message":
         author = entry.get("author") or {}
-        who = "you" if entry.get("role") == "user" and not author else author.get("name") or entry.get("role")
+        mine = entry.get("role") == "user" and (not author or author.get("id") == ME)
+        who = "you" if mine else author.get("name") or entry.get("role")
         return who, entry.get("content") or ""
     if kind == "send-message":
         message = entry.get("message") or {}

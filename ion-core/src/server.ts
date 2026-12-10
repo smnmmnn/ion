@@ -15,7 +15,8 @@ import { follow, type Inbound } from "./feed.js";
 import { taskMirror } from "./tasks.js";
 import { Light, statusFrame } from "./light.js";
 import { handleMcpHttp, type PeerTools } from "./mcp.js";
-import { CODEX, GROK, Dispatch, codex, grokBuild } from "./agents.js";
+import { CODEX, GEMINI, GROK, Dispatch, codex, gemini, grokBuild, type Agent } from "./agents.js";
+import { GROK_BOT, GROK_BOT_APP, grokBot } from "./grokbot.js";
 import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
@@ -99,30 +100,34 @@ const team = await connect();
 const board = await Board.open(vercelLedger(team, taskMirror(team, readFileSync(claimFile, "utf8").trim(), (err) => record("tasks.error", { error: String(err) }))));
 const defaultCwd = expand(process.env.ION_DEFAULT_CWD ?? "~");
 const peers = loadPeerTokens(home);
-const peerCli = `${fileURLToPath(new URL("../../ion", import.meta.url))} peer`;
+const ionBin = fileURLToPath(new URL("../../ion", import.meta.url));
+const peerCli = `${ionBin} peer`;
 const claudeToken = randomBytes(24).toString("hex");
 peers.set(claudeToken, principalOf("claude"));
 const claudeBoard = { peer: peerCli, env: { ...process.env, ION_AS: "claude", ION_PEER_TOKEN: claudeToken, ION_PORT: String(port) } };
 const threads = new Threads(board, claudeRunner(process.env.ION_WORKER_MODEL || undefined, (thread, usd) => record("thread.cost", { id: thread.id, name: thread.name, usd }), claudeBoard), defaultCwd);
 await threads.recover();
 const installed = (bin: string) => new Promise<boolean>((resolve) => execFile(bin, ["--version"], { timeout: 10_000 }, (err) => resolve(!err)));
-const grokBin = process.env.ION_GROK_BIN || "grok";
 const runners = [
-  { handle: GROK, bin: grokBin, make: grokBuild, model: process.env.ION_GROK_MODEL },
-  { handle: CODEX, bin: process.env.ION_CODEX_BIN || "codex", make: codex, model: process.env.ION_CODEX_MODEL },
+  { handle: GROK, bin: process.env.ION_GROK_BIN || "grok", make: grokBuild, model: process.env.ION_GROK_MODEL, resume: "-r" },
+  { handle: CODEX, bin: process.env.ION_CODEX_BIN || "codex", make: codex, model: process.env.ION_CODEX_MODEL, resume: "resume" },
+  { handle: GEMINI, bin: process.env.ION_GEMINI_BIN || "gemini", make: gemini, model: process.env.ION_GEMINI_MODEL, resume: "-r" },
 ];
 const dispatches: Dispatch[] = [];
-for (const runner of runners) {
-  if (!(await installed(runner.bin))) {
-    record("agent.missing", { handle: runner.handle, bin: runner.bin });
-    continue;
-  }
+const launch = async (handle: string, make: (env: NodeJS.ProcessEnv) => Agent) => {
   const peerToken = randomBytes(24).toString("hex");
-  peers.set(peerToken, principalOf(runner.handle));
-  const env = { ...process.env, ION_AS: runner.handle, ION_PEER_TOKEN: peerToken, ION_PORT: String(port) };
-  const dispatch = new Dispatch(board, runner.handle, runner.make({ bin: runner.bin, peer: peerCli, env, cwd: defaultCwd, model: runner.model || undefined }));
+  peers.set(peerToken, principalOf(handle));
+  const dispatch = new Dispatch(board, handle, make({ ...process.env, ION_AS: handle, ION_PEER_TOKEN: peerToken, ION_PORT: String(port) }));
   await dispatch.recover();
   dispatches.push(dispatch);
+};
+for (const runner of runners) {
+  if (await installed(runner.bin)) await launch(runner.handle, (env) => runner.make({ bin: runner.bin, peer: peerCli, env, cwd: defaultCwd, model: runner.model || undefined }));
+  else record("agent.missing", { handle: runner.handle, bin: runner.bin });
+}
+if (existsSync(GROK_BOT_APP)) {
+  const drive = fileURLToPath(new URL("../../skills/grok-bot/drive.py", import.meta.url));
+  await launch(GROK_BOT, (env) => grokBot({ drive, bot: process.env.ION_GROK_BOT_CHAT || "handler", ion: ionBin, env }));
 }
 threads.agents = () => [...new Set([...peers.values()].map((p) => p.handle))].filter((h) => h !== "claude");
 const hooks = loadPeerHooks(home);
@@ -149,9 +154,11 @@ const light = process.env.ION_LIGHT ? new Light(expand(process.env.ION_LIGHT), (
 const run = (file: string, args: string[]) => new Promise<void>((resolve, reject) => execFile(file, args, (err) => (err ? reject(err) : resolve())));
 const show = (thread: Thread, session: boolean) => {
   if (!session) return run("open", [`${target.open}${thread.topic ? `/${thread.topic}` : ""}?thread=${thread.id}`]);
+  if (same(thread.by, GROK_BOT) && thread.sessionId) return run("open", [`grokbot://app/v1/agent?id=${thread.sessionId}`]);
   const link = openLink(thread);
   if (link) return run("open", [link]);
-  const command = terminalCommand(thread, same(thread.by, GROK) ? `${grokBin} -r` : undefined);
+  const runner = runners.find((r) => same(thread.by, r.handle));
+  const command = terminalCommand(thread, runner && `${runner.bin} ${runner.resume}`);
   if (!command) {
     throw new BoardError(
       thread.by

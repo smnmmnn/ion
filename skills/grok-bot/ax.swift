@@ -1,8 +1,10 @@
 // Small Accessibility helper for Grok Bot (bundle id com.anysphere.sand).
-// Built by drive.py into ./ax on first use. Every command works on the app's own
+// Built and signed by drive.py into ~/.ion/bin/ion-ax. It relaunches itself as its own
+// responsible process, so macOS asks about ion-ax alone, whoever runs it. Every command works on the app's own
 // windows only. Paths look like "0/3/1/2": window index, then child indices.
 //
 //   ax trusted                      -> "true" / "false" (no prompt)
+//   ax ask                          -> list ion-ax in System Settings > Accessibility, then "true" / "false"
 //   ax dump                         -> JSON list of elements in all Grok Bot windows
 //   ax press <path> <label>         -> AXPress, only if the element's label is exactly <label>
 //   ax focus <path>                 -> set AXFocused
@@ -134,12 +136,33 @@ func postKeys(_ pid: pid_t, _ keys: [(CGKeyCode, CGEventFlags)]) {
     }
 }
 
+@_silgen_name("responsibility_spawnattrs_setdisclaim")
+func responsibility_spawnattrs_setdisclaim(_ attrs: UnsafeMutablePointer<posix_spawnattr_t?>, _ disclaim: Int32) -> Int32
+
+func runDisclaimed() -> Never {
+    var attrs: posix_spawnattr_t?
+    posix_spawnattr_init(&attrs)
+    _ = responsibility_spawnattrs_setdisclaim(&attrs, 1)
+    setenv("ION_AX_DISCLAIMED", "1", 1)
+    let path = Bundle.main.executablePath ?? CommandLine.arguments[0]
+    let argv = CommandLine.arguments.map { strdup($0) } + [nil]
+    var pid: pid_t = 0
+    guard posix_spawn(&pid, path, nil, &attrs, argv, environ) == 0 else { fail("could not start ion-ax") }
+    var status: Int32 = 0
+    while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
+    exit((status & 0x7f) == 0 ? (status >> 8) & 0xff : 1)
+}
+
+if ProcessInfo.processInfo.environment["ION_AX_DISCLAIMED"] == nil { runDisclaimed() }
+
 let args = CommandLine.arguments
 guard args.count >= 2 else { fail("usage: ax trusted|dump|press|focus|setvalue|value|key") }
 
 switch args[1] {
 case "trusted":
     print(AXIsProcessTrusted() ? "true" : "false")
+case "ask":
+    print(AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) ? "true" : "false")
 case "dump":
     if !AXIsProcessTrusted() { fail("no Accessibility permission", 2) }
     dump()

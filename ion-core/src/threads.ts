@@ -58,7 +58,7 @@ export function threadPrompt(thread: Thread, prompt: string): string {
   return `Thread: ${thread.name}\n\n${prompt === thread.request ? prompt : `${thread.request}\n\n${prompt}`}`;
 }
 
-export const ALIASES: Record<string, string> = { cursor: "grok-build", "cursor-agent": "grok-build", "grok build": "grok-build", grokbuild: "grok-build" };
+export const ALIASES: Record<string, string> = { cursor: "grok-build", "cursor-agent": "grok-build", "grok build": "grok-build", grokbuild: "grok-build", "grok bot": "grok-bot", grokbot: "grok-bot" };
 export const agentName = (name?: string) => {
   const plain = name?.trim().toLowerCase();
   return plain ? (ALIASES[plain] ?? plain) : undefined;

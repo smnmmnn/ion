@@ -5,6 +5,7 @@ import { RESUMED, THREAD_PROMPT } from "./threads.js";
 
 export const GROK = "grok-build";
 export const CODEX = "codex";
+export const GEMINI = "gemini";
 
 export interface Turn {
   thread: Thread;
@@ -69,8 +70,7 @@ export class Dispatch {
     if (event.type === "item.answered") {
       const question = this.board.item(event.id);
       if (!this.mine(this.board.thread(question.threadId))) return;
-      const who = event.by ? `${event.by} (another agent)` : "The user";
-      return this.send(question.threadId, `${who} answered your question "${question.text}": "${event.answer}"\nCarry on from there.`);
+      return this.send(question.threadId, answered(event.by ? `${event.by} (another agent)` : "The user", question.text, event.answer));
     }
   }
 
@@ -118,6 +118,16 @@ export class Dispatch {
   }
 }
 
+export function answered(who: string, question: string, answer: string): string {
+  return `${who} answered your question "${question}": "${answer}"\nCarry on from there.`;
+}
+
+export function answerOf(prompt: string): string | undefined {
+  if (!prompt.endsWith('"\nCarry on from there.') || !prompt.includes(" answered your question ")) return undefined;
+  const start = prompt.lastIndexOf('": "', prompt.length - '"\nCarry on from there.'.length);
+  return start < 0 ? undefined : prompt.slice(start + 4, -'"\nCarry on from there.'.length);
+}
+
 export function agentPrompt(thread: Thread, peer: string, who: string): string {
   const ask = THREAD_PROMPT.replaceAll("use the ask tool", "ask them on the board").replaceAll("with the ask tool", "on the board");
   return `${ask}
@@ -139,17 +149,22 @@ export function grokText(stdout: string): string {
   return stdout.trim();
 }
 
+export function grokArgs(turn: Pick<Turn, "first" | "session" | "thread">, prompt: string, cwd: string, model?: string): string[] {
+  const args = ["-p", prompt, turn.first ? "-s" : "-r", turn.session, "--cwd", turn.thread.cwd || cwd, "--output-format", "json", "--always-approve", "--no-auto-update", "--no-alt-screen"];
+  return model ? [...args, "-m", model] : args;
+}
+
 export function grokBuild(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv; cwd: string; model?: string }): Agent {
   return (turn) =>
     new Promise((resolve, reject) => {
       const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Grok Build") + turn.prompt : turn.prompt;
-      const args = ["-p", prompt, "-s", turn.session, "--cwd", turn.thread.cwd || opts.cwd, "--output-format", "json", "--always-approve", "--no-auto-update", "--no-alt-screen"];
-      if (opts.model) args.push("-m", opts.model);
-      execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const args = grokArgs(turn, prompt, opts.cwd, opts.model);
+      const child = execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (!err) return resolve(grokText(stdout));
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("Grok Build isn't installed on this Mac, or isn't on Ion's PATH"));
         reject(new Error(stderr.trim().split("\n").at(-1) || err.message));
       });
+      child.stdin?.end();
     });
 }
 
@@ -166,17 +181,51 @@ export function codexOut(stdout: string): { session?: string; text?: string } {
   return { session, text };
 }
 
+export function codexArgs(turn: Pick<Turn, "first" | "session" | "thread">, prompt: string, cwd: string, model?: string): string[] {
+  const args = ["exec", "-C", turn.thread.cwd || cwd, "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check", ...(model ? ["-m", model] : [])];
+  return [...args, ...(turn.first ? ["--json", prompt] : ["resume", turn.session, "--json", prompt])];
+}
+
 export function codex(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv; cwd: string; model?: string }): Agent {
   return (turn) =>
     new Promise((resolve, reject) => {
       const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Codex") + turn.prompt : turn.prompt;
-      const args = ["exec", "-C", turn.thread.cwd || opts.cwd, "--sandbox", "workspace-write", "--skip-git-repo-check", ...(opts.model ? ["-m", opts.model] : [])];
-      args.push(...(turn.first ? ["--json", prompt] : ["resume", turn.session, "--json", prompt]));
-      execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const args = codexArgs(turn, prompt, opts.cwd, opts.model);
+      const child = execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         const out = codexOut(stdout);
         if (!err) return resolve({ text: out.text ?? stdout.trim(), session: out.session ?? turn.session });
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("Codex isn't installed on this Mac, or isn't on Ion's PATH"));
         reject(new Error(stderr.trim().split("\n").at(-1) || err.message));
       });
+      child.stdin?.end();
+    });
+}
+
+export function geminiArgs(turn: Pick<Turn, "first" | "session">, prompt: string, model?: string): string[] {
+  const args = ["-p", prompt, turn.first ? "--session-id" : "-r", turn.session, "-o", "json", "--approval-mode", "yolo", "--skip-trust"];
+  return model ? [...args, "-m", model] : args;
+}
+
+export function geminiOut(out: string): { session?: string; text?: string; error?: string } {
+  try {
+    const parsed = JSON.parse(out.slice(out.indexOf("{"))) as { session_id?: string; response?: string; error?: { message?: string } };
+    return { session: parsed.session_id, text: parsed.response, error: parsed.error?.message };
+  } catch {
+    return {};
+  }
+}
+
+export function gemini(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv; cwd: string; model?: string }): Agent {
+  return (turn) =>
+    new Promise((resolve, reject) => {
+      const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Gemini") + turn.prompt : turn.prompt;
+      const cwd = turn.thread.cwd || opts.cwd;
+      const child = execFile(opts.bin, geminiArgs(turn, prompt, opts.model), { cwd, env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const out = geminiOut(stdout);
+        if (!err && !out.error) return resolve({ text: out.text ?? stdout.trim(), session: out.session ?? turn.session });
+        if ((err as NodeJS.ErrnoException | null)?.code === "ENOENT") return reject(new Error("Gemini CLI isn't installed on this Mac, or isn't on Ion's PATH"));
+        reject(new Error(out.error ?? geminiOut(stderr).error ?? (stderr.trim().split("\n").at(-1) || err?.message || "Gemini stopped")));
+      });
+      child.stdin?.end();
     });
 }

@@ -13,8 +13,10 @@ run each only after the user's spoken yes, one per yes.
   send    <bot> <text>       ACTS: draft, press Send, then check the message arrived as "you"
   press   <bot> <label>      ACTS: press the one button with exactly that label in that chat
   fill    <bot> <field> <text>  ACTS: type into a form field (never passwords or codes)
+  state   <bot> [--after seq]   JSON for programs: the bot's messages and open requests after seq
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -25,7 +27,8 @@ import urllib.parse
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
-AX = os.path.join(HERE, "ax")
+AX = os.path.join(os.path.expanduser(os.environ.get("ION_HOME", "~/.ion")), "bin", "ion-ax")
+SIGNING = "Ion Local Signing"
 AX_SRC = os.path.join(HERE, "ax.swift")
 APP = "/Applications/Grok Bot.app"
 SUPPORT = os.path.expanduser("~/Library/Application Support/Grok Bot")
@@ -142,10 +145,19 @@ def running():
 
 
 def ensure_ax_binary():
-    if not os.path.exists(AX) or os.path.getmtime(AX) < os.path.getmtime(AX_SRC):
-        r = subprocess.run(["swiftc", "-O", "-o", AX, AX_SRC], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise Stop("could not build the Accessibility helper: " + r.stderr[-400:])
+    with open(AX_SRC, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    stamp = AX + ".sha256"
+    if os.path.exists(AX) and os.path.exists(stamp) and open(stamp).read().strip() == digest:
+        return
+    os.makedirs(os.path.dirname(AX), exist_ok=True)
+    r = subprocess.run(["swiftc", "-O", "-o", AX, AX_SRC], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise Stop("could not build the Accessibility helper: " + r.stderr[-400:])
+    signed = subprocess.run(["security", "find-certificate", "-c", SIGNING], capture_output=True).returncode == 0
+    subprocess.run(["codesign", "--force", "--sign", SIGNING if signed else "-", "--identifier", "dev.ion.ax", AX], capture_output=True, check=True)
+    with open(stamp, "w") as f:
+        f.write(digest + "\n")
 
 
 def ax(*args, check=True):
@@ -159,9 +171,9 @@ def ax(*args, check=True):
 
 
 PERMISSION_HELP = (
-    "Accessibility is not allowed for the process running this task, so it can't press or type in Grok Bot. "
-    "The user needs to add it in System Settings > Privacy & Security > Accessibility "
-    "(run `drive.py check` to see which program that is), then restart it."
+    "Accessibility is not allowed for ion-ax, so it can't press or type in Grok Bot. "
+    "Run `drive.py check`: it lists ion-ax in System Settings > Privacy & Security > Accessibility, "
+    "where the user turns it on once. Nothing needs restarting."
 )
 
 
@@ -191,14 +203,23 @@ def open_chat(chat):
     subprocess.run(["open", "-g", f"grokbot://app/v1/agent?id={chat['id']}"], check=True)
     for _ in range(20):
         if selected_agent() == chat["id"]:
-            return
+            break
         time.sleep(0.5)
-    raise Stop(f"Grok Bot did not switch to {chat.get('name')} (it may be showing a dialog). Nothing was done.")
+    else:
+        raise Stop(f"Grok Bot did not switch to {chat.get('name')} (it may be showing a dialog). Nothing was done.")
+    if not ax_trusted():
+        return
+    for _ in range(20):
+        try:
+            verify_on_screen(chat, tree())
+            return
+        except Stop:
+            time.sleep(0.5)
 
 
 def composers(els):
     return [e for e in els if e["role"] in ("AXTextArea", "AXTextField") and e.get("editable")
-            and (e.get("placeholder") or e.get("desc") or e.get("title") or "").startswith(COMPOSER_PREFIXES)]
+            and any((e.get(k) or "").startswith(COMPOSER_PREFIXES) or e.get(k) == "Prompt" for k in ("placeholder", "desc", "title"))]
 
 
 def verify_on_screen(chat, els):
@@ -312,23 +333,13 @@ def cmd_check(_):
     print(f"installed: {os.path.isdir(APP)}")
     print(f"running: {running()}")
     print(f"signed in: {app_status().get('signedIn')}")
-    ok = ax_trusted()
-    print(f"accessibility: {'allowed' if ok else 'NOT allowed'}")
+    ensure_ax_binary()
+    ok = subprocess.run([AX, "ask"], capture_output=True, text=True).stdout.strip() == "true"
+    print(f"accessibility: {'allowed' if ok else 'NOT allowed'} for {AX}")
     if not ok:
-        chain, pid = [], os.getpid()
-        for _ in range(12):
-            out = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-            if not out:
-                break
-            ppid, comm = out.split(None, 1)
-            chain.append(comm)
-            pid = int(ppid)
-            if pid <= 1:
-                break
-        print("  allow the outermost program of this chain (the first line: the app or server that started the task);")
-        print("  if it's still refused after restarting that program, also allow the ones below it:")
-        for c in reversed(chain):
-            print(f"    {c}")
+        subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
+        print("  turn on ion-ax in System Settings > Privacy & Security > Accessibility (it is listed there now).")
+        print("  It is signed with a fixed identity, so the switch stays on across rebuilds and whoever runs it.")
     return 0
 
 
@@ -357,6 +368,27 @@ def cmd_pending(a):
         print(f"    {state}")
     if not found:
         print(f"{chat.get('name')}: nothing waiting for the user" + ("" if a.all else " (use --all for answered ones)"))
+    return 0
+
+
+def cmd_state(a):
+    chat = chat_for(a.chat)
+    rows, _ = chats.roster(store())
+    row = next((r for r in rows if r.get("id") == chat["id"]), chat)
+    es = entries(chat["id"])
+    out = {"id": chat["id"], "name": chat.get("name"), "seq": max([e.get("seq") or 0 for e in es] or [0]),
+           "lastYou": max([e.get("seq") or 0 for e in es if chats.text_of(e)[0] == "you"] or [0]),
+           "awaiting": bool(row.get("awaitingUserResponse")), "messages": [], "requests": []}
+    for e in es:
+        if (e.get("seq") or 0) <= a.after:
+            continue
+        r = request_of(e)
+        if r and r[3]:
+            out["requests"].append({"id": e.get("id"), "kind": r[0], "text": r[1], "options": [o for o in r[2] if o]})
+        who, text = chats.text_of(e)
+        if who and who != "you" and text:
+            out["messages"].append({"seq": e.get("seq") or 0, "text": text, "streaming": bool(e.get("isStreaming"))})
+    print(json.dumps(out))
     return 0
 
 
@@ -488,6 +520,9 @@ def main():
     pr = sub.add_parser("press")
     pr.add_argument("chat")
     pr.add_argument("label")
+    st = sub.add_parser("state")
+    st.add_argument("chat")
+    st.add_argument("--after", type=int, default=0)
     fi = sub.add_parser("fill")
     fi.add_argument("chat")
     fi.add_argument("field")

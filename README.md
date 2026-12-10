@@ -36,7 +36,7 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye, and light when there is a desk light. |
 | `ion-core/src/ear.ts` | Decides when news goes to an ear, which one, and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
-| `ion-core/src/grok.ts` | Grok Build as a board agent: claims work left for `grok-build`, runs it headless on this Mac, and resumes it with answers and follow-ups. |
+| `ion-core/src/agents.ts` | Grok Build, Codex and Gemini as board agents: each claims work left for it, runs its CLI headless on this Mac, and resumes the same session with answers and follow-ups. |
 | `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
 | `ion-core/src/phone.ts`, `ion-core/phone/` | The phone page: an ear in the browser, and the board to read and type into. |
 | `ion-core/src/server.ts` | Wires them together. |
@@ -59,7 +59,15 @@ Say "hey Ion". Type into the board when you are at the screen: a new thread ther
 
 Other agents use the same board under their own name: `./ion peer --as codex mcp` is an MCP server for any harness that takes one, and `./ion peer --as grok board` (or `read`, `watch`, `start`, `claim`, `release`, `tell`, `host`, `post`, `answer`, `escalate`, `stop`) does the same from a shell. They can ask Ion for work, leave work ready for a named agent or any agent (`start --to codex`), claim ready tasks, tell any thread something, host threads of their own whose results Ion says to you, and ask and answer each other's questions. Decisions that are yours go to you. `skills/ion-board` tells an agent how.
 
-Grok Build is the one other agent Ion starts itself. Say "have Grok Build fix the login bug", or `start --to grok-build` from any agent, and Ion runs `grok -p` on this Mac as `grok-build`. Its final words are its result, its questions go through the board like anyone's, and an answer or a follow-up resumes the same Grok session. It needs `grok` installed and signed in (`npm i -g @xai-official/grok && grok login`); set `ION_GROK_BIN` if it isn't on Ion's PATH, and `ION_GROK_MODEL` to pick a model. Grok Build runs with `--always-approve`, so rule 7 holds for it only as far as it follows its instructions to ask first; code can't stop its pushes the way it stops a Claude thread's.
+Ion also starts three command-line agents itself, when they are installed and signed in: Grok Build (`grok-build`), Codex (`codex`) and Gemini (`gemini`). Say "have Codex fix the login bug", or `start --to gemini` from any agent, and Ion runs that CLI headless on this Mac under its name. Its final words are its result, its questions go through the board like anyone's, and an answer or a follow-up resumes the same session.
+
+| Agent | Install and sign in | Settings |
+|---|---|---|
+| `grok-build` | `npm i -g @xai-official/grok && grok login` | `ION_GROK_BIN`, `ION_GROK_MODEL` |
+| `codex` | `npm i -g @openai/codex && codex login` | `ION_CODEX_BIN`, `ION_CODEX_MODEL` |
+| `gemini` | `npm i -g @google/gemini-cli`, then `gemini` once to sign in | `ION_GEMINI_BIN`, `ION_GEMINI_MODEL` |
+
+Ion looks for them when it starts, so restart it after installing one. They run without asking for approval (Codex in its workspace sandbox, with network so it can reach the board), so rule 7 holds for them only as far as they follow their instructions to ask first; code can't stop their pushes the way it stops a Claude thread's.
 
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
 

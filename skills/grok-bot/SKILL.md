@@ -26,7 +26,7 @@ Short enough to be read aloud. Lead with what needs the user: chats waiting for 
 
 `drive.py` (next to `chats.py`) drives the app itself. Run it as `python3 -I ~/.claude/skills/grok-bot/drive.py <command>`. Each command does one thing and checks it:
 
-- `check`: is the app running and signed in, and may this task use Accessibility. Run it first.
+- `check`: is the app running and signed in, and is `ion-ax` (the helper that presses and types) allowed under Accessibility. Run it first.
 - `open "<bot>"`: shows that chat, through the app's own link (`grokbot://app/v1/agent?id=…`), and waits until the app has switched to it. Doesn't need Accessibility.
 - `pending "<bot>"`: what the bot is waiting on (choices, approvals, permissions, forms) and their button labels, from the local copy. `--all` includes the answered ones. Doesn't need Accessibility.
 - `screen "<bot>"`: opens the chat and lists what's on screen: the message box and what's in it, buttons, form fields.
@@ -61,7 +61,7 @@ Sign-in forms, passwords, codes and card details are never filled. The user does
 
 ### If Accessibility isn't allowed
 
-`open` and `pending` still work. Everything else stops with "Accessibility is not allowed". Tell the user once: in System Settings > Privacy & Security > Accessibility, allow the program `check` names (the program at the top of its list, which runs Ion's tasks), then restart it. Don't ask them to do the action on screen unless they'd rather.
+`open` and `pending` still work. Everything else stops with "Accessibility is not allowed". Run `check`: it lists `ion-ax` in System Settings > Privacy & Security > Accessibility and opens that page. Tell the user once to turn `ion-ax` on there. It is one helper at a fixed path with a fixed signature, so the switch stays on whoever runs it and across rebuilds; nothing needs restarting. Don't ask them to do the action on screen unless they'd rather.
 
 The on-screen parts were written before Accessibility was allowed, so the first runs are new. If `screen` stops because it can't confirm the chat, or a button isn't found, pass on what it printed rather than trying something else.
 
