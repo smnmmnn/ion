@@ -85,6 +85,7 @@ input { font: inherit; color: inherit; }
 #filters button { padding: 8px 4px; border-radius: 10px; font-size: 15px; color: var(--soft); background: var(--card); }
 #filters button[aria-selected="true"] { color: var(--bg); background: var(--fg); }
 #filters .n { opacity: .7; }
+#clear { display: block; margin: 16px auto; padding: 8px 16px; border-radius: 10px; font-size: 15px; color: var(--soft); background: var(--card); }
 
 #threads { list-style: none; margin: 0; padding: 0; }
 .thread { display: flex; gap: 12px; align-items: flex-start; padding: 14px 20px; border-top: 1px solid var(--line); }

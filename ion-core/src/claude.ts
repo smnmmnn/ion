@@ -1,7 +1,14 @@
-import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool, type HookInput, type HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { Thread } from "./board.js";
-import { ASK_FIRST, THREAD_PROMPT, leavesTheRoom, threadPrompt, type Runner } from "./threads.js";
+import { leavesTheRoom } from "./outward.js";
+import { ASK_FIRST, THREAD_PROMPT, threadPrompt, type Run, type Runner } from "./threads.js";
+
+export function gate(hook: HookInput, run: Pick<Run, "useYes">): HookJSONOutput {
+  if (hook.hook_event_name !== "PreToolUse") return {};
+  if (!leavesTheRoom(hook.tool_name, (hook.tool_input ?? {}) as Record<string, unknown>) || run.useYes()) return {};
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ASK_FIRST } };
+}
 
 export function stepOf(tool: string, input: Record<string, unknown>): string {
   const said = [input.description, input.command, input.file_path, input.url, input.query, input.pattern, input.prompt].find((v) => typeof v === "string" && v.trim());
@@ -47,8 +54,8 @@ export function claudeRunner(model?: string, spent?: (thread: Thread, usd: numbe
         abortController: run.abort,
         resume: run.thread.sessionId,
         permissionMode: "default",
-        canUseTool: async (toolName, input) =>
-          leavesTheRoom(toolName, input) && !run.mayAct() ? { behavior: "deny", message: ASK_FIRST } : { behavior: "allow", updatedInput: input },
+        canUseTool: async (_toolName, input) => ({ behavior: "allow", updatedInput: input }),
+        hooks: { PreToolUse: [{ hooks: [async (hook) => gate(hook, run)] }] },
         systemPrompt: { type: "preset", preset: "claude_code", append: board ? THREAD_PROMPT + boardPrompt(board.peer) : THREAD_PROMPT },
         model,
         ...(board && { env: board.env }),

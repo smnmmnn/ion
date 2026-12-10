@@ -26,6 +26,7 @@ import urllib.parse
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
+BUNDLE = "com.anysphere.sand"
 AX = os.path.join(os.path.expanduser(os.environ.get("ION_HOME", "~/.ion")), "bin", "ion-ax")
 AX_READY = False
 APP = "/Applications/Grok Bot.app"
@@ -159,7 +160,7 @@ def ensure_ax_binary():
 
 def ax(*args, check=True):
     ensure_ax_binary()
-    r = subprocess.run([AX, *args], capture_output=True, text=True, timeout=60)
+    r = subprocess.run([AX, "--app", BUNDLE, *args], capture_output=True, text=True, timeout=60)
     if r.returncode == 2:
         raise Stop(PERMISSION_HELP)
     if check and r.returncode != 0:

@@ -2,18 +2,18 @@
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { homedir } from "node:os";
+import { codexSessions, geminiSessions } from "./codex-gemini.mjs";
 
 const HOME = homedir();
 const PROJECTS = join(HOME, ".claude", "projects");
 const APP_SESSIONS = join(HOME, "Library", "Application Support", "Claude", "claude-code-sessions");
-const ION_HOME = process.env.ION_HOME ?? join(HOME, ".ion");
-const USAGE = `sessions.mjs [--since 24h|3d|today|yesterday|2026-12-01] [--source ion|app|terminal|scheduled|script] [--grep words] [--show <session id or Ion task id>]`;
+const USAGE = `sessions.mjs [--since 24h|3d|today|yesterday|2026-12-01] [--source ion|app|terminal|scheduled|script] [--agent claude|codex|gemini] [--grep words] [--show <session id>]`;
 
 function parseArgs(argv) {
   const args = { since: "24h" };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i].replace(/^--/, "");
-    if (!["since", "source", "grep", "show"].includes(key) || argv[i + 1] === undefined) {
+    if (!["since", "source", "agent", "grep", "show"].includes(key) || argv[i + 1] === undefined) {
       console.error(USAGE);
       process.exit(2);
     }
@@ -46,34 +46,6 @@ function readJson(file) {
   } catch {
     return undefined;
   }
-}
-
-function ionHomes() {
-  const homes = [ION_HOME];
-  for (const tmp of ["/private/tmp", "/tmp"]) {
-    if (!existsSync(tmp)) continue;
-    for (const name of readdirSync(tmp)) {
-      const home = join(tmp, name);
-      if (name.startsWith("ion") && existsSync(join(home, "tasks.json")) && !homes.includes(home)) homes.push(home);
-    }
-  }
-  return homes;
-}
-
-function ionTasks() {
-  const bySession = new Map();
-  const byId = new Map();
-  for (const home of ionHomes()) {
-    const raw = readJson(join(home, "tasks.json"));
-    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.tasks) ? raw.tasks : raw ? Object.values(raw) : [];
-    for (const task of list) {
-      if (!task?.id) continue;
-      const entry = { ...task, home: home === ION_HOME ? null : home };
-      if (home === ION_HOME) byId.set(task.id, entry);
-      if (task.sessionId && !bySession.has(task.sessionId)) bySession.set(task.sessionId, entry);
-    }
-  }
-  return { bySession, byId };
 }
 
 function appSessions() {
@@ -171,7 +143,7 @@ function readSession(path) {
       for (const block of rec.message.content) {
         if (block.type === "text" && block.text.trim()) {
           session.texts.push(block.text.trim());
-          session.turns.push({ who: "claude", at: rec.timestamp, text: block.text.trim() });
+          session.turns.push({ who: "agent", at: rec.timestamp, text: block.text.trim() });
         }
         if (block.type === "tool_use") {
           const file = block.input?.file_path ?? block.input?.notebook_path;
@@ -188,15 +160,10 @@ function readSession(path) {
   return session;
 }
 
-function classify(session, tasks, app) {
-  const label = (session.customTitle ?? "").match(/^\[ion (t\d+)\]\s*(.*)$/);
-  const task = tasks.bySession.get(session.id);
-  if (task || label || session.entrypoint === "sdk-ts") {
+function classify(session, app) {
+  if (/^\[ion\b/.test(session.customTitle ?? "") || session.entrypoint === "sdk-ts") {
     session.source = "ion";
-    session.task = task;
-    session.ionId = task?.id ?? label?.[1];
-    session.otherIon = task?.home ? `from the Ion at ${tilde(task.home)}` : task ? null : "not in any Ion's task list (a test run?)";
-    session.title = task?.title ?? label?.[2] ?? session.customTitle ?? session.aiTitle;
+    session.title = (session.customTitle ?? session.aiTitle)?.replace(/^\[ion[^\]]*\]\s*/, "");
     return;
   }
   const scheduled = (session.prompts[0] ?? "").match(/^<scheduled-task name="([^"]+)"/);
@@ -231,7 +198,9 @@ const openItems = (text) =>
     .slice(0, 4);
 const ago = (iso) => Math.round((Date.now() - new Date(iso).getTime()) / 60000);
 const day = (iso) => new Date(iso).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-const sourceLabel = (s) => (s.source === "ion" ? `Ion ${s.ionId ?? ""}`.trim() : { app: "App", terminal: "Terminal", script: "Script", scheduled: "Scheduled" }[s.source]);
+const agentName = (s) => ({ codex: "Codex", gemini: "Gemini" })[s.agent] ?? "Claude";
+const sourceLabel = (s) => `${s.agent ? `${agentName(s)} ` : ""}${s.source === "ion" ? `Ion ${s.ionId ?? ""}`.trim() : { app: "App", terminal: "Terminal", script: "Script", scheduled: "Scheduled" }[s.source]}`;
+const allSessions = (from) => [...transcriptFiles(from).map(readSession), ...codexSessions(from), ...geminiSessions(from)];
 
 function printList(sessions) {
   if (!sessions.length) {
@@ -253,19 +222,16 @@ function printList(sessions) {
       s.edited.size ? `${s.edited.size} file${s.edited.size === 1 ? "" : "s"} edited` : null,
       s.commits.length ? `${s.commits.length} commit${s.commits.length === 1 ? "" : "s"}` : null,
       ago(s.end) < 15 ? `active ${ago(s.end)} min ago, may still be running` : null,
-      s.task?.status ?? null,
-      s.otherIon,
       s.source === "ion" && s.entrypoints.has("cli") ? "you continued it in the terminal" : null,
       s.source === "ion" && s.entrypoints.has("claude-desktop") ? "you continued it in the app" : null,
       s.archived ? "archived" : null,
     ].filter(Boolean);
     const started = day(s.start) === day(s.end) ? clock(s.start) : `(started ${day(s.start)}) ${clock(s.start)}`;
-    console.log(`  ${started}–${clock(s.end)}  ${sourceLabel(s).padEnd(9)} ${s.title ? `"${oneLine(s.title, 70)}"  ` : ""}${where}  [${s.id.slice(0, 8)}]`);
+    console.log(`  ${started}–${clock(s.end)}  ${sourceLabel(s).padEnd(15)} ${s.title ? `"${oneLine(s.title, 70)}"  ` : ""}${where}  [${s.id.slice(0, s.agent === "codex" ? 13 : 8)}]`);
     console.log(`      ${facts.join(", ")}`);
-    if (s.prompts[0]) console.log(`      asked: ${oneLine(s.source === "ion" && s.task?.instructions ? s.task.instructions : s.prompts[0], 160)}`);
+    if (s.prompts[0]) console.log(`      asked: ${oneLine(s.prompts[0], 160)}`);
     const last = s.texts.at(-1);
-    const ending = s.task?.summary ?? last;
-    if (ending) console.log(`      ended: ${oneLine(ending, 400)}`);
+    if (last) console.log(`      ended: ${oneLine(last, 400)}`);
     const open = openItems(last);
     if (open.length) console.log(`      open: ${open.map((x) => oneLine(x, 160)).join(" | ")}`);
     if (s.commits.length) console.log(`      commits: ${s.commits.join(" | ")}`);
@@ -276,49 +242,45 @@ function printSession(s) {
   console.log(`${sourceLabel(s)}  ${s.title ? `"${s.title}"` : "(no title)"}`);
   console.log(`${tilde(s.cwd)}${s.branch && s.branch !== "HEAD" ? ` (${s.branch})` : ""}  ${day(s.start)} ${clock(s.start)} – ${day(s.end)} ${clock(s.end)}`);
   console.log(`session ${s.id}  file ${tilde(s.path)}`);
-  if (s.task) console.log(`Ion task ${s.task.id}, ${s.task.status}${s.task.summary ? `: ${s.task.summary}` : ""}`);
   console.log("");
   for (const turn of s.turns) {
     const max = turn.who === "you" ? 1500 : 800;
-    console.log(`${clock(turn.at)} ${turn.who === "claude" ? "CLAUDE" : s.source === "ion" ? "ION" : "YOU"}: ${oneLine(turn.text, max)}`);
+    console.log(`${clock(turn.at)} ${turn.who === "agent" ? agentName(s).toUpperCase() : s.source === "ion" ? "ION" : "YOU"}: ${oneLine(turn.text, max)}`);
   }
   if (s.edited.size) console.log(`\nFiles edited: ${[...s.edited].map(tilde).join(", ")}`);
   if (s.commits.length) console.log(`Commits: ${s.commits.join(" | ")}`);
 }
 
 const args = parseArgs(process.argv.slice(2));
-const tasks = ionTasks();
 const app = appSessions();
 
 if (args.show) {
-  const key = args.show;
-  const task = tasks.byId.get(key);
-  const id = task?.sessionId ?? key;
+  const id = args.show;
   const path = transcriptFiles(null).find((p) => basename(p).startsWith(id));
-  if (!path) {
-    console.error(task ? `Ion task ${key} has no saved session.` : `No session starting with ${key}.`);
+  const session = path ? readSession(path) : [...codexSessions(null), ...geminiSessions(null)].find((s) => s.id.startsWith(id));
+  if (!session) {
+    console.error(`No session starting with ${id}.`);
     process.exit(1);
   }
-  const session = readSession(path);
-  classify(session, tasks, app);
+  if (!session.source) classify(session, app);
   printSession(session);
   process.exit(0);
 }
 
 const { from, to } = window(args.since);
 const needle = args.grep?.toLowerCase();
-const sessions = transcriptFiles(from)
-  .map(readSession)
+const sessions = allSessions(from)
   .filter((s) => s.end && new Date(s.end) >= from && (!to || new Date(s.start) < to))
   .filter((s) => s.prompts.length > 0 && s.id !== process.env.CLAUDE_CODE_SESSION_ID)
   .map((s) => {
-    classify(s, tasks, app);
+    if (!s.source) classify(s, app);
     return s;
   })
-  .filter((s) => !args.source || s.source === args.source)
+  .filter((s) => (args.source ? s.source === args.source : s.source !== "ion"))
+  .filter((s) => !args.agent || (s.agent ?? "claude") === args.agent)
   .filter((s) => {
     if (!needle) return true;
-    const haystack = [s.title, s.task?.instructions, s.task?.summary, ...s.prompts, ...s.texts].filter(Boolean).join("\n").toLowerCase();
+    const haystack = [s.title, ...s.prompts, ...s.texts].filter(Boolean).join("\n").toLowerCase();
     return haystack.includes(needle);
   })
   .sort((a, b) => b.end.localeCompare(a.end));

@@ -20,6 +20,7 @@ import { GROK_BOT, GROK_BOT_APP, grokBot } from "./grokbot.js";
 import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
+import { reloadWhenChanged } from "./reload.js";
 import { say, servePage } from "./phone.js";
 import { claudeRunner } from "./claude.js";
 import { Threads, agentName, openLink, terminalCommand } from "./threads.js";
@@ -133,9 +134,10 @@ if (existsSync(GROK_BOT_APP)) {
   const drive = fileURLToPath(new URL("../../skills/grok-bot/drive.py", import.meta.url));
   await launch(GROK_BOT, (env) => grokBot({ drive, bot: process.env.ION_GROK_BOT_CHAT || "handler", ion: ionBin, env }));
 }
-threads.agents = () => [...new Set([...peers.values()].map((p) => p.handle))].filter((h) => h !== "claude");
 const hooks = loadPeerHooks(home);
 const gateway = peerGateway(board, threads, hooks);
+const listening = (p: PeerPrincipal) => dispatches.some((d) => d.handle === p.handle) || hooks.some((h) => h.id === p.id) || gateway.isWatching(p.id);
+threads.agents = () => [...new Set([...peers.values()].filter(listening).map((p) => p.handle))].filter((h) => h !== "claude");
 const peerOnline = (peerId: string) => gateway.isWatching(peerId);
 const toolsFor = (me: PeerPrincipal): PeerTools => ({
   board: (limit, opts) => Promise.resolve(gateway.board(limit, opts)),
@@ -270,7 +272,10 @@ server.on("upgrade", (req, socket, head) => {
       record(`core.${message.type}`, { ...message });
       ws.send(JSON.stringify(message));
     };
-    const ear = ears.add(send, () => ws.terminate());
+    const ear = ears.add(send, () => {
+      ears.remove(ear);
+      ws.close(4000, "replaced");
+    });
     const voice = voiceFor(ear, send);
     record("ear.connected");
     ws.on("message", (raw) => {
@@ -303,5 +308,18 @@ cleanup = () => {
   sockets.close();
   server.close();
 };
+
+if (process.env.XPC_SERVICE_NAME === "dev.ion.core") {
+  const core = fileURLToPath(new URL("..", import.meta.url));
+  void reloadWhenChanged({
+    root: dirname(core),
+    core,
+    idle: () => board.counts().working === 0 && !ears.conversation,
+    restart: (from, to) => {
+      record("core.reload", { from, to });
+      shutdown();
+    },
+  });
+}
 
 server.listen(port, target.bind, () => console.log(`ion-core on ${target.bind}:${port}, board at ${boardUrl}${target.localServe ? "" : " (remote)"}`));

@@ -90,6 +90,9 @@ link_skills() {
   local dir skill dest
   for dir in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
     mkdir -p "$dir"
+    for dest in "$dir"/*; do
+      [ -L "$dest" ] && [ ! -e "$dest" ] && case "$(readlink "$dest")" in "$ROOT"/skills/*) rm "$dest" ;; esac
+    done
     for skill in "$ROOT"/skills/*/; do
       dest="$dir/$(basename "$skill")"
       if [ -e "$dest" ] && [ ! -L "$dest" ]; then

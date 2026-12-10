@@ -21,7 +21,7 @@ async function setup() {
     ears.tick();
   };
   const thread = await board.startThread("research", "look into it", "/tmp");
-  return { time, board, ears, connect, announces, quietFor, thread, said };
+  return { time, board, ears, connect, announces, quietFor, thread, said: (kind: string) => said[kind] };
 }
 
 const hearOut = async (ear: Delivery) => {
@@ -115,26 +115,33 @@ test("an ear that says hello again replaces the old one of its kind, so news nev
   assert.equal(ears.inUse() === stale, false);
 });
 
-test("when one ear has the user speaking, other open ears are silenced with end_conversation", async () => {
+test("opening a conversation on one ear ends the one open on another, so one question is heard once", async () => {
   const { connect, said } = await setup();
   const mac = connect("mac");
   const phone = connect("phone");
+  const ended = (ear: Delivery) => (ear === mac ? said("mac") : said("phone")).filter((m) => m.type === "end_conversation").length;
   mac.on({ type: "voice_state", state: "listening" });
-  assert.equal(mac.conversation, true);
-
-  phone.on({ type: "voice_state", state: "user_speaking" });
-  assert.equal(mac.conversation, true);
-  // Mac should have received an end_conversation message
-  assert.ok(said["mac"].some((m) => m.type === "end_conversation"));
-  assert.ok(!said["phone"].some((m) => m.type === "end_conversation"));
+  phone.on({ type: "event", name: "window_opened", data: { reason: "press" } });
+  phone.on({ type: "voice_state", state: "listening" });
+  assert.equal(ended(mac), 1);
+  assert.equal(ended(phone), 0);
 });
 
-test("when one ear opens its window, other open ears are silenced", async () => {
+test("news opening a window on one ear leaves a conversation on another alone", async () => {
   const { connect, said } = await setup();
   const mac = connect("mac");
   const phone = connect("phone");
   mac.on({ type: "voice_state", state: "listening" });
+  phone.on({ type: "event", name: "window_opened", data: { reason: "announce" } });
+  assert.equal(said("mac").filter((m) => m.type === "end_conversation").length, 0);
+});
 
-  phone.on({ type: "event", name: "window_opened", data: { reason: "press" } });
-  assert.ok(said["mac"].some((m) => m.type === "end_conversation"));
+test("when the user speaks on one ear, a conversation open on another is ended", async () => {
+  const { connect, said } = await setup();
+  const mac = connect("mac");
+  const phone = connect("phone");
+  mac.on({ type: "voice_state", state: "listening" });
+  phone.on({ type: "voice_state", state: "user_speaking" });
+  assert.equal(said("mac").filter((m) => m.type === "end_conversation").length, 1);
+  assert.equal(said("phone").filter((m) => m.type === "end_conversation").length, 0);
 });

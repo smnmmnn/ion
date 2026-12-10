@@ -1,18 +1,19 @@
 import { Ear } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
-const fragment = new URLSearchParams(location.hash.slice(1)).get("token");
-if (fragment) {
-  localStorage.setItem("ion-token", fragment);
-  history.replaceState(null, "", location.pathname);
-}
-let token = localStorage.getItem("ion-token");
+const clean = (t) => (t ?? "").replace(/[^A-Za-z0-9_-]/g, "");
+const fragment = clean(new URLSearchParams(location.hash.slice(1)).get("token"));
+if (fragment) localStorage.setItem("ion-token", fragment);
+if (location.hash) history.replaceState(null, "", location.pathname);
+let token = clean(localStorage.getItem("ion-token"));
 let open;
 let threads = [];
 let status = {};
 let up = false;
+let elsewhere = false;
 let voice = { state: "idle", gate: false };
 let filter = localStorage.getItem("ion-filter") ?? "running";
+let cleared = Number(localStorage.getItem("ion-cleared") ?? 0);
 
 const api = async (path, init = {}) => {
   const res = await fetch(path, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}`, "Content-Type": "application/json" } });
@@ -52,6 +53,7 @@ const fail = (message) => {
   fail.timer = setTimeout(() => ($("error").hidden = true), 6000);
 };
 
+const gone = (t) => FILTERS.failed.includes(t.state) && t.at <= cleared;
 const look = (t) => (t.state === "working" && t.host !== "ion" ? "peer" : t.state);
 
 function header() {
@@ -64,7 +66,7 @@ function header() {
   let text = counts.join(" · ") || "All quiet";
   let tone = status.pendingDecisions ? "needs_you" : failed ? "failed" : status.runningTasks ? "working" : "";
   if (voice.gate) [text, tone] = [SPOKEN[voice.state] ?? "Listening", "talking"];
-  if (!up) [text, tone] = ["Mac offline", ""];
+  if (!up) [text, tone] = [elsewhere ? "Open on another screen · tap to use here" : "Mac offline", ""];
   signal.textContent = text;
   signal.className = tone;
   const frame = status.light ?? [];
@@ -101,11 +103,14 @@ function list() {
   );
   $("empty").hidden = shown.length > 0;
   $("empty").textContent = EMPTY[filter];
+  $("clear").hidden = filter !== "failed" || !shown.length;
 }
 
 async function refresh() {
   try {
-    [threads, status] = await Promise.all([api("/phone/board"), api("/status")]);
+    let all;
+    [all, status] = await Promise.all([api("/phone/board"), api("/status")]);
+    threads = all.filter((t) => !gone(t));
     header();
     list();
     if (open) await show(open, true);
@@ -223,9 +228,11 @@ const compose = (form, thread, after) => async (e) => {
 function start() {
   $("app").hidden = false;
   $("matrix").replaceChildren(...Array.from({ length: 25 }, () => el("i")));
+  header();
   const ear = new Ear(token, {
-    core: (on) => {
+    core: (on, replaced = false) => {
       up = on;
+      elsewhere = replaced;
       header();
     },
     state: (state, gate) => {
@@ -237,9 +244,13 @@ function start() {
     error: fail,
   });
   $("talk").onclick = () => ear.press();
+  $("signal").onclick = () => ear.resume();
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) ear.close("hidden");
-    else refresh();
+    else {
+      ear.resume();
+      refresh();
+    }
   });
   for (const button of document.querySelectorAll(".tab")) button.onclick = (e) => e.detail === 0 && tab(button.dataset.tab);
   slide($("tabs"));
@@ -254,6 +265,13 @@ function start() {
     if (said.thread) line("note", "Started a task. It is under Tasks.");
   });
   $("reply").onsubmit = compose($("reply"), () => open);
+  $("clear").onclick = () => {
+    cleared = Math.max(cleared, ...threads.filter((t) => FILTERS.failed.includes(t.state)).map((t) => t.at));
+    localStorage.setItem("ion-cleared", cleared);
+    threads = threads.filter((t) => !gone(t));
+    header();
+    list();
+  };
   $("back").onclick = () => {
     open = undefined;
     $("sheet").hidden = true;
@@ -270,7 +288,7 @@ else {
   $("setup").hidden = false;
   $("setup-form").onsubmit = (e) => {
     e.preventDefault();
-    token = $("token").value.trim();
+    token = clean($("token").value.split("token=").pop());
     if (!token) return;
     localStorage.setItem("ion-token", token);
     $("setup").hidden = true;

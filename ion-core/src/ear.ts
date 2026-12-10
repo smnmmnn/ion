@@ -54,6 +54,7 @@ export class Delivery {
   headset = false;
   micTaken = false;
   state: VoiceState = "idle";
+  opened?: () => void;
   private flight?: Flight;
   private held = new Set<string>();
   private quietSince = 0;
@@ -65,12 +66,7 @@ export class Delivery {
     private readonly send: (message: CoreMessage) => void,
     private readonly now: () => number = Date.now,
     private readonly mayAnnounce: (ear: Delivery) => boolean = () => true,
-    private readonly onActive?: (ear: Delivery) => void,
   ) {}
-
-  end() {
-    this.send({ type: "end_conversation" });
-  }
 
   get conversation(): boolean {
     return this.connected && this.state !== "idle";
@@ -112,7 +108,7 @@ export class Delivery {
           this.quietSince = this.now();
           if (this.flight?.spoke) this.landed();
         } else if (message.state === "user_speaking") {
-          this.onActive?.(this);
+          this.opened?.();
           if (this.flight?.spoke) this.cut();
           else this.notHeard();
         }
@@ -130,11 +126,15 @@ export class Delivery {
         else if (message.name === "window_opened" && message.data?.reason !== "announce") {
           this.held.clear();
           this.notBefore = 0;
-          this.onActive?.(this);
+          this.opened?.();
         } else if (NOT_HEARD.has(message.name)) this.dropped();
         break;
     }
     this.tick();
+  }
+
+  end() {
+    if (this.conversation) this.send({ type: "end_conversation" });
   }
 
   disconnected() {
@@ -200,22 +200,13 @@ export class Ears {
   }
 
   add(send: (message: CoreMessage) => void, drop: () => void = () => undefined): Delivery {
-    const ear = new Delivery(
-      this.board,
-      send,
-      this.now,
-      (asking) => asking === this.inUse(),
-      (active) => this.silenceOthers(active),
-    );
+    const ear = new Delivery(this.board, send, this.now, (asking) => asking === this.inUse());
     ear.connected = true;
+    ear.opened = () => {
+      for (const other of this.all.keys()) if (other !== ear && other.conversation) other.end();
+    };
     this.all.set(ear, drop);
     return ear;
-  }
-
-  silenceOthers(active: Delivery) {
-    for (const other of this.all.keys()) {
-      if (other !== active && other.conversation) other.end();
-    }
   }
 
   hello(ear: Delivery, kind = "mac") {
@@ -224,7 +215,7 @@ export class Ears {
   }
 
   remove(ear: Delivery) {
-    this.all.delete(ear);
+    if (!this.all.delete(ear)) return;
     ear.disconnected();
     this.tick();
   }

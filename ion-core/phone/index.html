@@ -9,14 +9,14 @@
 <meta name="theme-color" content="#000000">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.png">
 <link rel="stylesheet" href="/style.css">
 <title>Ion</title>
 </head>
 <body>
 <main id="setup" hidden>
   <h1>Ion</h1>
-  <p>Paste the token from <span class="path">~/.ion/token</span> on your Mac.</p>
+  <p>Paste the sign-in link, or the token from <span class="path">~/.ion/token</span> on your Mac.</p>
   <form id="setup-form">
     <input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Token">
     <button>Connect</button>
@@ -38,6 +38,7 @@
     </div>
     <ul id="threads"></ul>
     <p id="empty" class="empty" hidden></p>
+    <button id="clear" hidden>Clear failed</button>
   </section>
 
   <section id="chat" class="view" hidden>

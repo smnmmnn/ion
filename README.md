@@ -19,7 +19,7 @@ This is the second Ion, rebuilt small with the Tabula Rasa skill. The first one 
 4. Whoever posts it, Ion's own threads or another agent's, a finished result, a failure and a question for you are spoken the same way, naming where it came from. A question for you is spoken as needing you, never as news. Nothing else is spoken: not words between threads, not questions for the agents.
 5. Ids never repeat, so a late answer can't reach the wrong question.
 6. Questions come before results.
-7. The usual ways out of the Mac (sending through a connector, git push, publish, delete) are refused until you answered a question in that run. Anything else is the thread's judgement. Code can only refuse them in a Claude Code thread; any other harness is told to ask first.
+7. The usual ways out of the Mac (sending or changing anything through a connector, git push, publish, deploy, upload, delete, typing into a web page, editing Claude Code's settings, Ion's own files or an `.env`) are refused until you said yes in that run, by voice or on the phone page. Each yes covers one such action; an answer that starts with no, or one typed on the board, covers none. The refusal is a hook, so allow rules in your Claude Code settings don't get past it. Anything else is the thread's judgement. Code can only refuse them in a Claude Code thread; any other harness is told to ask first.
 
 Each has a test in `ion-core/test`.
 
@@ -33,6 +33,7 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/feed.ts` | Follows the board's feed for words from you and other agents. |
 | `ion-core/src/threads.ts` | Runs one local session per Ion thread, turns its questions and answers into board items, logs its steps, and picks work a restart cut off back up in its own session. |
 | `ion-core/src/claude.ts` | Runs a thread as a Claude Code session, and names each step it takes. |
+| `ion-core/src/outward.ts` | Says which tool calls leave the Mac or can't be undone, so they wait for your yes. |
 | `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye, and light when there is a desk light. |
 | `ion-core/src/ear.ts` | Decides when news goes to an ear, which one, and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
@@ -41,10 +42,10 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/phone.ts`, `ion-core/phone/` | The phone page: an ear in the browser, and the board to read and type into. |
 | `ion-core/src/server.ts` | Wires them together. |
 | `ion-core/src/light.ts` | What the desk light shows, and sending it there. |
-| `ion-ax/` | The one helper for what macOS guards: Accessibility (driving Grok Bot), Full Disk Access (reading Messages) and Contacts. Signed once, so its switches stay on through rebuilds, whoever runs it. |
+| `ion-ax/` | The one helper for what macOS guards: Accessibility (reading and pressing in any app's windows and menus), Full Disk Access (reading Messages), Contacts and the Microphone (recording a voice message you asked to send). Signed once, so its switches stay on through rebuilds, whoever runs it. It never types into password fields, and never drives System Settings, password managers, terminals or the Claude app. |
 | `ion-light/` | Firmware for the desk light, an Atom Matrix on USB or Wi-Fi. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
-| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, work log, recall, the board. `./ion` links them into `~/.claude/skills` (Claude Code, Grok Build) and `~/.agents/skills` (Codex, Gemini). |
+| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, voice messages, recall, the board. `./ion` links them into `~/.claude/skills` (Claude Code, Grok Build) and `~/.agents/skills` (Codex, Gemini). |
 
 ## Run it
 
@@ -68,7 +69,7 @@ Ion also starts three command-line agents itself, when they are installed and si
 | `codex` | `npm i -g @openai/codex && codex login` | `ION_CODEX_BIN`, `ION_CODEX_MODEL` |
 | `gemini` | `npm i -g @google/gemini-cli`, then `gemini` once to sign in | `ION_GEMINI_BIN`, `ION_GEMINI_MODEL` |
 
-Ion looks for them when it starts, so restart it after installing one. They run without asking for approval (Codex in its workspace sandbox, with network so it can reach the board), so rule 7 holds for them only as far as they follow their instructions to ask first; code can't stop their pushes the way it stops a Claude thread's.
+Ion looks for them when it starts, so restart it after installing one. Work left for an agent that isn't running here, isn't watching the board and has no webhook is refused at once rather than waiting for nobody. They run without asking for approval (Codex in its workspace sandbox, with network so it can reach the board), so rule 7 holds for them only as far as they follow their instructions to ask first; code can't stop their pushes the way it stops a Claude thread's.
 
 ## Pick the harness
 
@@ -86,9 +87,11 @@ To reach the core from beyond the Mac, run `tailscale serve --bg --https=7811 78
 
 The core serves a page for your phone. Run `tailscale serve --bg 7811` and open your Mac's tailnet name in Safari on the phone, then paste the token from `~/.ion/token` once (or open the address with `#token=` and the token after it). Add it to the Home Screen to keep it a tap away.
 
-Tap the ring to talk; Ion tells you what came in while you were away, and you talk to it as through the AirPods. Tap again to end, or while Ion speaks to stop it. The phone is an ear like any other (`kind: phone`), so news waits for you to open a conversation and is never said on two ears. Below the ring is the board: what needs you first, then what is working. Open a thread to read it, answer its question or tell it something by typing; type at the top to ask for something new. Locking the phone or leaving the page ends the conversation.
+Tap the ring to talk; Ion tells you what came in while you were away, and you talk to it as through the AirPods. Opening a conversation on one ear ends the one left open on another, so the Mac doesn't hear you too. Tap again to end, or while Ion speaks to stop it. The phone is an ear like any other (`kind: phone`), so news waits for you to open a conversation and is never said on two ears. Below the ring is the board: what needs you first, then what is working. Open a thread to read it, answer its question or tell it something by typing; type at the top to ask for something new. Locking the phone or leaving the page ends the conversation.
 
 ## Develop
+
+When a commit changes `ion-core` and it still typechecks, the core restarts itself on the new code the next time nothing is working and no conversation is open.
 
 ```bash
 cd ion-core

@@ -360,7 +360,8 @@ test("watch blocks for matching events in cursor order without leaking user ques
   assert.equal(first.events.length, 1);
   assert.equal(first.events[0]?.item, agentsQ);
   assert.equal(first.events[0]?.for, "agents");
-  assert.ok(api.isWatching("codex") === false);
+  assert.equal(api.isWatching("codex"), true);
+  assert.equal(api.isWatching("gemini"), false);
 
   const answers = api.watch(grok, { thread, only: ["answers"], after: first.cursor, timeoutMs: 2000 });
   await new Promise((r) => setTimeout(r, 20));

@@ -5,13 +5,14 @@ import type { Board } from "./board.js";
 import { nameFor, type Threads } from "./threads.js";
 
 const PAGE = new URL("../phone/", import.meta.url);
-const FILES = new Set(["index.html", "app.js", "voice.js", "style.css", "manifest.webmanifest", "icon.svg"]);
+const FILES = new Set(["index.html", "app.js", "voice.js", "style.css", "manifest.webmanifest", "icon.svg", "icon.png"]);
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".webmanifest": "application/manifest+json",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
 };
 
 export async function servePage(path: string, res: ServerResponse): Promise<boolean> {
