@@ -5,7 +5,7 @@ export interface Run {
   prompt: string;
   abort: AbortController;
   ask(question: string, audience?: Audience): Promise<string>;
-  mayAct(): boolean;
+  useYes(): boolean;
   onSession(sessionId: string): void;
   step(text: string): void;
 }
@@ -20,17 +20,11 @@ export const THREAD_PROMPT = `You are working for the user through Ion. They are
 - Don't ask about local work that can be undone.
 - Other threads may be working in the same folders right now. In a git repository, look at its status first. Commit, merge or push only changes you made; if there are changes that aren't yours, work in your own git worktree and branch, and never commit or push theirs without asking.`;
 
-export const ASK_FIRST = "This leaves the Mac or can't be undone, and the user hasn't been asked in this run. Ask them with the ask tool, in plain words about the outcome, then act on what they say.";
+export const ASK_FIRST = "This leaves the Mac or can't be undone, and there is no unspent yes from the user for it. Ask them with the ask tool, in plain words about this one action, then act on what they say. Each spoken yes covers one such action.";
 const INTERRUPTED = "This was cut off twice by Ion restarting, so I stopped. Tell me to continue and I'll pick it up where it stopped.";
 export const RESUMED = "Ion restarted while you were working, which cut you off. Carry on from where you stopped. If the restart was what you were doing, check that Ion is back and report.";
 
-const OUTWARD_TOOL = /^mcp__.*(send|reply|forward|post|publish|schedule|delete|trash|remove|pay|purchase|book|invite|respond)/i;
-const OUTWARD_SHELL = /\bgit\s+push\b|\bgh\s+(pr|release|issue)\s+(create|merge|close|comment)\b|\b(npm|pnpm|yarn)\s+publish\b|\brm\s+-\w*[rf]|\bsudo\b|osascript.*\b(send|delete)\b/i;
-
-export function leavesTheRoom(toolName: string, input: Record<string, unknown>): boolean {
-  if (toolName === "Bash") return OUTWARD_SHELL.test(String(input.command ?? ""));
-  return OUTWARD_TOOL.test(toolName);
-}
+const REFUSAL = /^\W*(no|nope|nah|don't|do not|dont|not|stop|cancel|wait|hold|never)\b/i;
 
 const FILLER = new Set("a an and are can check could did do does for have how i if is it me my of on please the they this to what when where which who will would you your".split(" "));
 
@@ -68,6 +62,7 @@ export class Threads {
   private running = new Map<string, AbortController>();
   private waiting = new Map<string, (answer: string) => void>();
   private queued = new Map<string, string[]>();
+  private yeses = new Map<string, number>();
   agents?: () => string[];
   harness = "ion";
 
@@ -142,6 +137,7 @@ export class Threads {
     }
     if (question) {
       await this.board.answer(question.id, words, from);
+      if (!from && !REFUSAL.test(words)) this.yeses.set(threadId, (this.yeses.get(threadId) ?? 0) + 1);
       const resolve = this.waiting.get(question.id);
       if (resolve) {
         this.waiting.delete(question.id);
@@ -186,8 +182,8 @@ export class Threads {
 
   private async run(threadId: string, prompt: string, cleared = false, runner = this.runner): Promise<void> {
     const abort = new AbortController();
-    const startedAt = Date.now();
     this.running.set(threadId, abort);
+    if (!cleared) this.yeses.delete(threadId);
     let outcome: { kind: "result" | "failure"; text: string };
     try {
       const text = await runner({
@@ -195,7 +191,12 @@ export class Threads {
         prompt,
         abort,
         ask: (question, audience) => this.ask(threadId, question, abort, audience),
-        mayAct: () => cleared || this.board.itemsOf(threadId).some((i) => (i.answeredAt ?? 0) >= startedAt && !i.answeredBy),
+        useYes: () => {
+          const left = this.yeses.get(threadId) ?? 0;
+          if (left < 1 || this.running.get(threadId) !== abort) return false;
+          this.yeses.set(threadId, left - 1);
+          return true;
+        },
         onSession: (sessionId) => void this.board.setSession(threadId, sessionId),
         step: (text) => void this.board.step(threadId, text).catch(() => undefined),
       });

@@ -19,7 +19,7 @@ This is the second Ion, rebuilt small with the Tabula Rasa skill. The first one 
 4. Whoever posts it, Ion's own threads or another agent's, a finished result, a failure and a question for you are spoken the same way, naming where it came from. A question for you is spoken as needing you, never as news. Nothing else is spoken: not words between threads, not questions for the agents.
 5. Ids never repeat, so a late answer can't reach the wrong question.
 6. Questions come before results.
-7. The usual ways out of the Mac (sending through a connector, git push, publish, delete) are refused until you answered a question in that run. Anything else is the thread's judgement. Code can only refuse them in a Claude Code thread; any other harness is told to ask first.
+7. The usual ways out of the Mac (sending or changing anything through a connector, git push, publish, deploy, upload, delete, typing into a web page, editing Claude Code's settings, Ion's own files or an `.env`) are refused until you said yes in that run, by voice or on the phone page. Each yes covers one such action; an answer that starts with no, or one typed on the board, covers none. The refusal is a hook, so allow rules in your Claude Code settings don't get past it. Anything else is the thread's judgement. Code can only refuse them in a Claude Code thread; any other harness is told to ask first.
 
 Each has a test in `ion-core/test`.
 
@@ -33,6 +33,7 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/feed.ts` | Follows the board's feed for words from you and other agents. |
 | `ion-core/src/threads.ts` | Runs one local session per Ion thread, turns its questions and answers into board items, logs its steps, and picks work a restart cut off back up in its own session. |
 | `ion-core/src/claude.ts` | Runs a thread as a Claude Code session, and names each step it takes. |
+| `ion-core/src/outward.ts` | Says which tool calls leave the Mac or can't be undone, so they wait for your yes. |
 | `ion-core/src/voice.ts` | The voice's instructions and its six tools: start, tell, board, show, stop, bye, and light when there is a desk light. |
 | `ion-core/src/ear.ts` | Decides when news goes to an ear, which one, and whether it was heard. |
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
