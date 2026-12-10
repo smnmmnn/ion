@@ -23,15 +23,25 @@ func render(_ px: Int) -> Data {
     ctx.addPath(shape); ctx.setFillColor(rgb(0, 0, 0)); ctx.fillPath()
     ctx.restoreGState()
 
-    let font = NSFont.systemFont(ofSize: 560, weight: .semibold) as CTFont
-    let letter = CFAttributedStringCreate(nil, "I" as CFString, [
-        kCTFontAttributeName: font,
-        kCTForegroundColorAttributeName: rgb(1, 1, 1),
-    ] as CFDictionary)!
-    let line = CTLineCreateWithAttributedString(letter)
-    let ink = CTLineGetImageBounds(line, ctx)
-    ctx.textPosition = CGPoint(x: 512 - ink.midX, y: 512 - ink.midY)
-    CTLineDraw(line, ctx)
+    let k: CGFloat = 2.7
+    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: 512 + (x - 57.5) * k, y: 512 - (y - 119) * k)
+    }
+    func rounded(_ points: [CGPoint], _ r: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let n = points.count
+        path.move(to: CGPoint(x: (points[n - 1].x + points[0].x) / 2, y: (points[n - 1].y + points[0].y) / 2))
+        for i in 0..<n {
+            path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % n], radius: r)
+        }
+        path.closeSubpath()
+        return path
+    }
+    ctx.setFillColor(rgb(1, 1, 1))
+    ctx.addPath(rounded([pt(47, 27), pt(84, 27), pt(84, 61), pt(47, 61)], 5 * k))
+    ctx.addPath(rounded([pt(48, 84), pt(83, 84), pt(83, 131), pt(66, 145),
+                         pt(66, 211), pt(31, 211), pt(31, 164), pt(48, 152)], 4.5 * k))
+    ctx.fillPath()
 
     ctx.saveGState()
     ctx.addPath(CGPath(roundedRect: tile.insetBy(dx: 2, dy: 2), cornerWidth: 183, cornerHeight: 183, transform: nil))
