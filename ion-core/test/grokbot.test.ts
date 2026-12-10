@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { answerOf, answered } from "../src/agents.js";
-import { ASKS, DONE, brief, grokBot, judge, type ChatState } from "../src/grokbot.js";
+import { ASKS, DONE, WORKING, brief, grokBot, judge, later, type ChatState } from "../src/grokbot.js";
 
 const chat = (over: Partial<ChatState> = {}): ChatState => ({ id: "bot-1", name: "handler", seq: 10, lastYou: 10, awaiting: false, messages: [], requests: [], ...over });
 
@@ -61,4 +61,28 @@ test("Grok Bot's question goes to the user on the board, and an answer that name
   app.onPress(chat({ seq: 13, messages: [{ seq: 13, text: `Connected. ${DONE}`, streaming: false }] }));
   assert.deepEqual(await app.agent(turn(answered("The user", "Connect Gmail?", "allow"), false)), { text: "Connected.", session: "bot-1" });
   assert.ok(app.calls().includes("press handler Allow"));
+});
+
+test("work that goes on later keeps the thread open until the bot reports back under the thread's name", () => {
+  assert.deepEqual(judge(chat({ messages: [{ seq: 12, text: `I set up a bot for it. ${WORKING}`, streaming: false }] }), 5000, 1000), { kind: "working" });
+  assert.deepEqual(later(chat({ messages: [{ seq: 13, text: `Here are five people. ${DONE}`, streaming: false }] }), "flats"), { kind: "wait" });
+  assert.deepEqual(later(chat({ messages: [{ seq: 13, text: `Flats: two fit. ${DONE}`, streaming: false }] }), "flats"), { kind: "result", text: "two fit." });
+  assert.deepEqual(later(chat({ messages: [{ seq: 13, text: `flats: which area? ${ASKS}`, streaming: false }] }), "flats"), { kind: "question", text: "which area?" });
+  const late = chat({ messages: [{ seq: 12, text: "On it.", streaming: false }, { seq: 13, text: `flats: two fit. ${DONE}`, streaming: false }] });
+  assert.deepEqual(judge(late, 5000, 60_000, ["flats"]), { kind: "wait" });
+  assert.match(brief("flats", "Find flats."), /\[working\][\s\S]*starts with "flats:"/);
+});
+
+test("a bot still working frees the chat for the next hand-off, and its later report comes back as the result", async () => {
+  const app = fakeApp(chat());
+  const first = app.agent(turn("Find flats.", true));
+  await new Promise((r) => setTimeout(r, 300));
+  app.set(chat({ seq: 11, messages: [{ seq: 11, text: `A bot is on it. ${WORKING}`, streaming: false }] }));
+  await new Promise((r) => setTimeout(r, 300));
+  app.set(chat({ seq: 11, lastYou: 11 }));
+  const second = app.agent({ ...turn("Plan dinner.", true), thread: { id: "t2", name: "dinner" } as never });
+  await new Promise((r) => setTimeout(r, 300));
+  app.set(chat({ seq: 13, messages: [{ seq: 12, text: `flats: two fit. ${DONE}`, streaming: false }, { seq: 13, text: `Pasta at eight. ${DONE}`, streaming: false }] }));
+  assert.deepEqual(await second, { text: "Pasta at eight.", session: "bot-1" });
+  assert.deepEqual(await first, { text: "two fit.", session: "bot-1" });
 });
