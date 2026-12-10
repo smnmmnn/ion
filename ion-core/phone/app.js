@@ -158,12 +158,48 @@ function lines() {
   if (!$("chat").hidden) scrollTo(0, document.body.scrollHeight);
 }
 
+const TABS = ["chat", "tasks"];
+let current;
+
 function tab(name) {
+  $("tabs").style.setProperty("--x", `${TABS.indexOf(name) * 100}%`);
+  for (const button of document.querySelectorAll(".tab")) {
+    button.classList.toggle("on", button.dataset.tab === name);
+    button.setAttribute("aria-selected", button.dataset.tab === name);
+  }
+  if (name === current) return scrollTo({ top: name === "chat" ? document.body.scrollHeight : 0, behavior: "smooth" });
+  current = name;
   localStorage.setItem("ion-tab", name);
   $("chat").hidden = name !== "chat";
   $("tasks").hidden = name !== "tasks";
-  for (const button of document.querySelectorAll(".tab")) button.classList.toggle("on", button.dataset.tab === name);
   scrollTo(0, name === "chat" ? document.body.scrollHeight : 0);
+}
+
+function slide(bar) {
+  let from;
+  const at = (e) => {
+    const box = bar.getBoundingClientRect();
+    const span = (box.width - 8) / TABS.length;
+    return Math.min(Math.max(e.clientX - box.left - 4 - span / 2, 0), span * (TABS.length - 1)) / span;
+  };
+  const end = (e, pick) => {
+    if (from === undefined) return;
+    bar.classList.remove("held", "dragging");
+    tab(pick ? TABS[Math.round(at(e))] : current);
+    from = undefined;
+  };
+  bar.onpointerdown = (e) => {
+    from = e.clientX;
+    bar.setPointerCapture(e.pointerId);
+    bar.classList.add("held");
+  };
+  bar.onpointermove = (e) => {
+    if (from === undefined) return;
+    if (Math.abs(e.clientX - from) > 6) bar.classList.add("dragging");
+    bar.style.setProperty("--x", `${at(e) * 100}%`);
+  };
+  bar.onpointerup = (e) => end(e, true);
+  bar.onpointercancel = (e) => end(e, false);
 }
 
 const compose = (form, thread, after) => async (e) => {
@@ -205,7 +241,8 @@ function start() {
     if (document.hidden) ear.close("hidden");
     else refresh();
   });
-  for (const button of document.querySelectorAll(".tab")) button.onclick = () => tab(button.dataset.tab);
+  for (const button of document.querySelectorAll(".tab")) button.onclick = (e) => e.detail === 0 && tab(button.dataset.tab);
+  slide($("tabs"));
   for (const button of $("filters").children)
     button.onclick = () => {
       filter = button.dataset.filter;
