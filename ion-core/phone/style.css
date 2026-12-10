@@ -59,11 +59,19 @@ input { font: inherit; color: inherit; }
 #signal.talking { color: var(--fg); }
 
 #matrix { display: grid; grid-template-columns: repeat(5, 6px); gap: 2px; flex: none; }
-#matrix i { width: 6px; height: 6px; border-radius: 1.5px; background: var(--off); }
-#matrix i.lit { background: var(--c); box-shadow: 0 0 4px var(--c); }
-#matrix i.breathe { animation: breathe-px 2.4s ease-in-out infinite; }
-#matrix i.flash { animation: flash-px 1s steps(1) infinite; }
+#matrix i { position: relative; width: 6px; height: 6px; border-radius: 1.5px; background: var(--off); }
+#matrix i.lit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--c); box-shadow: 0 0 4px var(--c); }
+#matrix i.breathe::after { animation: led-breathe 2.56s infinite; }
+#matrix i.flash::after { animation: led-flash 1s infinite; }
 #matrix.down { opacity: .3; }
+@keyframes led-breathe {
+  0% { opacity: .58; animation-timing-function: ease-out; }
+  25% { opacity: 1; animation-timing-function: ease-in; }
+  50% { opacity: .58; animation-timing-function: ease-out; }
+  75% { opacity: .16; animation-timing-function: ease-in; }
+  100% { opacity: .58; }
+}
+@keyframes led-flash { 0%, 59.99% { opacity: 1; } 60%, 100% { opacity: 0; } }
 @keyframes breathe-px { 50% { opacity: .35; } }
 @keyframes flash-px { 50% { opacity: .15; } }
 

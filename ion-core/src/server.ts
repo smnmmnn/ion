@@ -240,7 +240,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (url.pathname === "/phone/say" && req.method === "POST") return json(res, 200, await say(board, threads, req));
   if (url.pathname === "/status") {
     const counts = board.counts();
-    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: ears.conversation, unheard: counts.unheard, ears: ears.kinds, light: statusFrame(board, ears.conversation) });
+    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: ears.conversation, unheard: counts.unheard, ears: ears.kinds, light: light?.frame() ?? statusFrame(board, ears.conversation) });
   }
   if (url.pathname === "/realtime/session") {
     const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(opening.opening(), voiceName, light ? [...TOOLS, LIGHT_TOOL] : TOOLS));

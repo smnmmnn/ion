@@ -74,6 +74,7 @@ function header() {
     cell.className = p ? `lit ${p.effect}` : "";
     cell.style.setProperty("--c", p ? `#${p.color}` : "");
   });
+  for (const glow of $("matrix").getAnimations({ subtree: true })) glow.startTime = 0;
   $("badge").hidden = !status.pendingDecisions;
   $("badge").textContent = status.pendingDecisions ?? "";
 }
@@ -169,7 +170,6 @@ function tab(name) {
   }
   if (name === current) return scrollTo({ top: name === "chat" ? document.body.scrollHeight : 0, behavior: "smooth" });
   current = name;
-  localStorage.setItem("ion-tab", name);
   $("chat").hidden = name !== "chat";
   $("tasks").hidden = name !== "tasks";
   scrollTo(0, name === "chat" ? document.body.scrollHeight : 0);
@@ -259,7 +259,7 @@ function start() {
     $("sheet").hidden = true;
   };
   lines();
-  tab(localStorage.getItem("ion-tab") ?? "tasks");
+  tab("tasks");
   header();
   refresh();
   setInterval(() => !document.hidden && refresh(), 5000);

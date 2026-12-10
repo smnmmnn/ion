@@ -101,9 +101,13 @@ export class Light {
     this.tick();
   }
 
-  tick() {
+  frame(): Frame {
     if (this.drawing && this.drawing.until <= this.now()) this.drawing = undefined;
-    const line = encode(this.drawing?.frame ?? this.status());
+    return this.drawing?.frame ?? this.status();
+  }
+
+  tick() {
+    const line = encode(this.frame());
     if (line === this.last && this.now() - this.sentAt < 3000) return;
     if (!this.wire && !this.open()) return;
     this.last = line;

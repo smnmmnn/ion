@@ -88,3 +88,14 @@ test("over the network it sends the frame, and reconnects after the light drops"
   light.close();
   server.close();
 });
+
+test("the phone sees what the light shows: a drawing while it lasts, then the board", () => {
+  const c = clock();
+  const light = new Light("127.0.0.1:1", () => picture(["b"]), c.now);
+  assert.equal(light.frame()[0]?.color, COLORS.b);
+  light.show(["r"], "flash", 5);
+  assert.deepEqual(light.frame()[0], { color: COLORS.r, effect: "flash" });
+  c.pass(6000);
+  assert.equal(light.frame()[0]?.color, COLORS.b);
+  light.close();
+});
