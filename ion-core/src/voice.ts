@@ -57,7 +57,7 @@ export const TOOLS = [
     description: "Put a thread on the Mac's screen, for when the user wants to look or take over by hand.",
     parameters: {
       type: "object",
-      properties: { thread, where: { type: "string", enum: ["board", "session"], description: "board: the thread with its results and questions. session: the host's live session or open link, when there is one." } },
+      properties: { thread, where: { type: "string", enum: ["board", "session"], description: "board: the thread with its results and questions. session: the host's live session or open link, when there is one. When the user asks for the controls, \"my controls\", or to take over or drive it themselves, they mean session." } },
       required: ["thread"],
     },
   },
