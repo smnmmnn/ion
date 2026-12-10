@@ -207,12 +207,14 @@ export function geminiArgs(turn: Pick<Turn, "first" | "session">, prompt: string
 }
 
 export function geminiOut(out: string): { session?: string; text?: string; error?: string } {
-  try {
-    const parsed = JSON.parse(out.slice(out.indexOf("{"))) as { session_id?: string; response?: string; error?: { message?: string } };
-    return { session: parsed.session_id, text: parsed.response, error: parsed.error?.message };
-  } catch {
-    return {};
+  for (let at = out.lastIndexOf("{"); at >= 0; at = at ? out.lastIndexOf("{", at - 1) : -1) {
+    if (at > 0 && out[at - 1] !== "\n") continue;
+    try {
+      const parsed = JSON.parse(out.slice(at)) as { session_id?: string; response?: string; error?: { message?: string } };
+      return { session: parsed.session_id, text: parsed.response, error: parsed.error?.message };
+    } catch {}
   }
+  return {};
 }
 
 export function gemini(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv; cwd: string; model?: string }): Agent {

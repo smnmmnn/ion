@@ -156,6 +156,8 @@ test("Gemini starts a session with its id, resumes it after, and its reply and e
   assert.deepEqual(geminiOut(JSON.stringify({ session_id: "s-1", response: "Done.", stats: {} })), { session: "s-1", text: "Done.", error: undefined });
   assert.equal(geminiOut(`YOLO mode is enabled.\n${JSON.stringify({ session_id: "s-1", error: { message: "Please set an Auth method" } })}`).error, "Please set an Auth method");
   assert.deepEqual(geminiOut("not json"), {});
+  const trace = `Error generating content. _ApiError: {"error":{"code":401}}\n    at run (file:///x.js:1:1) {\n  status: 401\n}\n${JSON.stringify({ session_id: "s-1", error: { message: "API key not valid." } }, null, 2)}\n`;
+  assert.equal(geminiOut(trace).error, "API key not valid.");
 });
 
 test("Grok Build's reply is read from its JSON output, and it learns how to ask on the board", async () => {
