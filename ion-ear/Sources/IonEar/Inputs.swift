@@ -238,6 +238,7 @@ final class StemControls {
     private var targets: [(MPRemoteCommand, Any)] = []
     private var filter = StemPressFilter()
     private var muteHandlerOn = false
+    private var muteObserver: NSObjectProtocol?
     private let unmuting = OSAllocatedUnfairLock(initialState: false)
 
     func activate() {
@@ -270,6 +271,8 @@ final class StemControls {
         targets.removeAll()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
+        if let muteObserver { NotificationCenter.default.removeObserver(muteObserver) }
+        muteObserver = nil
         if muteHandlerOn {
             do { try AVAudioApplication.shared.setInputMuteStateChangeHandler(nil) } catch {
                 Log.info("stem: could not remove the mute handler: \(error.localizedDescription)")
@@ -279,6 +282,11 @@ final class StemControls {
     }
 
     private func registerMuteHandler() {
+        if let muteObserver { NotificationCenter.default.removeObserver(muteObserver) }
+        muteObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioApplication.inputMuteStateChangeNotification, object: nil, queue: nil) { _ in
+            _ = AVAudioApplication.shared.isInputMuted
+        }
         let unmuting = self.unmuting
         do {
             try AVAudioApplication.shared.setInputMuteStateChangeHandler { @Sendable [weak self] muted in
