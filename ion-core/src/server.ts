@@ -269,7 +269,10 @@ server.on("upgrade", (req, socket, head) => {
       record(`core.${message.type}`, { ...message });
       ws.send(JSON.stringify(message));
     };
-    const ear = ears.add(send, () => ws.terminate());
+    const ear = ears.add(send, () => {
+      ears.remove(ear);
+      ws.close(4000, "replaced");
+    });
     const voice = voiceFor(ear, send);
     record("ear.connected");
     ws.on("message", (raw) => {

@@ -10,6 +10,7 @@ let open;
 let threads = [];
 let status = {};
 let up = false;
+let elsewhere = false;
 let voice = { state: "idle", gate: false };
 let filter = localStorage.getItem("ion-filter") ?? "running";
 let cleared = Number(localStorage.getItem("ion-cleared") ?? 0);
@@ -65,7 +66,7 @@ function header() {
   let text = counts.join(" · ") || "All quiet";
   let tone = status.pendingDecisions ? "needs_you" : failed ? "failed" : status.runningTasks ? "working" : "";
   if (voice.gate) [text, tone] = [SPOKEN[voice.state] ?? "Listening", "talking"];
-  if (!up) [text, tone] = ["Mac offline", ""];
+  if (!up) [text, tone] = [elsewhere ? "Open on another screen · tap to use here" : "Mac offline", ""];
   signal.textContent = text;
   signal.className = tone;
   const frame = status.light ?? [];
@@ -229,8 +230,9 @@ function start() {
   $("matrix").replaceChildren(...Array.from({ length: 25 }, () => el("i")));
   header();
   const ear = new Ear(token, {
-    core: (on) => {
+    core: (on, replaced = false) => {
       up = on;
+      elsewhere = replaced;
       header();
     },
     state: (state, gate) => {
@@ -242,9 +244,13 @@ function start() {
     error: fail,
   });
   $("talk").onclick = () => ear.press();
+  $("signal").onclick = () => ear.resume();
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) ear.close("hidden");
-    else refresh();
+    else {
+      ear.resume();
+      refresh();
+    }
   });
   for (const button of document.querySelectorAll(".tab")) button.onclick = (e) => e.detail === 0 && tab(button.dataset.tab);
   slide($("tabs"));

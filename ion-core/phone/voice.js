@@ -33,11 +33,19 @@ export class Ear {
       this.on.core(true);
     };
     ws.onmessage = (e) => this.core(JSON.parse(e.data));
-    ws.onclose = () => {
-      this.on.core(false);
+    ws.onclose = (e) => {
+      if (this.ws !== ws) return;
+      this.replaced = e.code === 4000;
+      this.on.core(false, this.replaced);
       if (this.gate) this.close("core_lost");
-      setTimeout(() => this.connect(), 2000);
+      if (!this.replaced) setTimeout(() => this.connect(), 2000);
     };
+  }
+
+  resume() {
+    if (!this.replaced) return;
+    this.replaced = false;
+    this.connect();
   }
 
   send(message) {
@@ -49,6 +57,7 @@ export class Ear {
   }
 
   press() {
+    if (this.replaced) return this.resume();
     this.audio.play().catch(() => undefined);
     if (this.playing) {
       this.rt({ type: "response.cancel" });

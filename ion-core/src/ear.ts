@@ -214,7 +214,7 @@ export class Ears {
   }
 
   remove(ear: Delivery) {
-    this.all.delete(ear);
+    if (!this.all.delete(ear)) return;
     ear.disconnected();
     this.tick();
   }
