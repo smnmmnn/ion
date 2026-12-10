@@ -19,6 +19,7 @@ import { CODEX, GROK, Dispatch, codex, grokBuild } from "./agents.js";
 import { loadPeerTokens, peerGateway, principalOf, routePeer, type PeerPrincipal } from "./peer-api.js";
 import { loadPeerHooks } from "./peer-wake.js";
 import { take } from "./peers.js";
+import { say, servePage } from "./phone.js";
 import { claudeRunner } from "./claude.js";
 import { Threads, openLink, terminalCommand } from "./threads.js";
 import { LIGHT_TOOL, TOOLS, Voice, mintSession, sessionUpdate } from "./voice.js";
@@ -212,7 +213,8 @@ void follow(
 );
 
 const authorized = (req: IncomingMessage) => {
-  const given = Buffer.from(req.headers.authorization?.replace(/^Bearer /, "") ?? "");
+  const offered = String(req.headers["sec-websocket-protocol"] ?? "").split(",").map((p) => p.trim()).find((p) => p.startsWith("token."))?.slice(6);
+  const given = Buffer.from(req.headers.authorization?.replace(/^Bearer /, "") ?? offered ?? "");
   const wanted = Buffer.from(token);
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 };
@@ -224,7 +226,11 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (url.pathname === "/health") return json(res, 200, { ok: true, ears: ears.kinds });
   if (await handleMcpHttp(req, res, peers, toolsFor)) return;
   if (await routePeer(req, res, gateway, peers)) return;
+  if (req.method === "GET" && (await servePage(url.pathname, res))) return;
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
+  if (url.pathname === "/phone/board") return json(res, 200, gateway.board(40));
+  if (url.pathname === "/phone/thread") return json(res, 200, gateway.read(url.searchParams.get("id") ?? ""));
+  if (url.pathname === "/phone/say" && req.method === "POST") return json(res, 200, await say(board, threads, req));
   if (url.pathname === "/status") {
     const counts = board.counts();
     return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: ears.conversation, unheard: counts.unheard, ears: ears.kinds });
@@ -242,7 +248,7 @@ const server = createServer((req, res) => {
   route(req, res).catch((err) => json(res, err instanceof BoardError ? 409 : 502, { error: err instanceof Error ? err.message : String(err) }));
 });
 
-const sockets = new WebSocketServer({ noServer: true });
+const sockets = new WebSocketServer({ noServer: true, handleProtocols: (offered) => (offered.has("ion") ? "ion" : false) });
 server.on("upgrade", (req, socket, head) => {
   if (new URL(req.url ?? "/", "http://x").pathname !== "/ear" || !authorized(req)) return socket.destroy();
   sockets.handleUpgrade(req, socket, head, (ws) => {

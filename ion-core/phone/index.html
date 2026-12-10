@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ion">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<title>Ion</title>
+</head>
+<body>
+<main id="setup" hidden>
+  <h1>Ion</h1>
+  <p>Paste the token from <span class="path">~/.ion/token</span> on your Mac.</p>
+  <form id="setup-form">
+    <input id="token" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Token">
+    <button>Connect</button>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <header>
+    <h1>Ion</h1>
+    <span id="link" class="dot" title="Mac"></span>
+    <span id="counts"></span>
+  </header>
+
+  <section id="voice">
+    <button id="talk" aria-label="Talk"><span class="ring"></span></button>
+    <p id="state">Tap to talk</p>
+    <ol id="lines"></ol>
+  </section>
+
+  <section id="board">
+    <form id="ask" class="compose">
+      <input placeholder="Ask Ion for something" autocomplete="off">
+      <button>Send</button>
+    </form>
+    <ul id="threads"></ul>
+  </section>
+</main>
+
+<div id="sheet" hidden>
+  <div class="sheet">
+    <header>
+      <button id="back" aria-label="Back">‹</button>
+      <h2 id="sheet-name"></h2>
+    </header>
+    <p id="sheet-meta" class="meta"></p>
+    <ol id="messages"></ol>
+    <form id="reply" class="compose">
+      <input placeholder="Reply" autocomplete="off">
+      <button>Send</button>
+    </form>
+  </div>
+</div>
+
+<p id="error" hidden></p>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

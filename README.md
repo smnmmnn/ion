@@ -38,6 +38,7 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/peers.ts` | How other agents use the board, both ends: what they may post, and how Ion takes it. |
 | `ion-core/src/grok.ts` | Grok Build as a board agent: claims work left for `grok-build`, runs it headless on this Mac, and resumes it with answers and follow-ups. |
 | `ion-core/src/peer.ts` | The same as an MCP server and a command line, for any agent harness on this Mac. |
+| `ion-core/src/phone.ts`, `ion-core/phone/` | The phone page: an ear in the browser, and the board to read and type into. |
 | `ion-core/src/server.ts` | Wires them together. |
 | `ion-core/src/light.ts` | What the desk light shows, and sending it there. |
 | `ion-light/` | Firmware for the desk light, an Atom Matrix on USB or Wi-Fi. |
@@ -67,6 +68,12 @@ To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailn
 Any device that speaks the ear's protocol can be an ear: a WebSocket to `/ear` with the token in `~/.ion/token`, a `hello` that names its `kind` (a new one replaces an older ear of the same kind), and the voice session from `/realtime/session`. Several can be connected at once, say AirPods on the Mac and a speaker in your pocket. `/status` tells a light what to show: threads working, decisions waiting, unheard news, and whether a conversation is open.
 
 To reach the core from beyond the Mac, run `tailscale serve --bg --https=7811 7811`. It is then at your Mac's tailnet name, for you alone, and still needs the token.
+
+## Your phone
+
+The core serves a page for your phone. Run `tailscale serve --bg 7811` and open your Mac's tailnet name in Safari on the phone, then paste the token from `~/.ion/token` once (or open the address with `#token=` and the token after it). Add it to the Home Screen to keep it a tap away.
+
+Tap the ring to talk; Ion tells you what came in while you were away, and you talk to it as through the AirPods. Tap again to end, or while Ion speaks to stop it. The phone is an ear like any other (`kind: phone`), so news waits for you to open a conversation and is never said on two ears. Below the ring is the board: what needs you first, then what is working. Open a thread to read it, answer its question or tell it something by typing; type at the top to ask for something new. Locking the phone or leaving the page ends the conversation.
 
 ## Develop
 
