@@ -1,12 +1,11 @@
 import { Ear } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
-const fragment = new URLSearchParams(location.hash.slice(1)).get("token");
-if (fragment) {
-  localStorage.setItem("ion-token", fragment);
-  history.replaceState(null, "", location.pathname);
-}
-let token = localStorage.getItem("ion-token");
+const clean = (t) => (t ?? "").replace(/[^A-Za-z0-9_-]/g, "");
+const fragment = clean(new URLSearchParams(location.hash.slice(1)).get("token"));
+if (fragment) localStorage.setItem("ion-token", fragment);
+if (location.hash) history.replaceState(null, "", location.pathname);
+let token = clean(localStorage.getItem("ion-token"));
 let open;
 let threads = [];
 let status = {};
@@ -228,6 +227,7 @@ const compose = (form, thread, after) => async (e) => {
 function start() {
   $("app").hidden = false;
   $("matrix").replaceChildren(...Array.from({ length: 25 }, () => el("i")));
+  header();
   const ear = new Ear(token, {
     core: (on) => {
       up = on;
@@ -282,7 +282,7 @@ else {
   $("setup").hidden = false;
   $("setup-form").onsubmit = (e) => {
     e.preventDefault();
-    token = $("token").value.trim();
+    token = clean($("token").value);
     if (!token) return;
     localStorage.setItem("ion-token", token);
     $("setup").hidden = true;
