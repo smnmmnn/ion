@@ -68,7 +68,7 @@ Ion also starts three command-line agents itself, when they are installed and si
 | `codex` | `npm i -g @openai/codex && codex login` | `ION_CODEX_BIN`, `ION_CODEX_MODEL` |
 | `gemini` | `npm i -g @google/gemini-cli`, then `gemini` once to sign in | `ION_GEMINI_BIN`, `ION_GEMINI_MODEL` |
 
-Ion looks for them when it starts, so restart it after installing one. They run without asking for approval (Codex in its workspace sandbox, with network so it can reach the board), so rule 7 holds for them only as far as they follow their instructions to ask first; code can't stop their pushes the way it stops a Claude thread's.
+Ion looks for them when it starts, so restart it after installing one. Work left for an agent that isn't running here, isn't watching the board and has no webhook is refused at once rather than waiting for nobody. They run without asking for approval (Codex in its workspace sandbox, with network so it can reach the board), so rule 7 holds for them only as far as they follow their instructions to ask first; code can't stop their pushes the way it stops a Claude thread's.
 
 ## Pick the harness
 
@@ -86,9 +86,11 @@ To reach the core from beyond the Mac, run `tailscale serve --bg --https=7811 78
 
 The core serves a page for your phone. Run `tailscale serve --bg 7811` and open your Mac's tailnet name in Safari on the phone, then paste the token from `~/.ion/token` once (or open the address with `#token=` and the token after it). Add it to the Home Screen to keep it a tap away.
 
-Tap the ring to talk; Ion tells you what came in while you were away, and you talk to it as through the AirPods. Tap again to end, or while Ion speaks to stop it. The phone is an ear like any other (`kind: phone`), so news waits for you to open a conversation and is never said on two ears. Below the ring is the board: what needs you first, then what is working. Open a thread to read it, answer its question or tell it something by typing; type at the top to ask for something new. Locking the phone or leaving the page ends the conversation.
+Tap the ring to talk; Ion tells you what came in while you were away, and you talk to it as through the AirPods. Opening a conversation on one ear ends the one left open on another, so the Mac doesn't hear you too. Tap again to end, or while Ion speaks to stop it. The phone is an ear like any other (`kind: phone`), so news waits for you to open a conversation and is never said on two ears. Below the ring is the board: what needs you first, then what is working. Open a thread to read it, answer its question or tell it something by typing; type at the top to ask for something new. Locking the phone or leaving the page ends the conversation.
 
 ## Develop
+
+When a commit changes `ion-core` and it still typechecks, the core restarts itself on the new code the next time nothing is working and no conversation is open.
 
 ```bash
 cd ion-core
