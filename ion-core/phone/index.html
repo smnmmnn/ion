@@ -23,27 +23,40 @@
   </form>
 </main>
 
-<main id="app" hidden>
-  <header>
+<div id="app" hidden>
+  <header id="top">
     <h1>Ion</h1>
-    <span id="link" class="dot" title="Mac"></span>
-    <span id="counts"></span>
+    <p id="signal" aria-live="polite">Connecting</p>
+    <div id="matrix" aria-hidden="true"></div>
   </header>
 
-  <section id="voice">
-    <button id="talk" aria-label="Talk"><span class="ring"></span></button>
-    <p id="state">Tap to talk</p>
-    <ol id="lines"></ol>
+  <section id="tasks" class="view">
+    <div id="filters" role="tablist">
+      <button data-filter="running" role="tab">Running <span class="n"></span></button>
+      <button data-filter="finished" role="tab">Finished <span class="n"></span></button>
+      <button data-filter="failed" role="tab">Failed <span class="n"></span></button>
+    </div>
+    <ul id="threads"></ul>
+    <p id="empty" class="empty" hidden></p>
   </section>
 
-  <section id="board">
+  <section id="chat" class="view" hidden>
+    <ol id="lines"></ol>
+    <p id="quiet" class="empty">Tap the button and talk, or type below. What you say here shows up as a conversation.</p>
     <form id="ask" class="compose">
-      <input placeholder="Ask Ion for something" autocomplete="off">
+      <input placeholder="Ask Ion for something" autocomplete="off" enterkeyhint="send">
       <button>Send</button>
     </form>
-    <ul id="threads"></ul>
   </section>
-</main>
+
+  <nav id="dock">
+    <button class="tab" data-tab="chat">Chat</button>
+    <button id="talk" aria-label="Talk">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    </button>
+    <button class="tab" data-tab="tasks">Tasks <span id="badge" hidden></span></button>
+  </nav>
+</div>
 
 <div id="sheet" hidden>
   <div class="sheet">
@@ -54,7 +67,7 @@
     <p id="sheet-meta" class="meta"></p>
     <ol id="messages"></ol>
     <form id="reply" class="compose">
-      <input placeholder="Reply" autocomplete="off">
+      <input placeholder="Reply" autocomplete="off" enterkeyhint="send">
       <button>Send</button>
     </form>
   </div>

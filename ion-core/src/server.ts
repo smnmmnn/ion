@@ -228,12 +228,12 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (await routePeer(req, res, gateway, peers)) return;
   if (req.method === "GET" && (await servePage(url.pathname, res))) return;
   if (!authorized(req)) return json(res, 401, { error: "unauthorized" });
-  if (url.pathname === "/phone/board") return json(res, 200, gateway.board(40));
+  if (url.pathname === "/phone/board") return json(res, 200, gateway.board(80));
   if (url.pathname === "/phone/thread") return json(res, 200, gateway.read(url.searchParams.get("id") ?? ""));
   if (url.pathname === "/phone/say" && req.method === "POST") return json(res, 200, await say(board, threads, req));
   if (url.pathname === "/status") {
     const counts = board.counts();
-    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: ears.conversation, unheard: counts.unheard, ears: ears.kinds });
+    return json(res, 200, { runningTasks: counts.working, pendingDecisions: counts.needsYou, conversation: ears.conversation, unheard: counts.unheard, ears: ears.kinds, light: statusFrame(board, ears.conversation) });
   }
   if (url.pathname === "/realtime/session") {
     const session = await mintSession(process.env.OPENAI_API_KEY ?? "", model, sessionUpdate(opening.opening(), voiceName, light ? [...TOOLS, LIGHT_TOOL] : TOOLS));
