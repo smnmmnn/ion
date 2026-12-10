@@ -1,4 +1,4 @@
-// ion-ax: the one helper Ion uses for what macOS guards (Accessibility, Full Disk Access, Contacts).
+// ion-ax: the one helper Ion uses for what macOS guards (Accessibility, Full Disk Access, Contacts, Microphone).
 // ./ion builds and signs it into ~/.ion/bin/ion-ax. It relaunches itself as its own responsible
 // process, so macOS asks about ion-ax alone, whoever runs it.
 //
@@ -14,6 +14,8 @@
 //   Apps in `never` (System Settings, password managers, terminals, Claude) are refused.
 //   ion-ax messages <sql>             run one query on ~/Library/Messages/chat.db, read-only, as JSON
 //   ion-ax contacts <name>            people whose name contains <name>, with their phones and emails
+//   ion-ax record <file.caf> [max] [silence]   after 2.5 s (Ion steps aside) a tone, then record the default mic
+//                                     until <silence> seconds of quiet after speech; exit 9 if no speech in 15 s
 import AppKit
 import ApplicationServices
 import Foundation
@@ -42,7 +44,7 @@ if args.count >= 3 && args[1] == "--app" {
     target = args[2]
     args.removeSubrange(1...2)
 }
-guard args.count >= 2 else { fail("usage: ion-ax trusted|ask|apps|messages|contacts, or ion-ax --app <bundle-id> dump|press|focus|setvalue|value|key") }
+guard args.count >= 2 else { fail("usage: ion-ax trusted|ask|apps|messages|contacts|record, or ion-ax --app <bundle-id> dump|press|focus|setvalue|value|key") }
 
 switch args[1] {
 case "trusted":
@@ -102,6 +104,9 @@ case "key":
 case "messages":
     guard args.count == 3 else { fail("usage: ion-ax messages <sql>") }
     messages(args[2])
+case "record":
+    guard args.count >= 3 else { fail("usage: ion-ax record <file.caf> [max seconds] [silence seconds]") }
+    record(args[2], maxSeconds: args.count > 3 ? Double(args[3]) ?? 120 : 120, silence: args.count > 4 ? Double(args[4]) ?? 3 : 3, waitForSpeech: 15, lead: 2.5)
 case "contacts":
     guard args.count == 3 else { fail("usage: ion-ax contacts <name>") }
     contacts(args[2])

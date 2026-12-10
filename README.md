@@ -41,10 +41,10 @@ Each has a test in `ion-core/test`.
 | `ion-core/src/phone.ts`, `ion-core/phone/` | The phone page: an ear in the browser, and the board to read and type into. |
 | `ion-core/src/server.ts` | Wires them together. |
 | `ion-core/src/light.ts` | What the desk light shows, and sending it there. |
-| `ion-ax/` | The one helper for what macOS guards: Accessibility (reading and pressing in any app's windows and menus), Full Disk Access (reading Messages) and Contacts. Signed once, so its switches stay on through rebuilds, whoever runs it. It never types into password fields, and never drives System Settings, password managers, terminals or the Claude app. |
+| `ion-ax/` | The one helper for what macOS guards: Accessibility (reading and pressing in any app's windows and menus), Full Disk Access (reading Messages), Contacts and the Microphone (recording a voice message you asked to send). Signed once, so its switches stay on through rebuilds, whoever runs it. It never types into password fields, and never drives System Settings, password managers, terminals or the Claude app. |
 | `ion-light/` | Firmware for the desk light, an Atom Matrix on USB or Wi-Fi. |
 | `ion-ear/` | The Swift menu-bar app from the first Ion: AirPods, wake phrase, stem press, voice. Unchanged. |
-| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, recall, the board. `./ion` links them into `~/.claude/skills` (Claude Code, Grok Build) and `~/.agents/skills` (Codex, Gemini). |
+| `skills/` | Skills the threads use: Mac apps, Grok Bot, Claude chats, LinkedIn, WhatsApp, voice messages, recall, the board. `./ion` links them into `~/.claude/skills` (Claude Code, Grok Build) and `~/.agents/skills` (Codex, Gemini). |
 
 ## Run it
 

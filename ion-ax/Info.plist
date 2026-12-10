@@ -5,5 +5,6 @@
   <key>CFBundleIdentifier</key><string>dev.ion.ax</string>
   <key>CFBundleName</key><string>ion-ax</string>
   <key>NSContactsUsageDescription</key><string>Ion finds the people you name, so it can read your messages with them.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Ion records the voice messages you ask it to send.</string>
 </dict>
 </plist>
