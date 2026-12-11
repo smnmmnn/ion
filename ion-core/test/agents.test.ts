@@ -136,6 +136,8 @@ test("Grok Build starts a session with its id, then resumes that session for ans
   assert.ok(!later.includes("-s"));
   assert.deepEqual(later.slice(-2), ["-m", "grok-4.6"]);
   assert.equal(later[later.indexOf("--cwd") + 1], "/repo");
+  assert.equal(later[later.indexOf("--permission-mode") + 1], "auto");
+  assert.ok(!later.includes("--always-approve"));
 });
 
 test("Codex resumes its own session and may reach the board from its sandbox", () => {

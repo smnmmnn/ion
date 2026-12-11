@@ -59,16 +59,16 @@ Ask with the ask tool, naming the length, the app and the recipient exactly:
 
 ## 4. Send
 
-**iMessage.** Messages can only read files from a few folders, which is why the take lives in `~/Pictures`. Give each message its own folder so the name stays "Audio Message.caf", which Messages plays as a voice message:
+**iMessage.** Messages can only read files from a few folders, which is why the take lives in `~/Pictures`. Send the m4a from its own folder. Don't send an Opus "Audio Message.caf": sent from a script it isn't flagged as a voice message and arrives as a .caf file the recipient's Mac can't open (seen 2026-12-10). The m4a arrives as an ordinary audio file with a player:
 
 ```bash
-D="$F" && mkdir -p "$D" && afconvert "$F.wav" -o "$D/Audio Message.caf" -f caff -d opus -r 24000
+D="$F" && mkdir -p "$D" && cp "$F.m4a" "$D/Voice message.m4a"
 osascript -e 'on run {p, h}
 tell application "Messages" to send (POSIX file p) to participant h of (1st account whose service type = iMessage)
-end run' "$D/Audio Message.caf" "<phone or email>"
+end run' "$D/Voice message.m4a" "<phone or email>"
 ```
 
-Check it went: `~/.ion/bin/ion-ax messages "select m.date, m.is_from_me, a.transfer_name, m.error from message m join message_attachment_join j on j.message_id = m.ROWID join attachment a on a.ROWID = j.attachment_id order by m.date desc limit 1"` should show `Audio Message.caf` from you with `error` 0. If the person isn't on iMessage, say so; don't fall back to SMS without asking.
+Check it went: `~/.ion/bin/ion-ax messages "select ROWID, is_from_me, is_sent, is_delivered, error from message order by date desc limit 2"` should show the newest message from you with `is_sent` 1 and `error` 0. (The attachment table may not show the new file to ion-ax right away, so don't rely on it.) If the person isn't on iMessage, say so; don't fall back to SMS without asking.
 
 **Slack.** Upload the m4a in the two-step flow:
 

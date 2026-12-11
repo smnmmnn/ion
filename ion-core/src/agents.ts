@@ -156,7 +156,7 @@ export function grokText(stdout: string): string {
 }
 
 export function grokArgs(turn: Pick<Turn, "first" | "session" | "thread">, prompt: string, cwd: string, model?: string): string[] {
-  const args = ["-p", prompt, turn.first ? "-s" : "-r", turn.session, "--cwd", turn.thread.cwd || cwd, "--output-format", "json", "--always-approve", "--no-auto-update", "--no-alt-screen"];
+  const args = ["-p", prompt, turn.first ? "-s" : "-r", turn.session, "--cwd", turn.thread.cwd || cwd, "--output-format", "json", "--permission-mode", "auto", "--no-auto-update", "--no-alt-screen"];
   return model ? [...args, "-m", model] : args;
 }
 
