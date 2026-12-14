@@ -164,7 +164,7 @@ export function grokBuild(opts: { bin: string; peer: string; env: NodeJS.Process
   return (turn) =>
     new Promise((resolve, reject) => {
       const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Grok Build") + turn.prompt : turn.prompt;
-      const args = grokArgs(turn, prompt, opts.cwd, opts.model);
+      const args = grokArgs(turn, prompt, opts.cwd, turn.thread.model ?? opts.model);
       const child = execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (!err) return resolve(grokText(stdout));
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("Grok Build isn't installed on this Mac, or isn't on Ion's PATH"));
@@ -196,7 +196,7 @@ export function codex(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv;
   return (turn) =>
     new Promise((resolve, reject) => {
       const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Codex") + turn.prompt : turn.prompt;
-      const args = codexArgs(turn, prompt, opts.cwd, opts.model);
+      const args = codexArgs(turn, prompt, opts.cwd, turn.thread.model ?? opts.model);
       const child = execFile(opts.bin, args, { env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         const out = codexOut(stdout);
         if (!err) return resolve({ text: out.text ?? stdout.trim(), session: out.session ?? turn.session });
@@ -228,7 +228,7 @@ export function gemini(opts: { bin: string; peer: string; env: NodeJS.ProcessEnv
     new Promise((resolve, reject) => {
       const prompt = turn.first ? agentPrompt(turn.thread, opts.peer, "Gemini") + turn.prompt : turn.prompt;
       const cwd = turn.thread.cwd || opts.cwd;
-      const child = execFile(opts.bin, geminiArgs(turn, prompt, opts.model), { cwd, env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const child = execFile(opts.bin, geminiArgs(turn, prompt, turn.thread.model ?? opts.model), { cwd, env: opts.env, signal: turn.signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
         const out = geminiOut(stdout);
         if (!err && !out.error) return resolve({ text: out.text ?? stdout.trim(), session: out.session ?? turn.session });
         if ((err as NodeJS.ErrnoException | null)?.code === "ENOENT") return reject(new Error("Gemini CLI isn't installed on this Mac, or isn't on Ion's PATH"));

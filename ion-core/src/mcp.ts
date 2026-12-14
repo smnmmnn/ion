@@ -9,7 +9,7 @@ export type PeerTools = {
   board: (limit?: number, opts?: { openQuestions?: boolean }) => Promise<unknown>;
   read: (thread: string) => Promise<unknown>;
   watch: (opts?: WatchOptions) => Promise<unknown>;
-  start: (request: string, name?: string, assignee?: string, channel?: string) => Promise<unknown>;
+  start: (request: string, name?: string, assignee?: string, channel?: string, model?: string) => Promise<unknown>;
   tell: (thread: string, words: string) => Promise<unknown>;
   host: (name: string, request: string, open?: string, channel?: string) => Promise<unknown>;
   claim: (thread: string) => Promise<unknown>;
@@ -61,10 +61,11 @@ export function createPeerMcp(ion: PeerTools) {
         request: z.string().describe("What you want done, with everything needed."),
         name: z.string().optional().describe("Two to four words to know it by."),
         assignee: z.string().optional().describe('Who should do it: "ion" (default), a peer handle, or "any".'),
+        model: z.string().optional().describe("Only when a specific model is wanted: its id as that agent's model flag takes it, like 'haiku' or 'gpt-5'."),
         channel: z.string().optional().describe("The bigger topic it belongs to, as a channel: reuse one board shows, or name a new one when a new topic deserves its own. Omit for the general channel."),
       },
     },
-    safely(({ request, name, assignee, channel }) => ion.start(request, name, assignee, channel)),
+    safely(({ request, name, assignee, channel, model }) => ion.start(request, name, assignee, channel, model)),
   );
   server.registerTool("tell", { description: "Pass words to an existing thread, Ion's or another agent's.", inputSchema: { thread, words: z.string() } }, safely(({ thread, words }) => ion.tell(thread, words)));
   server.registerTool(

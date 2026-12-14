@@ -117,11 +117,11 @@ export function peerGateway(board: Board, threads: Threads, hooks: PeerHook[] = 
       });
       return { thread: t.id, name: t.name, state: t.state, host: t.by ?? "ion", request: t.request, messages };
     },
-    start: (_me: PeerPrincipal, request: string, name?: string, assignee?: string, channel?: string) => {
+    start: (_me: PeerPrincipal, request: string, name?: string, assignee?: string, channel?: string, model?: string) => {
       if (!request.trim()) throw new BoardError("A request needs words.");
       const to = assignee?.trim().toLowerCase() === "mac" ? mac.host || "ion" : assignee?.trim();
       const topic = topicName(channel);
-      return threads.start(name?.trim() || request.slice(0, 40), request, undefined, undefined, { ...(to && { assignee: to }), ...(topic && { topic }) }).then((t) => ({
+      return threads.start(name?.trim() || request.slice(0, 40), request, undefined, undefined, { ...(to && { assignee: to }), ...(model?.trim() && { model: model.trim() }), ...(topic && { topic }) }).then((t) => ({
         thread: t.id,
         state: t.state,
         said: t.state === "ready" ? `Ready for ${t.assignee}. Claim it to work it.` : "Ion starts a thread for it. Read the thread for its result.",
@@ -229,7 +229,7 @@ export async function routePeer(
     } else {
       const data = await body(req);
       const str = (key: string) => String(data[key] ?? "");
-      if (url.pathname === "/peer/start") send(res, 200, await gateway.start(me, str("request"), data.name ? str("name") : undefined, data.assignee ? str("assignee") : undefined, data.channel ? str("channel") : undefined));
+      if (url.pathname === "/peer/start") send(res, 200, await gateway.start(me, str("request"), data.name ? str("name") : undefined, data.assignee ? str("assignee") : undefined, data.channel ? str("channel") : undefined, data.model ? str("model") : undefined));
       else if (url.pathname === "/peer/host") send(res, 200, await gateway.host(me, str("name"), str("request"), data.open ? str("open") : undefined, data.channel ? str("channel") : undefined));
       else if (url.pathname === "/peer/claim") send(res, 200, await gateway.claim(me, str("thread")));
       else if (url.pathname === "/peer/release") send(res, 200, await gateway.release(me, str("thread"), data.reason ? str("reason") : undefined));

@@ -49,7 +49,7 @@ export function applyEvent(
       threads.set(event.id, {
         id: event.id, name: event.name, request: event.request, cwd: event.cwd,
         state: ready ? "ready" : "working", createdAt: event.at, updatedAt: event.at, ...(!ready && { workingSince: event.at }),
-        ...(event.by && { by: event.by }), ...(event.assignee && { assignee: event.assignee }), ...(event.open && { open: event.open }), ...(event.topic && { topic: event.topic }),
+        ...(event.by && { by: event.by }), ...(event.assignee && { assignee: event.assignee }), ...(event.model && { model: event.model }), ...(event.open && { open: event.open }), ...(event.topic && { topic: event.topic }),
       });
       return;
     }

@@ -145,7 +145,7 @@ const toolsFor = (me: PeerPrincipal): PeerTools => ({
   board: (limit, opts) => Promise.resolve(gateway.board(limit, opts)),
   read: (thread) => Promise.resolve(gateway.read(thread)),
   watch: (opts) => gateway.watch(me, opts),
-  start: (request, name, assignee, channel) => gateway.start(me, request, name, assignee, channel),
+  start: (request, name, assignee, channel, model) => gateway.start(me, request, name, assignee, channel, model),
   host: (name, request, open, channel) => gateway.host(me, name, request, open, channel),
   claim: (thread) => gateway.claim(me, thread),
   release: (thread, reason) => gateway.release(me, thread, reason),

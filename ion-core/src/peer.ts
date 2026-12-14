@@ -13,7 +13,7 @@ const USAGE = `ion-board: Ion's board for any agent.
   peer.ts --as <name> board [--open-questions]
   peer.ts --as <name> read <thread>
   peer.ts --as <name> watch [--after c] [--thread id] [--only answers,tells,questions,ready] [--timeout 25]
-  peer.ts --as <name> start <request> [--name n] [--to codex|gemini|grok-build|grok-bot|any] [--channel topic]
+  peer.ts --as <name> start <request> [--name n] [--to codex|gemini|grok-build|grok-bot|any] [--model id] [--channel topic]
   peer.ts --as <name> tell <thread> <words>
   peer.ts --as <name> host <name> <request> [--open <url>] [--channel topic]
   peer.ts --as <name> claim <thread>
@@ -44,6 +44,7 @@ const flag = (name: string) => {
 const as = option("--as") ?? process.env.ION_AS ?? "";
 const name = option("--name");
 const to = option("--to");
+const model = option("--model");
 const open = option("--open");
 const channel = option("--channel");
 const audience = option("--for") as "agents" | "user" | undefined;
@@ -93,7 +94,7 @@ if (command === "mcp") {
         only: only?.split(",").filter(Boolean) as WatchTopic[] | undefined,
         timeoutMs: timeout ? Math.min(Number(timeout) * 1000, 30_000) : 25_000,
       }),
-    start: () => ion.start(rest.join(" "), name, to, channel),
+    start: () => ion.start(rest.join(" "), name, to, channel, model),
     tell: () => ion.tell(rest[0] ?? "", rest.slice(1).join(" ")),
     host: () => ion.host(rest[0] ?? "", rest.slice(1).join(" "), open, channel),
     claim: () => ion.claim(rest[0] ?? ""),

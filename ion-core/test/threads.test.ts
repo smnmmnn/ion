@@ -334,3 +334,20 @@ test("a harness that isn't there refuses the work instead of leaving it for nobo
   threads.agents = () => ["grok-build"];
   await assert.rejects(threads.start("Fix CI", "Fix the failing checks."), (err: Error) => /No agent called "codex"[\s\S]*claude, grok-build\.$/.test(err.message));
 });
+
+test("a model named at start stays with the thread, reaches its runner, and survives a reload", async () => {
+  const ledger = fileLedger(tempFile());
+  const board = await newBoard(Date.now, ledger);
+  const ion = fakeRunner();
+  const claude = fakeRunner();
+  const threads = new Threads(board, ion.runner, "/tmp", { claude: claude.runner });
+  const quick = await threads.start("Quick check", "Check the links.", "/tmp", undefined, { assignee: "claude", model: "haiku" });
+  const handed = await threads.start("Fix CI", "Fix the failing checks.", "/tmp", undefined, { assignee: "codex", model: "gpt-5" });
+  assert.equal(claude.runs[0].thread.model, "haiku");
+  assert.equal(board.thread(handed.id).model, "gpt-5");
+  const plain = await threads.start("research", "look into it");
+  assert.equal(board.thread(plain.id).model, undefined);
+  const reloaded = await newBoard(Date.now, ledger);
+  assert.equal(reloaded.thread(quick.id).model, "haiku");
+  assert.equal(reloaded.thread(handed.id).model, "gpt-5");
+});

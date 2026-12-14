@@ -34,6 +34,7 @@ export const TOOLS = [
         request: text("What the user wants, in their own words, with every detail they gave."),
         project: text("Only when the user names a code project: its folder name."),
         agent: text("Only when the user names a specific agent like 'claude' (Claude Code), 'codex', 'gemini', 'grok-build' (Grok Build) or 'grok-bot' (the user's Grok Bot app), or says 'any agent'; omit for Ion on this Mac."),
+        model: text("Only when the user names a model, like 'Haiku', 'Opus', 'GPT-5' or 'Gemini Flash': the model id as that agent's own model flag takes it, like 'haiku', 'opus', 'gpt-5' or 'gemini-2.5-flash'. Set agent too when the model only runs on one agent: Claude models on 'claude', GPT models on 'codex', Gemini models on 'gemini', Grok models on 'grok-build'. When the user names both, keep both as said."),
         channel: text("The bigger topic this work belongs to, as a short lowercase name like 'ion-dev' or 'job-search'. Reuse a channel from the board when one fits; a new name opens a new channel, worth it only for a topic that will hold several threads. Omit when nothing fits."),
       },
       required: ["name", "request"],
@@ -143,12 +144,12 @@ export class Voice {
         args.request,
         folder && existsSync(folder) ? folder : undefined,
         undefined,
-        { ...(agent && { assignee: agent === "any agent" ? "any" : agent }), ...(topicName(args.channel) && { topic: topicName(args.channel) }) },
+        { ...(agent && { assignee: agent === "any agent" ? "any" : agent }), ...(args.model?.trim() && { model: args.model.trim() }), ...(topicName(args.channel) && { topic: topicName(args.channel) }) },
       );
       const startRecord = { request, name: started.name, at: board.now() };
       this.lastStart = startRecord;
       if (this.deps.sharedStart) this.deps.sharedStart.last = startRecord;
-      if (agent && started.assignee) return `Handed "${started.name}" to ${started.assignee === "any" ? "any agent" : started.assignee}. Its outcome will come from the board; if nobody takes it within a few minutes, that comes back to the user too.`;
+      if (agent && started.assignee) return `Handed "${started.name}" to ${started.assignee === "any" ? "any agent" : started.assignee}${started.model ? ` on ${started.model}` : ""}. Its outcome will come from the board; if nobody takes it within a few minutes, that comes back to the user too.`;
       return `Started "${started.name}". Its outcome will come from the board.`;
     }
     if (name === "bye") {

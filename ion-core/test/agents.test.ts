@@ -248,3 +248,15 @@ test("An agent's CLI gets no stdin, so one that reads it before working doesn't 
   const said = await run({ thread: { id: "t1", name: "x", cwd: tmpdir() } as never, prompt: "Go.", session: "s-1", first: true, signal: AbortSignal.timeout(5_000) });
   assert.deepEqual(said, { text: "Read it all.", session: "t-9" });
 });
+
+test("A thread's own model wins over the agent's default model", async () => {
+  const bin = join(mkdtempSync(join(tmpdir(), "ion-agent-")), "codex");
+  writeFileSync(bin, `#!/bin/sh\necho '{"type":"item.completed","item":{"type":"agent_message","text":"'"$*"'"}}'\n`, { mode: 0o755 });
+  const run = codex({ bin, peer: "/ion peer", env: process.env, cwd: tmpdir(), model: "gpt-default" });
+  const turn = { prompt: "Go.", session: "s-1", first: true, signal: AbortSignal.timeout(5_000) };
+  const picked = (await run({ ...turn, thread: { id: "t1", name: "x", cwd: tmpdir(), model: "gpt-fast" } as never })) as { text: string };
+  assert.match(picked.text, /-m gpt-fast/);
+  assert.doesNotMatch(picked.text, /gpt-default/);
+  const fallback = (await run({ ...turn, thread: { id: "t2", name: "x", cwd: tmpdir() } as never })) as { text: string };
+  assert.match(fallback.text, /-m gpt-default/);
+});

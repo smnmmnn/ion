@@ -10,6 +10,7 @@ export interface Inbound {
   to?: string;
   for?: string;
   assignee?: string;
+  model?: string;
   open?: string;
   topic?: string;
 }
@@ -41,7 +42,7 @@ export async function follow(
         const message = event.message;
         if (event.type === "message.posted" && message && inside(message.channel) && message.text.trim()) {
           const agent = agentOf(message);
-          const { kind, name, title, to, for: audience, by, assignee, open } = message.labels ?? {};
+          const { kind, name, title, to, for: audience, by, assignee, model, open } = message.labels ?? {};
           const peer = (by && by !== PROFILE ? by : agent) ?? undefined;
           const spoofed = Boolean(peer && (peer.toLowerCase() === "user" || peer.toLowerCase().startsWith("user/")));
           if (!spoofed && !(agent === PROFILE || name || (kind && !agent))) {
@@ -49,7 +50,7 @@ export async function follow(
               {
                 messageId: message.id, threadId: message.re ?? undefined, words: message.text,
                 ...(peer && { agent: peer }), ...(kind && { kind }), ...(title && { title }), ...(to && { to }),
-                ...(audience && { for: audience }), ...(assignee && { assignee }), ...(open && { open }), ...(topicOf(message.channel) && { topic: topicOf(message.channel) }),
+                ...(audience && { for: audience }), ...(assignee && { assignee }), ...(model && { model }), ...(open && { open }), ...(topicOf(message.channel) && { topic: topicOf(message.channel) }),
               },
               event.cursor,
             );

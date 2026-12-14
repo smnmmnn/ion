@@ -99,7 +99,7 @@ export class Threads {
     return this.runners[assignee];
   }
 
-  async start(name: string, request: string, cwd = this.defaultCwd, from?: string, opts?: { assignee?: string; topic?: string }): Promise<Thread> {
+  async start(name: string, request: string, cwd = this.defaultCwd, from?: string, opts?: { assignee?: string; model?: string; topic?: string }): Promise<Thread> {
     const named = agentName(opts?.assignee);
     const assignee = !named || named === "ion" ? this.harness : named;
     const local = this.runnerFor(assignee);
@@ -108,9 +108,9 @@ export class Threads {
       const can = [...Object.keys(this.runners), ...known].filter((a) => a !== "ion");
       throw new BoardError(`No agent called "${assignee}" can take work here, so nobody would ever start it. The ones that can: ${can.join(", ") || "none besides Ion"}.${assignee === this.harness ? "" : " Ion on this Mac can do it instead."}`);
     }
-    const topic = opts?.topic ? { topic: opts.topic } : undefined;
-    if (!local) return this.board.startThread(name, request, cwd, from, undefined, { assignee, ...topic });
-    const thread = await this.board.startThread(name, request, cwd, from, undefined, topic);
+    const extra = { ...(opts?.topic && { topic: opts.topic }), ...(opts?.model && { model: opts.model }) };
+    if (!local) return this.board.startThread(name, request, cwd, from, undefined, { assignee, ...extra });
+    const thread = await this.board.startThread(name, request, cwd, from, undefined, extra);
     void this.run(thread.id, request, false, local);
     return thread;
   }

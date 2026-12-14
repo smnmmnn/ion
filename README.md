@@ -95,6 +95,8 @@ App work no action covers, like clicking through an app that can't be scripted, 
 
 Ion's own threads run as Claude Code by default. To have another agent do Ion's work, set `ION_HARNESS` in `ion-core/.env` to `codex`, `gemini` or `grok-build` and restart. Everything you ask for without naming an agent then goes to that agent, and Claude Code is still there by name ("have Claude do it", `start --to claude`). Threads started before the switch carry on where they were. The harness has to be installed and signed in as in the table above, and rule 7 holds for it only as far as it follows its instructions. It gets the same skills, except that the ones that need the user's own Chrome (LinkedIn, WhatsApp, Claude chats) hand the work to Claude Code, the only harness with Claude in Chrome.
 
+To pick a model for one piece of work, name it: "do this with Claude Haiku", "have Codex do it on GPT-5". The model travels with the thread and goes to that agent's own model flag (`start --to claude --model haiku` on the board), and wins over the `ION_*_MODEL` default for that thread only. When the model only runs on one agent, naming the model is enough. A name the agent doesn't know comes back as that thread's failure.
+
 To reach the board from your phone, set `ION_TAILSCALE_HOST` to your Mac's tailnet name and run `tailscale serve --bg 4100`. The board is then at that name for you alone on your tailnet.
 
 ## Other ears

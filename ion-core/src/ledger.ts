@@ -115,6 +115,7 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
           at: time(root),
           ...(labels.by && !asTask(labels.assignee) && { by: labels.by }),
           ...(labels.assignee && { assignee: labels.assignee }),
+          ...(labels.model && { model: labels.model }),
           ...(labels.open && { open: labels.open }),
           ...(topicOf(root.channel) && { topic: topicOf(root.channel) }),
         });
@@ -157,6 +158,7 @@ export function vercelLedger(team: Team, tasks: TaskMirror = taskMirror(team)): 
             cwd: draft.cwd,
             ...(draft.by && { by: draft.by }),
             ...(draft.assignee && { assignee: draft.assignee }),
+            ...(draft.model && { model: draft.model }),
             ...(draft.open && { open: draft.open }),
             ...(!ready && { state: "working" }),
           };

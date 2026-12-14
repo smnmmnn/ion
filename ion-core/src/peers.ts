@@ -133,9 +133,9 @@ export function peer(team: Peer, me: string) {
       };
       return { ...summary(message), messages: replies.map(said) };
     },
-    async start(request: string, name?: string, assignee?: string, channel?: string) {
+    async start(request: string, name?: string, assignee?: string, channel?: string, model?: string) {
       if (!request.trim()) throw new BoardError("A request needs words.");
-      const labels = { ...(name && { title: name }), ...(assignee && assignee !== "ion" && { assignee }) };
+      const labels = { ...(name && { title: name }), ...(assignee && assignee !== "ion" && { assignee }), ...(model && { model }) };
       const { id } = await team.post(channelFor(channel), { text: request, ...(Object.keys(labels).length && { labels }) });
       return { thread: id, said: assignee && assignee !== "ion" ? `Ready for ${assignee}. Claim it to work it.` : "Ion starts a thread for it. Read the thread for its result." };
     },
@@ -236,7 +236,7 @@ export function remotePeer(baseUrl: string, token: string) {
       if (opts.timeoutMs !== undefined) q.set("timeoutMs", String(opts.timeoutMs));
       return call("GET", `/peer/watch?${q}`) as Promise<WatchResult>;
     },
-    start: (request: string, name?: string, assignee?: string, channel?: string) => call("POST", "/peer/start", { request, ...(name && { name }), ...(assignee && { assignee }), ...(channel && { channel }) }),
+    start: (request: string, name?: string, assignee?: string, channel?: string, model?: string) => call("POST", "/peer/start", { request, ...(name && { name }), ...(assignee && { assignee }), ...(channel && { channel }), ...(model && { model }) }),
     host: (name: string, request: string, open?: string, channel?: string) => call("POST", "/peer/host", { name, request, ...(open && { open }), ...(channel && { channel }) }),
     claim: (thread: string) => call("POST", "/peer/claim", { thread }),
     release: (thread: string, reason?: string) => call("POST", "/peer/release", { thread, ...(reason && { reason }) }),
@@ -257,7 +257,7 @@ export async function take(board: Board, threads: Threads, inbound: Inbound) {
   if (!threadId) {
     if (agent && kind === "thread") return threads.host(inbound.title || nameFor(words), words, agent, messageId, { ...(inbound.open && { open: inbound.open }), ...(inbound.topic && { topic: inbound.topic }) });
     if (kind) return;
-    return threads.start(inbound.title || nameFor(words), words, undefined, messageId, { ...(inbound.assignee && { assignee: inbound.assignee }), ...(inbound.topic && { topic: inbound.topic }) });
+    return threads.start(inbound.title || nameFor(words), words, undefined, messageId, { ...(inbound.assignee && { assignee: inbound.assignee }), ...(inbound.model && { model: inbound.model }), ...(inbound.topic && { topic: inbound.topic }) });
   }
   if (!board.threads.has(threadId)) return;
   if (agent && kind) {
